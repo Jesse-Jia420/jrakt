@@ -1,5 +1,12 @@
 import Link from "next/link";
-import type { AniCard } from "@/app/(app)/anime/page";
+
+export interface AniCard {
+  anilistId: number;
+  title: string;
+  posterPath: string | null;
+  releaseDate: string | null;
+  rating: number | null;
+}
 
 export function AnimePosterGrid({
   items,

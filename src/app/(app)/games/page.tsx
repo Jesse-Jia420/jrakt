@@ -1,28 +1,11 @@
-import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
-import { getTranslations } from "next-intl/server";
-import { popular, search, topRated, upcoming, type IGDBGame } from "@/lib/sources/igdb";
-import { GameSearch } from "@/components/games/game-search";
-import { GamePosterGrid, type GameCard } from "@/components/games/game-poster-grid";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import GamesBrowseView from "@/components/library/games-browse";
 
 export const dynamic = "force-dynamic";
 
-function card(game: IGDBGame): GameCard { return { igdbId: game.id, title: game.name, coverUrl: game.cover?.url ?? null, releaseDate: game.first_release_date ? new Date(game.first_release_date * 1000).toISOString().slice(0, 10) : null, rating: game.total_rating != null ? game.total_rating / 10 : null }; }
-
-export default async function GamesPage({ searchParams }: { searchParams?: { q?: string } }) {
-  const t = await getTranslations("games");
-  const tc = await getTranslations("common");
-  const session = await auth();
-  const query = searchParams?.q?.trim() ?? "";
-  let popularGames: IGDBGame[] = [], topGames: IGDBGame[] = [], upcomingGames: IGDBGame[] = [], results: IGDBGame[] = [];
-  let error: string | null = null;
-  try { if (query) results = await search(query); else [popularGames, topGames, upcomingGames] = await Promise.all([popular().catch(() => []), topRated().catch(() => []), upcoming().catch(() => [])]); } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-  const ids = [...popularGames, ...topGames, ...upcomingGames, ...results].map((game) => String(game.id));
-  const statuses = new Map<number, string>();
-  if (session?.user?.id && ids.length) {
-    const rows = await prisma.gameProgress.findMany({ where: { userId: session.user.id, mediaItem: { source: "igdb", sourceId: { in: ids } } }, include: { mediaItem: { select: { sourceId: true } } } });
-    rows.forEach((row) => statuses.set(Number(row.mediaItem.sourceId), t(`status.${row.status}`)));
-  }
-  return <div className="space-y-10"><header><h1 className="font-serif text-4xl">{t("title")}</h1><p className="mt-1 text-muted-foreground">{t("subtitle")}</p></header><GameSearch initialQuery={query} />{error && <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">{t("error", { message: error })}</div>}{query ? <GamePosterGrid items={results.map(card)} status={statuses} emptyHint={t("noResults")} /> : <Tabs defaultValue="popular"><TabsList><TabsTrigger value="popular">{t("popularTab")}</TabsTrigger><TabsTrigger value="top">{t("topRatedTab")}</TabsTrigger><TabsTrigger value="upcoming">{t("upcomingTab")}</TabsTrigger></TabsList><TabsContent value="popular" className="mt-6"><GamePosterGrid items={popularGames.map(card)} status={statuses} title={t("popular")} subtitle={t("popularSubtitle")} emptyHint={tc("empty")} /></TabsContent><TabsContent value="top" className="mt-6"><GamePosterGrid items={topGames.map(card)} status={statuses} title={t("topRated")} subtitle={t("topRatedSubtitle")} emptyHint={tc("empty")} /></TabsContent><TabsContent value="upcoming" className="mt-6"><GamePosterGrid items={upcomingGames.map(card)} status={statuses} title={t("upcoming")} subtitle={t("upcomingSubtitle")} emptyHint={tc("empty")} /></TabsContent></Tabs>}</div>;
+export default function GamesPage({
+  searchParams,
+}: {
+  searchParams?: { q?: string };
+}) {
+  return <GamesBrowseView searchParams={searchParams} />;
 }
