@@ -137,28 +137,50 @@ reason).
 
 List items from the user's watch history within a date window. Anime
 returns `EpisodeProgress` (where `seasonNumber=0`), manga returns
-`MangaProgress`, book returns `BookProgress`.
+`MangaProgress`, book returns `BookProgress`, game returns
+`GameProgress`.
+
+When `mediaType` is **omitted**, the response is a **cross-type feed**:
+each item carries a `kind` discriminator
+(`'movie_watched' | 'tv_episode' | 'anime_episode' | 'manga_chapter'
+| 'book_progress' | 'game_progress'`) and type-specific extras
+(`season`/`episode`, `chapter`, `currentPage`, `hoursPlayed`). The
+output `mediaType` field follows the same v2 enum.
 
 ```ts
 input: {
   since?: string,        // ISO datetime, default = 30 days ago
   until?: string,        // ISO datetime, default = now
   mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
+                       // omit for cross-type feed
   limit?: number         // 1..1000, default 100
 }
 output: {
   items: Array<{
     title: string,
-    mediaType: string,
+    mediaType: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
+    // kind is set on every row; per-type routes also keep kind for
+    // forward-compat callers.
+    kind: 'movie_watched' | 'tv_episode' | 'anime_episode'
+        | 'manga_chapter' | 'book_progress' | 'game_progress',
     // For movie/tv source="tmdb", `tmdbId` is set (legacy); for v2 sources
     // set `source` + `sourceId` instead.
-    source: 'tmdb' | 'anilist' | 'openlibrary',
+    source: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb',
     sourceId: string,
     tmdbId?: number,
     watchedAt: string,    // ISO
-    rating?: number,      // 1..10
+    rating?: number,      // 1..10 (only on `rating` events)
     runtime?: number,     // minutes
-    genres?: string[]
+    genres?: string[],
+    // type-specific extras (only present on the relevant kind)
+    season?: number,        // tv
+    episode?: number,       // tv, anime
+    chapter?: number,       // manga
+    currentPage?: number,   // book
+    bookStatus?: string,    // book
+    hoursPlayed?: number,   // game
+    gameStatus?: string,    // game
+    plays?: number          // re-watch / re-read counter
   }>,
   count: number
 }
@@ -215,16 +237,64 @@ output: {
 
 ### `jrakt_get_stats`
 
-Aggregated stats over a window. For v2 media types the source table
-changes (anime → `EpisodeProgress`, manga → `MangaProgress`, book →
-`BookProgress`). `totalMinutes` is `null` for book because we don't
-track reading time yet.
+Aggregated stats over a window. When `mediaType` is **omitted** the
+response aggregates **across all six media types** — the response
+shape is keyed by mediaType so the MCP host can show per-type
+breakdowns and a cross-type total. When `mediaType` is provided, the
+response is the per-type flat shape (`totalItems` etc. are numbers for
+that single type) — same as before.
+
+For v2 media types the source table changes (anime → `EpisodeProgress`,
+manga → `MangaProgress`, book → `BookProgress`, game → `GameProgress`).
+`totalMinutes` is `null` for book and game because we don't track
+reading/playing time.
 
 ```ts
 input: {
   period: 'last_30_days' | 'last_quarter' | 'last_year' | 'ytd' | 'all',
-  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
+                // omit for cross-type aggregation
+  legacy?: 'true' | 'false'  // optional: force the legacy movie/tv shape
+                                // even when mediaType is omitted
 }
+
+// Cross-type output (mediaType omitted):
+output: {
+  totalItems: {
+    movie: number, tv: number, anime: number, manga: number,
+    book: number, game: number
+  },
+  totalMinutes: {
+    movie: number, tv: number, anime: number, manga: number,
+    book: number | null,  // null: no reading time tracked
+    game: number | null   // null: no play time tracked at session level
+  },
+  averageRating: {
+    overall: number,
+    byType: {
+      movie: number, tv: number, anime: number, manga: number,
+      book: number, game: number
+    }
+  },
+  byMonth: Array<{
+    month: string, // YYYY-MM
+    byType: {
+      movie: number, tv: number, anime: number, manga: number,
+      book: number, game: number
+    }
+  }>,
+  topGenres: Array<{ genre: string, count: number }>,
+  topRated: Array<{
+    title: string,
+    rating: number,
+    mediaType: string,
+    source?: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb',
+    sourceId?: string,
+    tmdbId?: number
+  }>
+}
+
+// Per-type output (mediaType set, or legacy=true):
 output: {
   totalItems: number,
   totalMinutes: number | null,

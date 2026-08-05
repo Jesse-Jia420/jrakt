@@ -122,8 +122,13 @@ const TOOLS: ToolDef[] = [
     name: "jrakt_get_history",
     description:
       "List items from the user's watch history within a date window. " +
-      "Anime returns EpisodeProgress (seasonNumber=0), manga returns " +
-      "MangaProgress, book returns BookProgress.",
+      "When mediaType is omitted, the response is a cross-type feed " +
+      "covering movie, tv, anime (EpisodeProgress seasonNumber=0), " +
+      "manga (MangaProgress), book (BookProgress) and game (GameProgress) — " +
+      "each row tagged with a `kind` ('movie_watched' | 'tv_episode' | " +
+      "'anime_episode' | 'manga_chapter' | 'book_progress' | " +
+      "'game_progress'). Pass mediaType=movie|tv|anime|manga|book|game to " +
+      "restrict to a single type.",
     inputSchema: {
       type: "object",
       properties: {
@@ -135,7 +140,8 @@ const TOOLS: ToolDef[] = [
           description:
             "Filter by media type. movie/tv via WatchHistory, anime via " +
             "EpisodeProgress (seasonNumber=0), manga via MangaProgress, " +
-            "book via BookProgress.",
+            "book via BookProgress, game via GameProgress. Omit to receive " +
+            "a cross-type feed across all six types.",
         },
         limit: { type: "integer", minimum: 1, maximum: 1000, default: 100, description: "Max rows to return." },
       },
@@ -212,9 +218,11 @@ const TOOLS: ToolDef[] = [
     description:
       "Aggregate watch stats for a time window: total items, total minutes, " +
       "average rating, breakdown by month, top genres, top rated titles. " +
-      "Aggregated across the user's watch history (movie/tv), episode " +
-      "progress (anime), manga progress, and book progress for the chosen " +
-      "mediaType.",
+      "When mediaType is omitted, the response aggregates across all six " +
+      "media types — totalItems / totalMinutes / averageRating.byType are " +
+      "keyed by movie|tv|anime|manga|book|game, and byMonth carries a " +
+      "byType breakdown per month. Pass mediaType=movie|tv|anime|manga|" +
+      "book|game to restrict to a single type (legacy flat shape).",
     inputSchema: {
       type: "object",
       properties: {
@@ -229,7 +237,8 @@ const TOOLS: ToolDef[] = [
           enum: MEDIA_TYPE_VALUES,
           description:
             "Filter by media type. anime uses EpisodeProgress, manga uses " +
-            "MangaProgress, book uses BookProgress.",
+            "MangaProgress, book uses BookProgress, game uses GameProgress. " +
+            "Omit for a cross-type aggregate.",
         },
       },
     },

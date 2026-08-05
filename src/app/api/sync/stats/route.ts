@@ -3,12 +3,16 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
+import { getUnifiedStats } from "@/lib/feed";
 
 // v2 media-type enum. `game` is included in the schema; the handler
 // aggregates GameProgress for `game`.
 const QuerySchema = z.object({
   period: z.enum(["last_30_days", "last_quarter", "last_year", "ytd", "all"]).default("all"),
   mediaType: z.enum(["movie", "tv", "anime", "manga", "book", "game"]).optional(),
+  // v2: when `true`, force the legacy per-type movie/tv shape even if
+  // mediaType is omitted. Default is false → cross-type aggregation.
+  legacy: z.enum(["true", "false"]).optional(),
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,16 +52,16 @@ function safeGenres(genres: string | null | undefined): string[] {
  * Query params:
  *   period      'last_30_days' | 'last_quarter' | 'last_year' | 'ytd' | 'all' (default 'all')
  *   mediaType   'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game' (optional)
+ *   legacy      'true' (optional) — return the pre-Phase-E shape
+ *               (per-type flat fields) instead of the cross-type shape.
  *
- * Aggregates the user's history within the requested window and returns:
- *   totalItems, totalMinutes, averageRating
- *   byMonth[{ month, count, minutes }]
- *   topGenres[{ genre, count }]
- *   topRated[{ title, rating, source?, sourceId? }]
- *
- * For v2 media types the source table changes (movie/tv → WatchHistory,
- * anime → EpisodeProgress (seasonNumber=0), manga → MangaProgress, book
- * → BookProgress; game is not yet wired up).
+ * Behavior:
+ *   - mediaType=… returns the per-type aggregate as before (movie/tv →
+ *     WatchHistory, anime → EpisodeProgress (seasonNumber=0), manga →
+ *     MangaProgress, book → BookProgress; game → GameProgress).
+ *   - mediaType omitted (and legacy != "true") returns a cross-type
+ *     aggregate: { totalItems, totalMinutes, averageRating, byMonth,
+ *     topGenres, topRated } keyed by mediaType.
  *
  * totalMinutes is null for book (we don't track reading time).
  *
@@ -74,6 +78,7 @@ export async function GET(req: Request) {
   const parse = QuerySchema.safeParse({
     period: url.searchParams.get("period") ?? "all",
     mediaType: url.searchParams.get("mediaType") ?? undefined,
+    legacy: url.searchParams.get("legacy") ?? undefined,
   });
   if (!parse.success) {
     return NextResponse.json(
@@ -81,7 +86,7 @@ export async function GET(req: Request) {
       { status: 400 }
     );
   }
-  const { period, mediaType } = parse.data;
+  const { period, mediaType, legacy } = parse.data;
   const range = resolvePeriod(period);
 
   // v2 dispatch — anime/manga/book each read from a different source table.
@@ -98,8 +103,15 @@ export async function GET(req: Request) {
     return NextResponse.json(await getGameStats(ctx.user.id, range));
   }
 
-  // movie / tv (legacy path) — leave the filter open when mediaType is
-  // unset and narrow to movie|tv when it is.
+  // Cross-type aggregation when mediaType is omitted and legacy isn't
+  // explicitly requested. This is the new default.
+  if (!mediaType && legacy !== "true") {
+    const unified = await getUnifiedStats(ctx.user.id, period);
+    return NextResponse.json(unified);
+  }
+
+  // Legacy path: mediaType explicitly set to movie|tv (or legacy=true)
+  // returns the original WatchHistory-only shape for backward compatibility.
   const history = await prisma.watchHistory.findMany({
     where: {
       userId: ctx.user.id,

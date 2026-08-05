@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Film, ListChecks, History, BarChart3, ImageIcon, Code2, Settings, ListPlus, Sparkles, Play, CalendarDays, Tv, Sparkle, BookOpen, BookText, Gamepad2 } from "lucide-react";
+import { Film, ListChecks, History, BarChart3, ImageIcon, Code2, Settings, ListPlus, Sparkles, Play, CalendarDays, Tv, Sparkle, BookOpen, BookText, Gamepad2, Activity } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
 import { SearchBar } from "@/components/search/search-bar";
@@ -17,6 +17,7 @@ const navItems = [
   { href: "/discover", label: "discover", icon: Sparkles },
   { href: "/up-next", label: "upNext", icon: Play },
   { href: "/calendar", label: "calendar", icon: CalendarDays },
+  { href: "/feed", label: "feed", icon: Activity },
   { href: "/watchlist", label: "watchlist", icon: ListChecks },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },
