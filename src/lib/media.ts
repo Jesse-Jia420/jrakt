@@ -8,8 +8,8 @@ import type { MediaItem as PrismaMediaItem } from "@prisma/client";
  * - `source`  — which external service this item came from
  * - `mediaType` — what kind of media ("movie", "tv", "anime", "manga", "book", ...)
  */
-export type MediaSource = "tmdb" | "anilist" | "openlibrary" | "manual";
-export type MediaKind = "movie" | "tv" | "anime" | "manga" | "book";
+export type MediaSource = "tmdb" | "anilist" | "openlibrary" | "igdb" | "manual";
+export type MediaKind = "movie" | "tv" | "anime" | "manga" | "book" | "game";
 
 export type { PrismaMediaItem as MediaItem };
 

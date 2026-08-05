@@ -47,7 +47,8 @@ model User {
   notificationPrefs    NotificationPreference[]
   jellyfinConnections  JellyfinConnection[]
   mangaProgress        MangaProgress[]
-  bookProgress         BookProgress[]
+  bookProgress          BookProgress[]
+  gameProgresses        GameProgress[]
 }
 
 model Account {
@@ -132,6 +133,7 @@ model MediaItem {
   netflixViewings NetflixViewingSync[]
   mangaProgress   MangaProgress[]
   bookProgress    BookProgress[]
+  gameProgresses  GameProgress[]
 
   @@unique([source, sourceId])
   @@unique([tmdbId, mediaType])
@@ -532,6 +534,24 @@ model BookProgress {
   startedAt   DateTime?
   finishedAt  DateTime?
   currentPage Int?
+  rating      Int? // 1-10
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, mediaItemId])
+  @@index([userId, status])
+}
+
+model GameProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItemId String
+  mediaItem   MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+  status      String    @default("playing") // "want" | "playing" | "completed" | "backlog" | "dropped"
+  hoursPlayed Int?
+  startedAt   DateTime?
+  finishedAt  DateTime?
   rating      Int? // 1-10
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
