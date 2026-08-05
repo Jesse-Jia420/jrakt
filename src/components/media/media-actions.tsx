@@ -1,15 +1,15 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, Plus, Star, Edit3, Eye, ListChecks, Loader2, X } from "lucide-react";
+import { Check, Plus, Edit3, Eye, ListChecks, Loader2, X } from "lucide-react";
 import { useToast } from "@/components/ui/toaster";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StarRating } from "@/components/media/star-rating";
 import {
   addToWatchlist,
   markWatched,
-  removeFromWatchlist,
   rateMedia,
   upsertReview,
 } from "@/app/(app)/actions";
@@ -42,10 +42,13 @@ export function MediaActions(props: MediaActionsProps) {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewText, setReviewText] = useState(props.review ?? "");
 
-  function withToast(label: string, fn: () => Promise<void>) {
+  const [inList, setInList] = useState(props.inWatchlist);
+
+  function withToast(label: string, fn: () => Promise<void>, after?: () => void) {
     startTransition(async () => {
       try {
         await fn();
+        after?.();
         push({ title: label, variant: "leaf" });
       } catch (e) {
         push({ title: tt("failed"), description: String(e), variant: "danger" });
@@ -55,7 +58,7 @@ export function MediaActions(props: MediaActionsProps) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Button
           variant={props.watched ? "leaf" : "outline"}
           onClick={() =>
@@ -64,72 +67,54 @@ export function MediaActions(props: MediaActionsProps) {
             )
           }
           disabled={isPending}
-          className="w-full"
+          className="w-full active:scale-95"
         >
           <Eye className="h-4 w-4" />
           {props.watched ? ta("watched") : ta("markWatched")}
         </Button>
 
-        <Button
-          variant={props.inWatchlist ? "default" : "outline"}
-          onClick={() =>
-            withToast(
-              props.inWatchlist ? tt("removedFromWatchlist") : tt("addedToWatchlist"),
-              props.inWatchlist
-                ? () => removeFromWatchlist({ tmdbId: props.tmdbId, mediaType: props.mediaType })
-                : () => addToWatchlist({ tmdbId: props.tmdbId, mediaType: props.mediaType })
-            )
-          }
+        <AddToListPopover
+          tmdbId={props.tmdbId}
+          mediaType={props.mediaType}
+          inWatchlist={inList}
           disabled={isPending}
-          className="w-full"
-        >
-          <Plus className="h-4 w-4" />
-          {props.inWatchlist ? ta("inWatchlist") : ta("addToWatchlist")}
-        </Button>
+          onAddDefault={() =>
+            withToast(tt("addedToWatchlist"), () =>
+              addToWatchlist({ tmdbId: props.tmdbId, mediaType: props.mediaType })
+            , () => setInList(true))
+          }
+        />
 
-        <AddToListPopover tmdbId={props.tmdbId} mediaType={props.mediaType} />
-
-        <Button
-          variant="outline"
-          onClick={() => setReviewOpen((v) => !v)}
-          className="w-full"
-        >
-          <Edit3 className="h-4 w-4" />
-          {props.review ? ta("editReview") : ta("writeReview")}
-        </Button>
-      </div>
-
-      <div className="-mx-1 flex flex-wrap items-center gap-0.5 px-1">
-        <span className="mr-1 text-xs uppercase tracking-wide text-muted-foreground">{tc("rate")}:</span>
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-          <button
-            key={n}
-            disabled={isPending}
-            onClick={() =>
-              withToast(tt("rated", { score: n }), () =>
-                rateMedia({ tmdbId: props.tmdbId, mediaType: props.mediaType, score: n })
-              )
-            }
-            className="flex h-9 w-9 items-center justify-center rounded hover:bg-muted active:bg-muted"
-            title={`${n}/10`}
-            aria-label={ta("rateOutOf", { score: n })}
+        {props.watched && (
+          <Button
+            variant="outline"
+            onClick={() => setReviewOpen((v) => !v)}
+            className="w-full active:scale-95"
           >
-            <Star
-              className={
-                "h-4 w-4 " +
-                (props.rating && n <= props.rating
-                  ? "fill-accent text-accent"
-                  : "text-muted-foreground")
-              }
-            />
-          </button>
-        ))}
-        {props.rating != null && (
-          <span className="ml-2 text-sm text-muted-foreground">{props.rating}/10</span>
+            <Edit3 className="h-4 w-4" />
+            {props.review ? ta("editReview") : ta("writeReview")}
+          </Button>
         )}
       </div>
 
-      {reviewOpen && (
+      {props.watched && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs uppercase tracking-wide text-muted-foreground">{tc("rate")}:</span>
+          <StarRating
+            value={props.rating}
+            disabled={isPending}
+            onChange={(score) =>
+              withToast(tt("rated", { score }), () =>
+                rateMedia({ tmdbId: props.tmdbId, mediaType: props.mediaType, score })
+              )
+            }
+          />
+          {props.rating != null && <span className="text-sm text-muted-foreground">{props.rating}/10</span>}
+          <span className="w-full text-xs text-muted-foreground">{ta("rate5Hint")}</span>
+        </div>
+      )}
+
+      {props.watched && reviewOpen && (
         <div className="rounded-lg border border-border bg-card p-4">
           <textarea
             value={reviewText}
@@ -165,12 +150,20 @@ export function MediaActions(props: MediaActionsProps) {
 
 // --- Add to list popover ----------------------------------------------------
 
-function AddToListPopover({
+export function AddToListPopover({
   tmdbId,
+  sourceId,
   mediaType,
+  inWatchlist,
+  disabled,
+  onAddDefault,
 }: {
   tmdbId: number;
-  mediaType: "movie" | "tv";
+  sourceId?: string;
+  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  inWatchlist: boolean;
+  disabled?: boolean;
+  onAddDefault: () => void;
 }) {
   const { push } = useToast();
   const ta = useTranslations("actions");
@@ -178,6 +171,7 @@ function AddToListPopover({
   const tc = useTranslations("common");
   const tl = useTranslations("lists");
   const [open, setOpen] = useState(false);
+  const [inList, setInList] = useState(inWatchlist);
   const [lists, setLists] = useState<UserList[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -193,7 +187,7 @@ function AddToListPopover({
     let cancelled = false;
     setLoading(true);
     fetchedOnce.current = true;
-    fetch(`/api/lists?tmdbId=${tmdbId}&mediaType=${mediaType}`)
+    fetch(`/api/lists?tmdbId=${encodeURIComponent(sourceId ?? String(tmdbId))}&mediaType=${mediaType}`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as { lists: UserList[] };
@@ -213,7 +207,7 @@ function AddToListPopover({
     return () => {
       cancelled = true;
     };
-  }, [open, tmdbId, mediaType, push]);
+  }, [open, tmdbId, sourceId, mediaType, push]);
 
   function handleAdd(listId: string) {
     if (addingId) return;
@@ -228,7 +222,7 @@ function AddToListPopover({
       ) ?? null
     );
 
-    addMediaToList({ listId, tmdbId, mediaType })
+    addMediaToList({ listId, tmdbId, sourceId, mediaType })
       .then((res) => {
         if ("error" in res) {
           // Roll back optimistic update on failure.
@@ -257,7 +251,7 @@ function AddToListPopover({
     const name = newName.trim();
     if (!name || creating) return;
     setCreating(true);
-    createListWithMedia({ name, tmdbId, mediaType })
+    createListWithMedia({ name, tmdbId, sourceId, mediaType })
       .then((res) => {
         if ("error" in res) {
           push({ title: "Could not create list", description: res.error, variant: "danger" });
@@ -290,11 +284,26 @@ function AddToListPopover({
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next && !inList) {
+          setInList(true);
+          onAddDefault();
+          return;
+        }
+        setOpen(next);
+      }}
+    >
       <Popover.Trigger asChild>
-        <Button variant="outline" className="w-full" aria-label={ta("addToList")}>
-          <ListChecks className="h-4 w-4" />
-          {ta("addToList")}
+        <Button
+          variant={inList ? "default" : "outline"}
+          className="w-full active:scale-95"
+          disabled={disabled}
+          aria-label={ta("lists")}
+        >
+          {inList ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {inList ? ta("inWatchlist") : ta("lists")}
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
