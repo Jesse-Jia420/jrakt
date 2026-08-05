@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { findMediaItemByTmdb } from "@/lib/media";
+import { findMediaItem, findMediaItemByTmdb, type MediaSource } from "@/lib/media";
 
 /**
  * GET /api/lists
@@ -23,17 +23,16 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const tmdbIdRaw = url.searchParams.get("tmdbId");
   const mediaTypeRaw = url.searchParams.get("mediaType") ?? "movie";
-  const mediaType = mediaTypeRaw === "tv" ? "tv" : "movie";
+  const mediaType = (mediaTypeRaw === "tv" || mediaTypeRaw === "anime" || mediaTypeRaw === "manga" || mediaTypeRaw === "book" || mediaTypeRaw === "game" ? mediaTypeRaw : "movie") as "movie" | "tv" | "anime" | "manga" | "book" | "game";
 
-  // Resolve tmdbId → local MediaItem id, if provided. We always return the
-  // full list set — `containsCurrent` is just false when the lookup fails.
+  // Resolve the source-specific id to a local MediaItem.
   let mediaItemId: string | null = null;
   if (tmdbIdRaw) {
-    const tmdbId = Number(tmdbIdRaw);
-    if (Number.isFinite(tmdbId) && tmdbId > 0) {
-      const media = await findMediaItemByTmdb(tmdbId, mediaType);
-      mediaItemId = media?.id ?? null;
-    }
+    const source: MediaSource = mediaType === "movie" || mediaType === "tv" ? "tmdb" : mediaType === "anime" || mediaType === "manga" ? "anilist" : mediaType === "book" ? "openlibrary" : "igdb";
+    const media = source === "tmdb"
+      ? await findMediaItemByTmdb(Number(tmdbIdRaw), mediaType)
+      : await findMediaItem(source, tmdbIdRaw);
+    mediaItemId = media?.id ?? null;
   }
 
   const lists = await prisma.customList.findMany({

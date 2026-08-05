@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { cacheMediaItem, findMediaItem, findMediaItemByTmdb, type MediaSource } from "@/lib/media";
 
 /** Get the current user, else throw. */
 async function requireUser() {
@@ -24,12 +24,22 @@ async function requireOwnedList(listId: string) {
 }
 
 /** Ensure a MediaItem exists locally; create from TMDB detail if needed. */
-async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
-  const local = await findMediaItemByTmdb(tmdbId, mediaType);
-  if (local) return local;
-  const detail =
-    mediaType === "tv" ? await tmdb.tvDetail(tmdbId) : await tmdb.movieDetail(tmdbId);
-  return cacheMediaItem(detail, mediaType);
+async function ensureMedia(input: {
+  tmdbId: number;
+  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  sourceId?: string;
+}) {
+  if (input.mediaType === "movie" || input.mediaType === "tv") {
+    const local = await findMediaItemByTmdb(input.tmdbId, input.mediaType);
+    if (local) return local;
+    const detail = input.mediaType === "tv" ? await tmdb.tvDetail(input.tmdbId) : await tmdb.movieDetail(input.tmdbId);
+    return cacheMediaItem(detail, input.mediaType);
+  }
+  const source: MediaSource = input.mediaType === "anime" || input.mediaType === "manga" ? "anilist" : input.mediaType === "book" ? "openlibrary" : "igdb";
+  const sourceId = input.sourceId ?? String(input.tmdbId);
+  const local = await findMediaItem(source, sourceId);
+  if (!local) throw new Error(`${input.mediaType} ${sourceId} not cached yet. Open the detail page first.`);
+  return local;
 }
 
 // --- List CRUD ---------------------------------------------------------------
@@ -95,7 +105,7 @@ export async function addListEntry(formData: FormData) {
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) throw new Error("Invalid tmdbId");
 
   const { list } = await requireOwnedList(listId);
-  const media = await ensureMedia(tmdbId, mediaType);
+    const media = await ensureMedia({ tmdbId, mediaType });
 
   // Compute next position (max + 1, or 0 if empty).
   const agg = await prisma.listEntry.aggregate({
@@ -125,15 +135,16 @@ export async function addListEntry(formData: FormData) {
 export async function addMediaToList(input: {
   listId: string;
   tmdbId: number;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  sourceId?: string;
 }): Promise<{ added: true } | { error: string }> {
   if (!input.listId) return { error: "listId is required" };
-  if (!Number.isFinite(input.tmdbId) || input.tmdbId <= 0)
-    return { error: "Invalid tmdbId" };
+  if ((!Number.isFinite(input.tmdbId) || input.tmdbId <= 0) && !input.sourceId)
+    return { error: "Invalid media identifier" };
 
   try {
     const { list } = await requireOwnedList(input.listId);
-    const media = await ensureMedia(input.tmdbId, input.mediaType);
+    const media = await ensureMedia(input);
 
     // Compute next position (max + 1, or 0 if empty).
     const agg = await prisma.listEntry.aggregate({
@@ -166,7 +177,8 @@ export async function createListWithMedia(input: {
   name: string;
   description?: string | null;
   tmdbId: number;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  sourceId?: string;
 }): Promise<
   | { listId: string; added: true }
   | { error: string }
@@ -174,8 +186,8 @@ export async function createListWithMedia(input: {
   const name = (input.name ?? "").trim();
   if (!name) return { error: "Name is required" };
   if (name.length > 80) return { error: "Name is too long (max 80 chars)" };
-  if (!Number.isFinite(input.tmdbId) || input.tmdbId <= 0)
-    return { error: "Invalid tmdbId" };
+  if ((!Number.isFinite(input.tmdbId) || input.tmdbId <= 0) && !input.sourceId)
+    return { error: "Invalid media identifier" };
 
   try {
     const user = await requireUser();
@@ -186,7 +198,7 @@ export async function createListWithMedia(input: {
       data: { userId: user.id, name, description, isPublic: false },
     });
 
-    const media = await ensureMedia(input.tmdbId, input.mediaType);
+    const media = await ensureMedia(input);
     await prisma.listEntry.create({
       data: { customListId: list.id, mediaItemId: media.id, position: 0 },
     });
