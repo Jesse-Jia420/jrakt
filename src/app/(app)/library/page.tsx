@@ -1,0 +1,62 @@
+import { TypeTabs } from "@/components/nav/type-tabs";
+import LibraryOverview from "@/components/library";
+import MoviesBrowseView from "@/components/library/movies-browse";
+import ShowsBrowseView from "@/components/library/shows-browse";
+import AnimeBrowseView from "@/components/library/anime-browse";
+import MangaBrowseView from "@/components/library/manga-browse";
+import BooksBrowseView from "@/components/library/books-browse";
+import GamesBrowseView from "@/components/library/games-browse";
+import type { MediaKind } from "@/lib/media";
+
+export const dynamic = "force-dynamic";
+
+const ALLOWED: ReadonlyArray<MediaKind> = [
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+];
+
+function parseType(value: string | undefined): MediaKind | "all" {
+  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
+    ? (value as MediaKind)
+    : "all";
+}
+
+export default async function LibraryPage({
+  searchParams,
+}: {
+  searchParams?: { type?: string; q?: string; isbn?: string };
+}) {
+  const active = parseType(searchParams?.type);
+
+  let body: React.ReactNode;
+  if (active === "all") {
+    body = <LibraryOverview />;
+  } else if (active === "movie") {
+    body = <MoviesBrowseView />;
+  } else if (active === "tv") {
+    body = <ShowsBrowseView />;
+  } else if (active === "anime") {
+    body = <AnimeBrowseView searchParams={searchParams} />;
+  } else if (active === "manga") {
+    body = <MangaBrowseView searchParams={searchParams} />;
+  } else if (active === "book") {
+    body = <BooksBrowseView searchParams={searchParams} />;
+  } else if (active === "game") {
+    body = <GamesBrowseView searchParams={searchParams} />;
+  } else {
+    body = <LibraryOverview />;
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="sticky top-14 z-30 -mx-1 rounded-md bg-background/85 px-1 py-1 backdrop-blur">
+        <TypeTabs basePath="/library" active={active} />
+      </div>
+      {body}
+    </div>
+  );
+}
