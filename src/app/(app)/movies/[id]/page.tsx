@@ -4,11 +4,10 @@ import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
+import { WatchProviders } from "@/components/media/watch-providers";
 import { cacheMediaItem } from "@/lib/media";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
-import { dateLocale, type Locale } from "@/i18n/config";
-import { getLocale } from "next-intl/server";
 import Link from "next/link";
 import { Star, Clock } from "lucide-react";
 
@@ -19,7 +18,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   if (!Number.isFinite(id)) notFound();
 
   const t = await getTranslations("common");
-  const locale = (await getLocale()) as Locale;
 
   let detail;
   try {
@@ -40,9 +38,10 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let watched = false;
   let rating: number | null = null;
   let review: string | null = null;
+  let watchCountry = "US";
 
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev] = await Promise.all([
+    const [wl, hist, rate, rev, user] = await Promise.all([
       prisma.watchlistItem.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
@@ -55,11 +54,16 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       prisma.review.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
+      prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { watchCountry: true },
+      }),
     ]);
     inWatchlist = !!wl;
     watched = !!hist;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
+    watchCountry = user?.watchCountry || "US";
   }
 
   const backdrop = tmdbImage(detail.backdrop_path, "w780");
@@ -147,6 +151,8 @@ export default async function MovieDetailPage({ params }: { params: { id: string
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
       )}
+
+      <WatchProviders tmdbId={id} mediaType="movie" country={watchCountry} />
 
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t("debug")}</summary>

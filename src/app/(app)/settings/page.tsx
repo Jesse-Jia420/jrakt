@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
-import { revokeSyncToken } from "./actions";
+import { WATCH_COUNTRIES } from "@/lib/countries";
+import { revokeSyncToken, updateWatchCountry } from "./actions";
 import { TokenForm } from "./token-form";
 
 export default async function SettingsPage() {
@@ -18,13 +19,20 @@ export default async function SettingsPage() {
     );
   }
 
-  const tokens = await prisma.syncToken.findMany({
-    where: { userId: session.user.id },
-    orderBy: { createdAt: "desc" },
-  });
+  const [tokens, user] = await Promise.all([
+    prisma.syncToken.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { watchCountry: true },
+    }),
+  ]);
   const tokenList = tokens.map((row) => ({
     ...row,
   }));
+  const watchCountry = user?.watchCountry || "US";
 
   return (
     <div className="space-y-8">
@@ -32,6 +40,28 @@ export default async function SettingsPage() {
         <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">{t("description")}</p>
       </header>
+
+      <section className="rounded-lg border border-border bg-card p-6">
+        <h2 className="font-serif text-2xl">{t("watchCountryTitle")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t("watchCountryDescription")}</p>
+        <form action={updateWatchCountry} className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="block text-sm">
+            <span className="mb-1 block text-muted-foreground">{t("watchCountryLabel")}</span>
+            <select
+              name="watchCountry"
+              defaultValue={watchCountry}
+              className="h-10 min-w-[220px] rounded-md border border-border bg-background px-3 text-sm"
+            >
+              {WATCH_COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} — {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit">{t("saveCountry")}</Button>
+        </form>
+      </section>
 
       <section className="rounded-lg border border-border bg-card p-6">
         <h2 className="font-serif text-2xl">{t("tokensTitle")}</h2>
@@ -78,11 +108,16 @@ curl -X POST https://your-host/api/sync/history \\
   -H "Content-Type: application/json" \\
   -d '{"items":[{"tmdbId":550,"mediaType":"movie","watchedAt":"2026-08-05T10:00:00Z"}]}'
 
-# Rate it 9/10
-curl -X POST https://your-host/api/sync/ratings \\
+# Scrobble a TV episode (auto-marks watched if progress >= 80)
+SESSION=$(curl -s -X POST https://your-host/api/scrobble/start \\
   -H "Authorization: Bearer jkt_..." \\
   -H "Content-Type: application/json" \\
-  -d '{"items":[{"tmdbId":550,"mediaType":"movie","rating":9}]}'`}
+  -d '{"tmdbId":1396,"mediaType":"tv","seasonNumber":1,"episodeNumber":1,"progress":0}' \\
+  | jq -r .id)
+curl -s -X POST https://your-host/api/scrobble/stop \\
+  -H "Authorization: Bearer jkt_..." \\
+  -H "Content-Type: application/json" \\
+  -d "{\\"id\\":\\"$SESSION\\",\\"progress\\":85}"`}
         </pre>
         <p className="mt-3">
           {t("fullReference")} <a className="text-primary underline" href="/docs/api">/docs/api</a>

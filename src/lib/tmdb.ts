@@ -102,6 +102,27 @@ export interface TmdbSeason {
   poster_path: string | null;
 }
 
+export interface TmdbWatchProvider {
+  provider_id: number;
+  provider_name: string;
+  logo_path: string;
+  display_priority?: number;
+}
+
+export interface TmdbWatchProvidersCountry {
+  link: string;
+  flatrate?: TmdbWatchProvider[];
+  rent?: TmdbWatchProvider[];
+  buy?: TmdbWatchProvider[];
+  free?: TmdbWatchProvider[];
+  ads?: TmdbWatchProvider[];
+}
+
+export interface TmdbWatchProvidersResponse {
+  id: number;
+  results: Record<string, TmdbWatchProvidersCountry>;
+}
+
 // --- API surface -------------------------------------------------------------
 
 export const tmdb = {
@@ -112,6 +133,8 @@ export const tmdb = {
     tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/top_rated", { page }, { tags: ["tmdb:movie:top_rated"] }),
   upcomingMovies: (page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/upcoming", { page }, { tags: ["tmdb:movie:upcoming"] }),
+  nowPlayingMovies: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/now_playing", { page }, { tags: ["tmdb:movie:now_playing"] }),
   discoverMovies: (params: Record<string, string | number | undefined>) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/discover/movie", params, { tags: ["tmdb:discover:movie"] }),
 
@@ -138,6 +161,11 @@ export const tmdb = {
     tmdbFetch<TmdbSeason>(`/tv/${tvId}/season/${seasonNumber}`, undefined, {
       revalidate: 86400 * 7, // 7 days — season data rarely changes
       tags: [`tmdb:tv:${tvId}:season:${seasonNumber}`],
+    }),
+  watchProviders: (mediaType: "movie" | "tv", id: number) =>
+    tmdbFetch<TmdbWatchProvidersResponse>(`/${mediaType}/${id}/watch/providers`, undefined, {
+      revalidate: 604800, // 7 days
+      tags: [`tmdb:${mediaType}:${id}:providers`],
     }),
   search: (query: string, page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/search/multi", { query, page, include_adult: false }),

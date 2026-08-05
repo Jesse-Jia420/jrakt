@@ -76,11 +76,56 @@ export default async function ApiDocsPage() {
 }`}</Code>
       </Section>
 
+      <Section title="POST /api/scrobble/start">
+        <p>{t("scrobbleStart")}</p>
+        <Code lang="json">{`{
+  "tmdbId": 1396,
+  "mediaType": "tv",
+  "seasonNumber": 2,
+  "episodeNumber": 5,
+  "progress": 0
+}`}</Code>
+        <Code lang="json">{`{
+  "id": "cuid_session_id",
+  "tmdbId": 1396,
+  "mediaType": "tv",
+  "seasonNumber": 2,
+  "episodeNumber": 5,
+  "progress": 0,
+  "startedAt": "2026-08-05T12:34:56.000Z"
+}`}</Code>
+      </Section>
+
+      <Section title="POST /api/scrobble/pause">
+        <p>{t("scrobblePause")}</p>
+        <Code lang="json">{`{ "id": "cuid_session_id", "progress": 47 }`}</Code>
+      </Section>
+
+      <Section title="POST /api/scrobble/stop">
+        <p>{t("scrobbleStop")}</p>
+        <Code lang="json">{`{ "id": "cuid_session_id", "progress": 82 }`}</Code>
+        <Code lang="json">{`{
+  "id": "cuid_session_id",
+  "progress": 82,
+  "markedWatched": true,
+  "watchedAt": "2026-08-05T13:01:23.000Z"
+}`}</Code>
+      </Section>
+
+      <Section title="GET /api/calendar/*">
+        <p>
+          Session-auth calendar helpers used by the <a className="text-primary underline" href="/calendar">/calendar</a> UI:
+          <code>/api/calendar/my/shows</code>, <code>/api/calendar/all/shows</code>,{" "}
+          <code>/api/calendar/movies</code>. Refresh cache via{" "}
+          <code>POST /api/cron/refresh-airing</code> with <code>CRON_SECRET</code>.
+        </p>
+      </Section>
+
       <Section title={t("limits")}>
         <ul>
           <li><code>401</code> — missing or invalid token.</li>
           <li><code>400</code> — invalid_body, with Zod error details.</li>
-          <li><code>429</code> — rate_limited. Default: 60 req/min/user.</li>
+          <li><code>429</code> — rate_limited. Sync: 60 req/min/user. Scrobble: 600 req/hour/user.</li>
         </ul>
       </Section>
 

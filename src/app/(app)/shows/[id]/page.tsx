@@ -5,11 +5,10 @@ import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
+import { WatchProviders } from "@/components/media/watch-providers";
 import { cacheMediaItem } from "@/lib/media";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
-import { dateLocale, type Locale } from "@/i18n/config";
-import { getLocale } from "next-intl/server";
 import { Star, Tv, ChevronRight, Play } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +28,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
 
   const t = await getTranslations("common");
   const ts = await getTranslations("shows");
-  const locale = (await getLocale()) as Locale;
 
   let detail;
   try {
@@ -50,9 +48,10 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let review: string | null = null;
   let seasons: SeasonRow[] = [];
   let upNext: { seasonNumber: number; episodeNumber: number } | null = null;
+  let watchCountry = "US";
 
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev, progress] = await Promise.all([
+    const [wl, hist, rate, rev, progress, user] = await Promise.all([
       prisma.watchlistItem.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
@@ -69,11 +68,16 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         where: { userId: session.user.id, mediaItemId: local.id },
         orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
       }),
+      prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { watchCountry: true },
+      }),
     ]);
     inWatchlist = !!wl;
     watched = !!hist;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
+    watchCountry = user?.watchCountry || "US";
 
     // Build per-season rollups from TMDB season metadata + local progress.
     const tmdbSeasons = (detail as unknown as { seasons?: { id: number; season_number: number; name: string; episode_count: number }[] }).seasons ?? [];
@@ -197,6 +201,8 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
       )}
+
+      <WatchProviders tmdbId={id} mediaType="tv" country={watchCountry} />
 
       {/* Up Next callout */}
       {upNext && (

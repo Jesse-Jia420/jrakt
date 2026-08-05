@@ -51,7 +51,7 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
 - TMDB client: add `tvSeason(tvId, seasonNumber)` returning full episode list with `still_path` for thumbnails.
 - UI: episode card shows S##E## + title + still + watched indicator + rating pill.
 
-### 1.2 Scrobble API (the Trakt moat)
+### 1.2 Scrobble API (the Trakt moat) — DONE
 
 **What makes Trakt irreplaceable.** Without this we're just a manual tracker.
 
@@ -62,7 +62,7 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
 - Per-user rate limit: 600 req/hour (vs 60 for sync endpoints) — scrobble is high-frequency.
 - Reference implementation: a tiny `scrobble-cli` npm package that wraps Plex/Kodi JSON-RPC → jrakt REST, so power users can plug it in without writing code.
 
-### 1.3 Calendar
+### 1.3 Calendar — DONE
 
 **Why people open Trakt daily.** "When does the next episode of X air?"
 
@@ -76,18 +76,18 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
   - `GET /api/calendar/movies?days=30`
 - Data: TMDB `tv/{id}/season/{n}` for known seasons; for "all shows" use TMDB `/tv/on_the_air` + a cron job to refresh weekly.
 
-### 1.4 Watch Now (streaming availability)
+### 1.4 Watch Now (streaming availability) — DONE (detail pages + country setting)
 
 **The single most-requested feature in 2025+ Trakt forums.**
 
 - Use TMDB `/movie/{id}/watch/providers` and `/tv/{id}/watch/providers` (covers ~150 countries).
 - Cache provider data aggressively (TMDB updates weekly).
 - Detail page: render "Where to watch" pill bar with provider logos (Netflix / Disney+ / Prime / Apple TV+ etc.).
-- List pages: filter chip "Streaming on [provider]" — only meaningful if user picks a country.
+- List pages: filter chip "Streaming on [provider]" — only meaningful if user picks a country. *(list filters deferred)*
 - User setting: preferred country (defaults from Accept-Language header or IP geo).
 - **Out of scope**: deep-links into specific services (Trakt doesn't do this either).
 
-### 1.5 Fix toaster SSR crash
+### 1.5 Fix toaster SSR crash — DONE
 
 **Pre-existing bug** — `useToast` throws "must be inside <Toaster />" during SSR, breaks `/movies/[id]`, `/shows/[id]`, list edit pages.
 
