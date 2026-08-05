@@ -2,8 +2,10 @@ import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { computeStats } from "@/lib/stats";
+import { getUnifiedStats } from "@/lib/feed";
 import { getTranslations } from "next-intl/server";
 import { StatsCharts } from "@/components/stats/stats-charts";
+import { TypeBreakdown } from "@/components/stats/type-breakdown";
 
 export default async function StatsPage() {
   const session = await auth();
@@ -17,7 +19,7 @@ export default async function StatsPage() {
     );
   }
 
-  const [history, ratings] = await Promise.all([
+  const [history, ratings, unified] = await Promise.all([
     prisma.watchHistory.findMany({
       where: { userId: session.user.id },
       include: { mediaItem: true },
@@ -26,6 +28,7 @@ export default async function StatsPage() {
       where: { userId: session.user.id },
       include: { mediaItem: true },
     }),
+    getUnifiedStats(session.user.id, "all"),
   ]);
 
   const stats = computeStats(history, ratings);
@@ -74,6 +77,8 @@ export default async function StatsPage() {
       </section>
 
       <StatsCharts stats={stats} />
+
+      <TypeBreakdown stats={unified} />
     </div>
   );
 }

@@ -1,39 +1,56 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { formatDistanceToNow } from "date-fns";
-import { Star, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
+import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { deleteReview } from "../actions";
 import { Button } from "@/components/ui/button";
-import Image from "next/image";
-import { tmdbImage } from "@/lib/utils";
+import { FeedRow } from "@/components/feed/feed-row";
+import { getUnifiedFeed } from "@/lib/feed";
+import type { MediaKind } from "@/lib/media";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
-import { STATUSES, isStatus } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
+const ALLOWED_TYPES: ReadonlyArray<MediaKind | "all"> = [
+  "all",
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+];
+
+function normalizeType(value: string | undefined): MediaKind | "all" {
+  return (ALLOWED_TYPES as ReadonlyArray<string>).includes(value ?? "all")
+    ? (value as MediaKind | "all")
+    : "all";
+}
+
 async function filterAction(formData: FormData) {
   "use server";
-  const status = String(formData.get("status") ?? "all");
-  if (status === "all") {
+  const type = String(formData.get("type") ?? "all");
+  if (type === "all") {
     redirect("/history");
   } else {
-    redirect(`/history?status=${encodeURIComponent(status)}`);
+    redirect(`/history?type=${encodeURIComponent(type)}`);
   }
 }
 
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: { status?: string };
+  searchParams: { type?: string };
 }) {
   const session = await auth();
   const locale = (await getLocale()) as Locale;
   const t = await getTranslations("history");
   const tc = await getTranslations("common");
-  const ts = await getTranslations("status");
+  const tFeed = await getTranslations("feed");
+  const tFeedKind = await getTranslations("feed.kinds");
+  const tCommon = await getTranslations("common");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
@@ -42,14 +59,13 @@ export default async function HistoryPage({
     );
   }
 
-  const filterStatus = searchParams.status && isStatus(searchParams.status) ? searchParams.status : "all";
+  const filterType = normalizeType(searchParams.type);
 
-  const [history, reviews, overrides] = await Promise.all([
-    prisma.watchHistory.findMany({
-      where: { userId: session.user.id },
-      orderBy: { watchedAt: "desc" },
-      include: { mediaItem: true },
-      take: 200,
+  const [feedItems, reviews] = await Promise.all([
+    getUnifiedFeed(session.user.id, {
+      mediaType: filterType,
+      limit: 250,
+      kinds: ["movie_watched", "tv_episode", "anime_episode", "manga_chapter", "book_progress", "game_progress"],
     }),
     prisma.review.findMany({
       where: { userId: session.user.id },
@@ -57,27 +73,18 @@ export default async function HistoryPage({
       include: { mediaItem: true },
       take: 50,
     }),
-    prisma.showStatus.findMany({ where: { userId: session.user.id } }),
   ]);
 
-  const overrideMap = new Map(overrides.map((r) => [r.mediaItemId, r.status]));
-
-  const decoratedHistory = history
-    .map((h) => {
-      const override = overrideMap.get(h.mediaItemId);
-      const effective = override ?? h.status;
-      return { ...h, effectiveStatus: isStatus(effective) ? effective : "completed" as const };
-    })
-    .filter((h) => filterStatus === "all" || h.effectiveStatus === filterStatus);
-
-  // Group history by date (YYYY-MM-DD)
-  const grouped: Record<string, typeof decoratedHistory> = {};
-  for (const h of decoratedHistory) {
-    const key = h.watchedAt.toISOString().slice(0, 10);
+  // Group feed by date (YYYY-MM-DD).
+  const grouped: Record<string, typeof feedItems> = {};
+  for (const item of feedItems) {
+    const key = item.at.toISOString().slice(0, 10);
     grouped[key] ??= [];
-    grouped[key].push(h);
+    grouped[key].push(item);
   }
   const dateKeys = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+
+  const tType = (key: string) => tCommon(`kind.${key}`);
 
   return (
     <div className="space-y-12">
@@ -85,20 +92,19 @@ export default async function HistoryPage({
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
           <p className="mt-1 text-muted-foreground">
-            {t("watched", { count: decoratedHistory.length })} · {t(reviews.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
+            {t("watched", { count: feedItems.length })} · {t(reviews.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
           </p>
         </div>
         <form action={filterAction} className="flex flex-wrap items-center gap-2 text-sm">
-          <label className="text-muted-foreground">{t("filterLabel")}:</label>
+          <label className="text-muted-foreground">{tFeed("filterLabel")}:</label>
           <select
-            name="status"
-            defaultValue={filterStatus}
+            name="type"
+            defaultValue={filterType}
             className="h-9 rounded-md border border-border bg-background px-2 text-sm"
           >
-            <option value="all">{t("filterAll")}</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {ts(s)}
+            {ALLOWED_TYPES.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt === "all" ? tFeed("filterAll") : tType(opt)}
               </option>
             ))}
           </select>
@@ -112,7 +118,7 @@ export default async function HistoryPage({
       <section className="space-y-8">
         {dateKeys.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
-            Nothing watched yet. Mark a movie as watched on its detail page.
+            {tFeed("empty")}
           </div>
         ) : (
           dateKeys.map((date) => (
@@ -126,42 +132,15 @@ export default async function HistoryPage({
                 })}
               </h2>
               <ul className="space-y-2">
-                {grouped[date].map((h) => {
-                  const href =
-                    h.mediaItem.mediaType === "tv"
-                      ? `/shows/${h.mediaItem.tmdbId}`
-                      : `/movies/${h.mediaItem.tmdbId}`;
-                  const poster = tmdbImage(h.mediaItem.posterPath, "w185");
-                  return (
-                    <li
-                      key={h.id}
-                      className="flex items-center gap-4 rounded-lg border border-border bg-card p-3"
-                    >
-                      <Link href={href} className="flex items-center gap-4 flex-1 min-w-0">
-                        <div className="relative h-20 w-14 flex-none overflow-hidden rounded bg-ink-800">
-                          {poster && (
-                            <Image
-                              src={poster}
-                              alt={h.mediaItem.title}
-                              fill
-                              sizes="56px"
-                              className="object-cover"
-                            />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="truncate font-medium">{h.mediaItem.title}</h3>
-                          <p className="text-xs text-muted-foreground">
-                            {h.mediaItem.mediaType === "tv" ? "TV" : "Movie"} · {h.mediaItem.releaseDate?.slice(0, 4) ?? "—"}
-                          </p>
-                        </div>
-                      </Link>
-                      <span className="text-xs text-muted-foreground">
-                        {formatDistanceToNow(h.watchedAt, { addSuffix: true })}
-                      </span>
-                    </li>
-                  );
-                })}
+                {grouped[date].map((item) => (
+                  <FeedRow
+                    key={item.id}
+                    item={item}
+                    locale={locale === "zh" ? "zh" : "en"}
+                    tKind={(k) => tFeedKind(k)}
+                    tType={tType}
+                  />
+                ))}
               </ul>
             </div>
           ))
@@ -181,7 +160,15 @@ export default async function HistoryPage({
               const href =
                 r.mediaItem.mediaType === "tv"
                   ? `/shows/${r.mediaItem.tmdbId}`
-                  : `/movies/${r.mediaItem.tmdbId}`;
+                  : r.mediaItem.mediaType === "anime"
+                    ? `/anime/${r.mediaItem.sourceId ?? r.mediaItem.tmdbId}`
+                    : r.mediaItem.mediaType === "manga"
+                      ? `/manga/${r.mediaItem.sourceId ?? r.mediaItem.tmdbId}`
+                      : r.mediaItem.mediaType === "book"
+                        ? `/books/${encodeURIComponent(r.mediaItem.sourceId ?? "")}`
+                        : r.mediaItem.mediaType === "game"
+                          ? `/games/${r.mediaItem.sourceId ?? r.mediaItem.tmdbId}`
+                          : `/movies/${r.mediaItem.tmdbId}`;
               return (
                 <li key={r.id} className="rounded-lg border border-border bg-card p-5">
                   <div className="flex items-start justify-between gap-3">
