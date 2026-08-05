@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 
 export function ImportForm() {
   const t = useTranslations("settingsData");
+  const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -14,6 +15,7 @@ export function ImportForm() {
   return (
     <div className="space-y-3">
       <input
+        ref={inputRef}
         type="file"
         accept="application/json,.json"
         className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:text-foreground"
@@ -28,8 +30,7 @@ export function ImportForm() {
         type="button"
         disabled={isPending || !fileName}
         onClick={() => {
-          const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-          const file = input?.files?.[0];
+          const file = inputRef.current?.files?.[0];
           if (!file) return;
           startTransition(async () => {
             setError(null);
