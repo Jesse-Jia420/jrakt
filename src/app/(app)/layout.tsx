@@ -1,30 +1,18 @@
 import Link from "next/link";
-import { Film, ListChecks, History, BarChart3, ImageIcon, Code2, Settings, ListPlus, Sparkles, Play, CalendarDays, Tv, Sparkle, BookOpen, BookText, Gamepad2, Activity } from "lucide-react";
+import { LayoutGrid, History, ListPlus, User } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
 import { SearchBar } from "@/components/search/search-bar";
+import { GlobalSearchBar } from "@/components/search/global-search-bar";
 import { BottomTabs } from "@/components/nav/bottom-tabs";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { getTranslations } from "next-intl/server";
 
 const navItems = [
-  { href: "/movies", label: "movies", icon: Film },
-  { href: "/shows", label: "tv", icon: Tv },
-  { href: "/anime", label: "anime", icon: Sparkle },
-  { href: "/manga", label: "manga", icon: BookOpen },
-  { href: "/books", label: "books", icon: BookText },
-  { href: "/games", label: "games", icon: Gamepad2 },
-  { href: "/discover", label: "discover", icon: Sparkles },
-  { href: "/up-next", label: "upNext", icon: Play },
-  { href: "/calendar", label: "calendar", icon: CalendarDays },
-  { href: "/feed", label: "feed", icon: Activity },
-  { href: "/watchlist", label: "watchlist", icon: ListChecks },
+  { href: "/library", label: "media", icon: LayoutGrid },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },
-  { href: "/stats", label: "stats", icon: BarChart3 },
-  { href: "/poster-wall", label: "posterWall", icon: ImageIcon },
-  { href: "/docs/api", label: "api", icon: Code2 },
-  { href: "/settings", label: "settings", icon: Settings },
+  { href: "/me", label: "my", icon: User },
 ] as const;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -120,6 +108,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <main className="container py-6 pb-24 md:pb-6">{children}</main>
 
         <BottomTabs />
+        <GlobalSearchBar />
       </div>
     </Providers>
   );

@@ -2,21 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Film, Tv, ListChecks, History, ListPlus, BookText } from "lucide-react";
+import { LayoutGrid, History, ListPlus, User } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
-// The bottom bar is capped at 6 tabs for thumb reach. The five "type"
-// tabs are the most-used entry points; anime/manga live in the desktop
-// top nav. Poster wall stays on the desktop top nav + direct URLs —
-// it's a desktop-friendly feature.
+// 4-hub mobile bottom navigation. Active state is purely URL-based.
 const tabs = [
-  { href: "/movies", label: "movies", icon: Film },
-  { href: "/shows", label: "tv", icon: Tv },
-  { href: "/books", label: "books", icon: BookText },
-  { href: "/watchlist", label: "watchlist", icon: ListChecks },
+  { href: "/library", label: "media", icon: LayoutGrid },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },
+  { href: "/me", label: "my", icon: User },
 ];
 
 export function BottomTabs() {
@@ -27,12 +22,11 @@ export function BottomTabs() {
       className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background/95 backdrop-blur md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul className="grid grid-cols-6">
+      <ul className="grid grid-cols-4">
         {tabs.map(({ href, label, icon: Icon }) => {
           const active =
             pathname === href ||
-            pathname.startsWith(href + "/") ||
-            (href === "/movies" && pathname.startsWith("/discover"));
+            pathname.startsWith(href + "/");
           return (
             <li key={href}>
               <Link
