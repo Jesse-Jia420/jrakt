@@ -1,0 +1,235 @@
+/**
+ * Minimal Jellyfin HTTP client used by the pull-sync worker and the "Test
+ * connection" UI button. We intentionally only implement the three endpoints
+ * we need: `/Sessions`, `/Users/{userId}/Items/Resume`, and a generic
+ * `/Users` list (used to auto-discover the Jellyfin user id from a username).
+ *
+ * Auth: the user's personal API key is sent via the legacy `X-Emby-Token`
+ * header — Jellyfin kept Emby's header name for backwards compatibility.
+ *
+ * See https://api.jellyfin.org/ for the full API surface.
+ */
+
+// 1 .NET Ticks = 100 nanoseconds. .NET DateTime epoch is 0001-01-01.
+// 1 second = 10,000,000 ticks.
+export const TICKS_PER_SECOND = 10_000_000;
+export const TICKS_PER_MS = 10_000;
+const DOTNET_EPOCH_MS = -62135596800000; // milliseconds from 0001-01-01 to 1970-01-01
+
+export function ticksToMs(ticks: number | null | undefined): number | null {
+  if (ticks == null || !Number.isFinite(ticks) || ticks < 0) return null;
+  // Convert ticks → ms since unix epoch.
+  // ms = (ticks / TICKS_PER_MS) + DOTNET_EPOCH_MS
+  return Math.floor(ticks / TICKS_PER_MS) + DOTNET_EPOCH_MS;
+}
+
+export function msToTicks(ms: number): number {
+  return (ms - DOTNET_EPOCH_MS) * TICKS_PER_MS;
+}
+
+// ---------------------------------------------------------------------------
+// Public types — just the fields we actually read.
+// ---------------------------------------------------------------------------
+
+export interface JellyfinUser {
+  Id: string;
+  Name: string;
+}
+
+export interface JellyfinProviderIds {
+  Tmdb?: string | number | null;
+  Tvdb?: string | number | null;
+  Imdb?: string | number | null;
+}
+
+export interface JellyfinBaseItem {
+  Id: string;
+  Name: string;
+  Type?: string; // "Movie" | "Episode" | "Series" | ...
+  SeriesName?: string | null;
+  IndexNumber?: number | null; // episode number
+  ParentIndexNumber?: number | null; // season number
+  RunTimeTicks?: number | null;
+  ProviderIds?: JellyfinProviderIds | null;
+}
+
+export interface JellyfinNowPlayingItem extends JellyfinBaseItem {
+  Type: "Movie" | "Episode" | "Series" | string;
+}
+
+export interface JellyfinPlayState {
+  PositionTicks?: number | null;
+  IsPaused?: boolean | null;
+  PlayMethod?: string | null; // "DirectPlay" | "Transcode" | ...
+  CanSeek?: boolean | null;
+}
+
+export interface JellyfinSession {
+  Id: string;
+  UserId: string;
+  UserName?: string | null;
+  Client?: string | null;
+  DeviceName?: string | null;
+  DeviceId?: string | null;
+  NowPlayingItem?: JellyfinNowPlayingItem | null;
+  PlayState?: JellyfinPlayState | null;
+  LastActivityDate?: string | null; // ISO
+  LastPlaybackCheckIn?: string | null;
+}
+
+export interface JellyfinResumeItem extends JellyfinBaseItem {
+  Type: "Movie" | "Episode" | "Series" | string;
+  UserData?: {
+    PlaybackPositionTicks?: number | null;
+    PlayedPercentage?: number | null;
+    IsPaused?: boolean | null;
+    Played?: boolean | null;
+    LastPlayedDate?: string | null;
+  } | null;
+}
+
+// ---------------------------------------------------------------------------
+// Client
+// ---------------------------------------------------------------------------
+
+export class JellyfinError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly url: string
+  ) {
+    super(message);
+    this.name = "JellyfinError";
+  }
+}
+
+function normalizeBaseUrl(serverUrl: string): string {
+  let s = serverUrl.trim();
+  if (!s) throw new Error("Jellyfin serverUrl is empty");
+  if (!/^https?:\/\//i.test(s)) s = "http://" + s;
+  return s.replace(/\/+$/, "");
+}
+
+async function jfFetch<T>(
+  baseUrl: string,
+  apiKey: string,
+  path: string,
+  timeoutMs = 15_000
+): Promise<T> {
+  const url = `${normalizeBaseUrl(baseUrl)}${path}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        "X-Emby-Token": apiKey,
+        Accept: "application/json",
+      },
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new JellyfinError(
+        `Jellyfin ${path} → ${res.status} ${res.statusText}${body ? `: ${body.slice(0, 200)}` : ""}`,
+        res.status,
+        url
+      );
+    }
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof JellyfinError) throw err;
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new JellyfinError(`Jellyfin ${path} timed out after ${timeoutMs}ms`, 0, url);
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new JellyfinError(`Jellyfin ${path} failed: ${msg}`, 0, url);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `GET /Sessions` — returns every active session on the server. */
+export async function getActiveSessions(
+  serverUrl: string,
+  apiKey: string
+): Promise<JellyfinSession[]> {
+  return jfFetch<JellyfinSession[]>(serverUrl, apiKey, "/Sessions");
+}
+
+/** `GET /Users/{userId}/Items/Resume` — "Continue Watching" rows. */
+export async function getResumeItems(
+  serverUrl: string,
+  apiKey: string,
+  userId: string,
+  limit = 50
+): Promise<JellyfinResumeItem[]> {
+  return jfFetch<JellyfinResumeItem[]>(
+    serverUrl,
+    apiKey,
+    `/Users/${encodeURIComponent(userId)}/Items/Resume?Limit=${limit}`
+  );
+}
+
+/** `GET /Users` — used to map username → Jellyfin user id when none is stored. */
+export async function getUsers(
+  serverUrl: string,
+  apiKey: string
+): Promise<JellyfinUser[]> {
+  return jfFetch<JellyfinUser[]>(serverUrl, apiKey, "/Users");
+}
+
+/**
+ * Find the Jellyfin user id for the given display name. Returns null if the
+ * server has no user with that name. Case-insensitive, trims whitespace.
+ */
+export async function findUserIdByName(
+  serverUrl: string,
+  apiKey: string,
+  username: string
+): Promise<string | null> {
+  const users = await getUsers(serverUrl, apiKey);
+  const target = username.trim().toLowerCase();
+  if (!target) return null;
+  const match = users.find((u) => u.Name.trim().toLowerCase() === target);
+  return match?.Id ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Read the TMDB id from a Jellyfin base item's ProviderIds. Returns null if
+ *  the item is not mapped to TMDB (very common: not every library item is). */
+export function tmdbIdFromItem(
+  item: JellyfinBaseItem | JellyfinNowPlayingItem | JellyfinResumeItem | null | undefined
+): number | null {
+  if (!item?.ProviderIds) return null;
+  const raw = item.ProviderIds.Tmdb;
+  if (raw == null) return null;
+  const n = typeof raw === "string" ? parseInt(raw, 10) : raw;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** A session is "actively playing" iff it has a NowPlayingItem AND the play
+ *  state reports it's not paused. Paused sessions are not interesting for
+ *  the active-pull path; they show up via `/Items/Resume` instead. */
+export function isSessionPlaying(s: JellyfinSession): boolean {
+  if (!s.NowPlayingItem) return false;
+  if (s.PlayState?.IsPaused) return false;
+  return true;
+}
+
+/** Map a Jellyfin Type to jrakt's mediaType. Episodes are TV; everything
+ *  else (including Series, which Jellyfin sometimes surfaces here) falls
+ *  back to whatever the TMDB lookup returns. */
+export function jellyfinTypeToMediaType(
+  jfType: string | undefined
+): "movie" | "tv" | null {
+  if (!jfType) return null;
+  const t = jfType.toLowerCase();
+  if (t === "movie") return "movie";
+  if (t === "episode" || t === "series") return "tv";
+  return null;
+}
