@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { formatYear, tmdbImage } from "@/lib/utils";
+import { cn, formatYear, tmdbImage } from "@/lib/utils";
 
 export interface WallItem {
   tmdbId: number;
@@ -15,14 +15,30 @@ export interface WallItem {
   rating: number;
 }
 
+function colCountFor(width: number): number {
+  if (width >= 1280) return 8;
+  if (width >= 1024) return 6;
+  if (width >= 768) return 4;
+  if (width >= 480) return 3;
+  return 2;
+}
+
 export function PosterWallGrid({ items }: { items: WallItem[] }) {
   const parentRef = useRef<HTMLDivElement>(null);
-  // Responsive column count
-  const colCount = 8; // tuned for desktop wall; CSS Grid will lay it out below anyway
-  void colCount;
+  const [cols, setCols] = useState(4);
+
+  useEffect(() => {
+    function update() {
+      const w = parentRef.current?.clientWidth ?? window.innerWidth;
+      setCols(colCountFor(w));
+    }
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
 
   const rowVirtualizer = useVirtualizer({
-    count: Math.ceil(items.length / colCount),
+    count: Math.ceil(items.length / cols),
     getScrollElement: () => parentRef.current,
     estimateSize: () => 260,
     overscan: 4,
@@ -39,16 +55,23 @@ export function PosterWallGrid({ items }: { items: WallItem[] }) {
   return (
     <div
       ref={parentRef}
-      className="h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border bg-card p-4 scrollbar-thin"
+      className="h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border bg-card p-3 scrollbar-thin md:p-4"
     >
       <div className="relative" style={{ height: rowVirtualizer.getTotalSize() }}>
         {rowVirtualizer.getVirtualItems().map((row) => {
-          const start = row.index * colCount;
-          const slice = items.slice(start, start + colCount);
+          const start = row.index * cols;
+          const slice = items.slice(start, start + cols);
           return (
             <div
               key={row.key}
-              className="absolute left-0 top-0 grid w-full grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8"
+              className={cn(
+                "absolute left-0 top-0 grid w-full gap-2 md:gap-3",
+                cols === 2 && "grid-cols-2",
+                cols === 3 && "grid-cols-3",
+                cols === 4 && "grid-cols-4",
+                cols === 6 && "grid-cols-6",
+                cols === 8 && "grid-cols-8"
+              )}
               style={{ transform: `translateY(${row.start}px)` }}
             >
               {slice.map((it) => {
@@ -59,7 +82,7 @@ export function PosterWallGrid({ items }: { items: WallItem[] }) {
                   <Link
                     key={`${it.mediaType}-${it.tmdbId}`}
                     href={href}
-                    className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5 poster-shadow transition hover:scale-[1.02]"
+                    className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5 poster-shadow transition active:scale-[1.02] hover:scale-[1.02]"
                   >
                     {img ? (
                       <Image src={img} alt={it.title} fill sizes="200px" className="object-cover" />

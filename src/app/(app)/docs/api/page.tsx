@@ -1,23 +1,26 @@
-export default function ApiDocsPage() {
+import { getTranslations } from "next-intl/server";
+
+export default async function ApiDocsPage() {
+  const t = await getTranslations("api");
   return (
     <article className="prose prose-invert max-w-none">
       <header className="mb-8">
-        <h1 className="font-serif text-4xl">Sync API</h1>
+        <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">
-          REST endpoints for hooking jrakt into Plex, Kodi, scrobblers, or any script.
+          {t("subtitle")}
         </p>
       </header>
 
-      <Section title="Authentication">
-        <p>Every request must include a personal access token:</p>
+      <Section title={t("authentication")}>
+        <p>{t("authBody")}</p>
         <Code lang="bash">{`Authorization: Bearer jkt_<your-token>`}</Code>
         <p>
-          Generate tokens in <a className="text-primary underline" href="/settings">Settings</a>.
+          {t("generate")} <a className="text-primary underline" href="/settings">Settings</a>.
         </p>
       </Section>
 
       <Section title="POST /api/sync/history">
-        <p>Append entries to your watch history. Up to 500 items per call.</p>
+        <p>{t("historyBody")}</p>
         <Code lang="json">{`{
   "items": [
     {
@@ -34,7 +37,7 @@ export default function ApiDocsPage() {
       </Section>
 
       <Section title="POST /api/sync/ratings">
-        <p>Upsert ratings (1–10).</p>
+        <p>{t("ratingsBody")}</p>
         <Code lang="json">{`{
   "items": [
     { "tmdbId": 550, "mediaType": "movie", "rating": 9 }
@@ -43,23 +46,23 @@ export default function ApiDocsPage() {
       </Section>
 
       <Section title="POST /api/sync/watchlist">
-        <p>Add items to your watchlist.</p>
+        <p>{t("watchlistAddBody")}</p>
         <Code lang="json">{`{ "items": [ { "tmdbId": 27205, "mediaType": "movie" } ] }`}</Code>
       </Section>
 
       <Section title="DELETE /api/sync/watchlist">
-        <p>Remove items from your watchlist. Same body shape as POST.</p>
+        <p>{t("watchlistDeleteBody")}</p>
       </Section>
 
       <Section title="GET /api/users/me">
-        <p>Returns the current user and aggregate counts.</p>
+        <p>{t("userBody")}</p>
         <Code lang="json">{`{
   "user": { "id": "…", "username": "…", "name": "…", "email": "…" },
   "counts": { "watched": 142, "watchlist": 23, "ratings": 118, "reviews": 12 }
 }`}</Code>
       </Section>
 
-      <Section title="Limits & errors">
+      <Section title={t("limits")}>
         <ul>
           <li><code>401</code> — missing or invalid token.</li>
           <li><code>400</code> — invalid_body, with Zod error details.</li>
@@ -67,7 +70,7 @@ export default function ApiDocsPage() {
         </ul>
       </Section>
 
-      <Section title="Example: scrobble from a shell loop">
+      <Section title={t("example")}>
         <Code lang="bash">{`while read line; do
   tmdbId=$(echo "$line" | jq .id)
   curl -s -X POST https://your-host/api/sync/history \\

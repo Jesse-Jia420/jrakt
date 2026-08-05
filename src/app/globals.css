@@ -36,6 +36,15 @@
     font-feature-settings: "ss01", "cv11";
   }
   ::selection { background: hsl(var(--primary) / 0.35); }
+
+  /* Touch polish: kill blue tap flash, enforce minimum hit targets */
+  * {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  button, a, [role="button"] {
+    -webkit-touch-callout: none;
+  }
 }
 
 @layer components {
@@ -44,6 +53,11 @@
   .scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
   .scrollbar-thin::-webkit-scrollbar-thumb {
     @apply rounded-full bg-ink-700/60 dark:bg-ink-700;
+  }
+
+  /* Press feedback for interactive surfaces on touch */
+  .press {
+    @apply transition-transform active:scale-[0.97];
   }
 }
 

@@ -6,13 +6,20 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { cacheMediaItem } from "@/lib/media";
 import { formatYear, tmdbImage } from "@/lib/utils";
+import { getTranslations } from "next-intl/server";
+import { dateLocale, type Locale } from "@/i18n/config";
+import { getLocale } from "next-intl/server";
+import Link from "next/link";
 import { Star, Tv } from "lucide-react";
 
-export const revalidate = 86400;
+export const dynamic = "force-dynamic";
 
 export default async function ShowDetailPage({ params }: { params: { id: string } }) {
   const id = Number(params.id);
   if (!Number.isFinite(id)) notFound();
+
+  const t = await getTranslations("common");
+  const locale = (await getLocale()) as Locale;
 
   let detail;
   try {
@@ -66,16 +73,16 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
             <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
           </div>
         )}
-        <div className="relative grid gap-6 p-6 md:grid-cols-[200px_1fr] md:p-10">
-          <div className="poster-aspect relative w-40 overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/10 poster-shadow md:w-full">
-            {poster && <Image src={poster} alt={detail.name ?? ""} fill sizes="200px" className="object-cover" />}
+        <div className="relative grid gap-6 p-4 sm:p-6 md:grid-cols-[200px_1fr] md:gap-8 md:p-10">
+          <div className="poster-aspect relative mx-auto w-40 overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/10 poster-shadow sm:mx-0 sm:w-48 md:w-full">
+            {poster && <Image src={poster} alt={detail.name ?? ""} fill sizes="(max-width: 768px) 192px, 200px" className="object-cover" />}
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs uppercase tracking-widest text-muted-foreground">
-              TV · {formatYear(detail.first_air_date)}
-              {detail.number_of_seasons && ` · ${detail.number_of_seasons} season${detail.number_of_seasons === 1 ? "" : "s"}`}
+              {t("tv")} · {formatYear(detail.first_air_date)}
+              {detail.number_of_seasons && ` · ${detail.number_of_seasons} ${detail.number_of_seasons === 1 ? t("season") : t("seasons")}`}
             </p>
-            <h1 className="mt-2 font-serif text-4xl md:text-5xl">{detail.name}</h1>
+            <h1 className="mt-2 font-serif text-3xl leading-tight sm:text-4xl md:text-5xl">{detail.name}</h1>
             {detail.tagline && (
               <p className="mt-2 italic text-muted-foreground">{`"${detail.tagline}"`}</p>
             )}
@@ -88,7 +95,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
               )}
               <span className="inline-flex items-center gap-1">
                 <Tv className="h-4 w-4" />
-                {detail.number_of_episodes ?? "—"} episodes
+                {detail.number_of_episodes ?? "—"} {t("episodes")}
               </span>
               {genres.length > 0 && (
                 <span className="flex flex-wrap gap-1">
@@ -114,7 +121,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
               </div>
             ) : (
               <p className="mt-6 text-sm text-muted-foreground">
-                <a href="/sign-in" className="text-primary underline">Sign in</a> to track this show.
+                <Link href="/sign-in" className="text-primary underline">{t("signIn")}</Link> to track this show.
               </p>
             )}
           </div>
@@ -123,13 +130,13 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
 
       {detail.overview && (
         <section>
-          <h2 className="font-serif text-xl">Overview</h2>
+          <h2 className="font-serif text-xl">{t("overview")}</h2>
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
       )}
 
       <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer">Debug (TMDB normalized)</summary>
+        <summary className="cursor-pointer">{t("debug")}</summary>
         <pre className="mt-2 overflow-auto rounded bg-card p-3 text-[10px]">
           {JSON.stringify(norm, null, 2)}
         </pre>

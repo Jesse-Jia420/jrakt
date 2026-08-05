@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Star, Plus, Check } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn, formatYear, tmdbImage } from "@/lib/utils";
 
 export interface PosterCardData {
@@ -23,6 +24,7 @@ export function PosterCard({
   className?: string;
   showStatus?: boolean;
 }) {
+  const t = useTranslations("actions");
   const href = item.mediaType === "tv" ? `/shows/${item.tmdbId}` : `/movies/${item.tmdbId}`;
   const img = tmdbImage(item.posterPath, "w342");
 
@@ -30,7 +32,7 @@ export function PosterCard({
     <Link
       href={href}
       className={cn(
-        "group block focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md",
+        "group block rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         className
       )}
     >
@@ -41,7 +43,7 @@ export function PosterCard({
             alt={item.title}
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 16vw"
-            className="object-cover transition-transform duration-300 group-hover:scale-105"
+            className="object-cover transition-transform duration-300 group-hover:scale-105 group-active:scale-105"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-4 text-center text-xs text-muted-foreground">
@@ -49,21 +51,37 @@ export function PosterCard({
           </div>
         )}
 
-        {/* Hover overlay */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex translate-y-2 items-center justify-center gap-1.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-2 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+        {/* Persistent status badges (mobile) + hover overlay (desktop) */}
+        {showStatus && (item.watched || item.inWatchlist) && (
+          <div className="absolute right-1.5 top-1.5 flex gap-1 md:hidden">
+            {item.watched && (
+              <span className="rounded-full bg-leaf p-1 shadow-md" title={t("watched")}>
+                <Check className="h-3 w-3 text-white" />
+              </span>
+            )}
+            {item.inWatchlist && (
+              <span className="rounded-full bg-card p-1 shadow-md ring-1 ring-border" title={t("inWatchlist")}>
+                <Plus className="h-3 w-3" />
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Hover overlay — desktop only */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 items-center justify-center gap-1.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-2 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 md:flex">
           {showStatus && (
             <>
               {item.watched ? (
-                <span className="rounded-full bg-leaf p-1.5" title="Watched">
+                <span className="rounded-full bg-leaf p-1.5" title={t("watched")}>
                   <Check className="h-3.5 w-3.5 text-white" />
                 </span>
               ) : (
-                <span className="rounded-full bg-primary p-1.5" title="Add to watched">
+                <span className="rounded-full bg-primary p-1.5" title={t("addToWatched")}>
                   <Check className="h-3.5 w-3.5 text-white" />
                 </span>
               )}
               {item.inWatchlist && (
-                <span className="rounded-full bg-card p-1.5 ring-1 ring-border" title="In watchlist">
+                <span className="rounded-full bg-card p-1.5 ring-1 ring-border" title={t("inWatchlist")}>
                   <Plus className="h-3.5 w-3.5" />
                 </span>
               )}
@@ -76,6 +94,14 @@ export function PosterCard({
             </span>
           )}
         </div>
+
+        {/* Rating badge — mobile bottom corner, always visible */}
+        {item.rating != null && item.rating > 0 && (
+          <div className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] md:hidden">
+            <Star className="h-2.5 w-2.5 fill-accent text-accent" />
+            {item.rating.toFixed(1)}
+          </div>
+        )}
       </div>
       <div className="mt-2 px-0.5">
         <h3 className="truncate text-sm font-medium" title={item.title}>
@@ -100,6 +126,7 @@ export function PosterRow({
   showStatus?: boolean;
   emptyHint?: string;
 }) {
+  const tc = useTranslations("common");
   return (
     <section className="space-y-3">
       <header className="flex items-end justify-between gap-3">
@@ -110,10 +137,10 @@ export function PosterRow({
       </header>
       {items.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-8 text-center text-sm text-muted-foreground">
-          {emptyHint ?? "Nothing here yet."}
+          {emptyHint ?? tc("empty")}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+        <div className="grid grid-cols-3 gap-x-2 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           {items.map((it) => (
             <PosterCard key={`${it.mediaType}-${it.tmdbId}`} item={it} showStatus={showStatus} />
           ))}

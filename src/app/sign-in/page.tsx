@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Film } from "lucide-react";
@@ -11,6 +12,8 @@ export default function SignInPage() {
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const t = useTranslations("common");
+  const tSign = useTranslations("signIn");
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -22,7 +25,7 @@ export default function SignInPage() {
     });
     setLoading(false);
     if (res?.ok) router.push("/movies");
-    else alert("Sign-in failed. Check the email field.");
+    else alert(tSign("error"));
   }
 
   return (
@@ -30,12 +33,12 @@ export default function SignInPage() {
       <div className="w-full max-w-sm rounded-lg border border-border bg-card p-8">
         <div className="mb-6 flex items-center gap-2">
           <Film className="h-5 w-5 text-primary" />
-          <h1 className="font-serif text-2xl">Sign in to jrakt</h1>
+          <h1 className="font-serif text-2xl">{t("signIn")} jrakt</h1>
         </div>
         <form onSubmit={onSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              Email
+              {tSign("email")}
             </label>
             <Input
               type="email"
@@ -47,7 +50,7 @@ export default function SignInPage() {
           </div>
           <div>
             <label className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              Display name (optional)
+              {tSign("displayName")}
             </label>
             <Input
               type="text"
@@ -57,11 +60,11 @@ export default function SignInPage() {
             />
           </div>
           <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Signing in…" : "Continue"}
+            {loading ? tSign("signingIn") : tSign("continue")}
           </Button>
         </form>
         <p className="mt-4 text-xs text-muted-foreground">
-          Dev mode — any email works. Use a real one to come back to your data.
+          {tSign("devNote")}
         </p>
       </div>
     </main>

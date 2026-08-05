@@ -13,24 +13,27 @@ import {
   Cell,
   Legend,
 } from "recharts";
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocale, type Locale } from "@/i18n/config";
 import type { Stats } from "@/lib/stats";
 
 const COLORS = ["#ff8000", "#40b869", "#3b82f6", "#a855f7", "#ef4444", "#f59e0b", "#10b981", "#06b6d4", "#8b5cf6", "#ec4899", "#f97316", "#84cc16"];
 
 export function StatsCharts({ stats }: { stats: Stats }) {
+  const t = useTranslations("stats");
   return (
     <div className="space-y-10">
       {/* Heatmap */}
       <section>
-        <h2 className="mb-3 font-serif text-2xl">Watching rhythm</h2>
+        <h2 className="mb-3 font-serif text-2xl">{t("heatmap")}</h2>
         <Heatmap data={stats.heatmap} />
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-card p-5">
-          <h3 className="font-serif text-lg">By decade</h3>
+          <h3 className="font-serif text-lg">{t("byDecade")}</h3>
           {stats.byDecade.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">No data yet.</p>
+            <p className="mt-3 text-sm text-muted-foreground">{t("noData")}</p>
           ) : (
             <div className="mt-3 h-64">
               <ResponsiveContainer>
@@ -47,9 +50,9 @@ export function StatsCharts({ stats }: { stats: Stats }) {
         </div>
 
         <div className="rounded-lg border border-border bg-card p-5">
-          <h3 className="font-serif text-lg">By genre</h3>
+          <h3 className="font-serif text-lg">{t("byGenre")}</h3>
           {stats.byGenre.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">No data yet.</p>
+            <p className="mt-3 text-sm text-muted-foreground">{t("noData")}</p>
           ) : (
             <div className="mt-3 h-64">
               <ResponsiveContainer>
@@ -70,9 +73,9 @@ export function StatsCharts({ stats }: { stats: Stats }) {
 
       <section className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-card p-5">
-          <h3 className="font-serif text-lg">Rating distribution</h3>
+          <h3 className="font-serif text-lg">{t("byRating")}</h3>
           {stats.ratingDistribution.every((r) => r.count === 0) ? (
-            <p className="mt-3 text-sm text-muted-foreground">Rate some films to see this.</p>
+            <p className="mt-3 text-sm text-muted-foreground">{t("rateSome")}</p>
           ) : (
             <div className="mt-3 h-64">
               <ResponsiveContainer>
@@ -89,9 +92,9 @@ export function StatsCharts({ stats }: { stats: Stats }) {
         </div>
 
         <div className="rounded-lg border border-border bg-card p-5">
-          <h3 className="font-serif text-lg">Top rated by you</h3>
+          <h3 className="font-serif text-lg">{t("topRated")}</h3>
           {stats.topRated.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">No ratings yet.</p>
+            <p className="mt-3 text-sm text-muted-foreground">{t("noRatings")}</p>
           ) : (
             <ol className="mt-3 space-y-2">
               {stats.topRated.map((r, i) => (
@@ -116,6 +119,8 @@ export function StatsCharts({ stats }: { stats: Stats }) {
 }
 
 function Heatmap({ data }: { data: Record<string, number> }) {
+  const t = useTranslations("stats");
+  const locale = useLocale() as Locale;
   // Build last 365 days
   const days: { date: Date; key: string; count: number }[] = [];
   const today = new Date();
@@ -142,14 +147,14 @@ function Heatmap({ data }: { data: Record<string, number> }) {
             {days.filter((_, i) => i % 7 === dow).map((d) => (
               <div
                 key={d.key}
-                title={`${d.key} · ${d.count} watched`}
+                title={`${d.date.toLocaleDateString(dateLocale(locale))} · ${d.count}`}
                 className={`h-3 w-3 rounded-sm ${color(d.count)}`}
               />
             ))}
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">Last 365 days · darker = more watched</p>
+      <p className="mt-3 text-xs text-muted-foreground">{t("last365")}</p>
     </div>
   );
 }

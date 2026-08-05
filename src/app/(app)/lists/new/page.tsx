@@ -1,0 +1,95 @@
+import Link from "next/link";
+import { auth } from "@/lib/auth";
+import { getTranslations } from "next-intl/server";
+import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
+import { createList } from "../actions";
+import { ListChecks, ArrowLeft } from "lucide-react";
+
+export default async function NewListPage() {
+  const session = await auth();
+  const t = await getTranslations("lists");
+  const tc = await getTranslations("common");
+  if (!session?.user?.id) {
+    return (
+      <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
+        <h1 className="font-serif text-2xl">{t("signIn")}</h1>
+        <Link
+          href="/sign-in"
+          className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
+        >
+        {tc("signIn")}
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-xl space-y-6">
+      <Link
+        href="/lists"
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        {tc("back")}
+      </Link>
+
+      <header className="space-y-1">
+        <ListChecks className="h-7 w-7 text-primary" />
+        <h1 className="font-serif text-3xl">{t("newList")}</h1>
+        <p className="text-sm text-muted-foreground">
+          {t("newDescription")}
+        </p>
+      </header>
+
+      <form action={createList} className="space-y-5 rounded-lg border border-border bg-card p-6">
+        <div className="space-y-2">
+          <label htmlFor="name" className="block text-sm font-medium">
+            {t("name")} <span className="text-danger">*</span>
+          </label>
+          <Input
+            id="name"
+            name="name"
+            required
+            maxLength={80}
+            placeholder={t("namePlaceholder")}
+            autoFocus
+          />
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="description" className="block text-sm font-medium">
+            {t("description")}
+          </label>
+          <Textarea
+            id="description"
+            name="description"
+            placeholder={t("descriptionPlaceholder")}
+            rows={3}
+          />
+        </div>
+
+        <label className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            name="isPublic"
+            className="mt-1 h-4 w-4 rounded border-border bg-card accent-primary"
+          />
+          <span className="space-y-0.5">
+            <span className="block text-sm font-medium">{t("publicToggle")}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t("publicHelp")}
+            </span>
+          </span>
+        </label>
+
+        <div className="flex items-center justify-end gap-2">
+          <Button asChild variant="ghost" type="button">
+            <Link href="/lists">{tc("cancel")}</Link>
+          </Button>
+          <Button type="submit">{t("createButton")}</Button>
+        </div>
+      </form>
+    </div>
+  );
+}

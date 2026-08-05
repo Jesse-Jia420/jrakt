@@ -1,40 +1,21 @@
 import Link from "next/link";
+import { LanguageSwitcher } from "@/components/i18n/language-switcher";
+import { getTranslations } from "next-intl/server";
 import { Film, ListChecks, BarChart3, Image as ImageIcon, History, Code2 } from "lucide-react";
 
-const features = [
-  {
-    icon: Film,
-    title: "Cinematic library",
-    body: "From silent-era classics to upcoming releases. Browse, filter, and discover via TMDB's 1M+ catalogue.",
-  },
-  {
-    icon: ListChecks,
-    title: "Watchlists that scale",
-    body: "Default watchlist plus custom lists — 'Weekend marathon', 'Date night', whatever you want.",
-  },
-  {
-    icon: History,
-    title: "Ratings & reviews",
-    body: "1–10 scores, Markdown reviews with spoiler tags, a timeline of every film you've finished.",
-  },
-  {
-    icon: BarChart3,
-    title: "Stats & insights",
-    body: "Annual heatmap, genre breakdown, decade distribution. A reflection of your taste.",
-  },
-  {
-    icon: ImageIcon,
-    title: "Poster wall",
-    body: "A virtualized grid of everything you've seen, sortable by rating, year, or genre.",
-  },
-  {
-    icon: Code2,
-    title: "Sync API",
-    body: "REST endpoints + personal access tokens. Hook up Plex, Kodi, or a scrobbler with curl.",
-  },
+const features: { icon: typeof Film; titleKey: string; bodyKey: string }[] = [
+  { icon: Film, titleKey: "featureCinematic", bodyKey: "featureCinematicBody" },
+  { icon: ListChecks, titleKey: "featureWatchlists", bodyKey: "featureWatchlistsBody" },
+  { icon: History, titleKey: "featureRatings", bodyKey: "featureRatingsBody" },
+  { icon: BarChart3, titleKey: "featureStats", bodyKey: "featureStatsBody" },
+  { icon: ImageIcon, titleKey: "featureWall", bodyKey: "featureWallBody" },
+  { icon: Code2, titleKey: "featureApi", bodyKey: "featureApiBody" },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const t = await getTranslations("home");
+  const tc = await getTranslations("common");
+  const tn = await getTranslations("nav");
   return (
     <main className="min-h-screen bg-background text-foreground">
       {/* Nav */}
@@ -47,51 +28,51 @@ export default function Home() {
             href="/sign-in"
             className="rounded-md px-3 py-1.5 text-sm hover:bg-muted"
           >
-            Sign in
+            {tc("signIn")}
           </Link>
           <Link
             href="/movies"
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
-            Open the app
+            {t("openApp")}
           </Link>
+          <LanguageSwitcher />
         </nav>
       </header>
 
       {/* Hero */}
       <section className="container relative pb-24 pt-12 lg:pt-24">
-        <div className="grid gap-12 lg:grid-cols-12 lg:gap-8">
+        <div className="grid gap-10 lg:grid-cols-12 lg:gap-8">
           <div className="lg:col-span-7">
             <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs uppercase tracking-widest text-muted-foreground">
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              For people who keep a list
+              {t("badge")}
             </p>
-            <h1 className="font-serif text-5xl leading-[1.05] tracking-tight md:text-7xl">
-              A modern home for the movies <span className="italic text-primary">you've actually watched.</span>
+            <h1 className="font-serif text-4xl leading-[1.05] tracking-tight sm:text-5xl md:text-7xl">
+              {t("heroTitle")}
             </h1>
             <p className="mt-6 max-w-xl text-lg text-muted-foreground">
-              jrakt is a Letterboxd-flavored, Trakt-compatible tracker that lives in your browser.
-              Watchlists, ratings, reviews, stats, a poster wall — and a sync API for the tools you already use.
+              {t("heroBody")}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
                 href="/movies"
                 className="rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
               >
-                Browse the library
+                {t("browse")}
               </Link>
               <Link
                 href="/docs/api"
                 className="rounded-md border border-border bg-card px-5 py-3 text-sm font-medium hover:bg-muted"
               >
-                Read the API docs
+                {t("docs")}
               </Link>
             </div>
           </div>
 
           {/* Mock poster wall */}
           <div className="lg:col-span-5">
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2">
               {Array.from({ length: 16 }).map((_, i) => (
                 <div
                   key={i}
@@ -109,19 +90,19 @@ export default function Home() {
       {/* Features */}
       <section className="border-t border-border bg-card/40">
         <div className="container py-20">
-          <h2 className="font-serif text-3xl md:text-4xl">Everything a tracker needs.</h2>
+          <h2 className="font-serif text-3xl md:text-4xl">{t("featuresTitle")}</h2>
           <p className="mt-3 max-w-2xl text-muted-foreground">
-            Built for habitual movie watchers — and the apps that keep track for them.
+            {t("featuresBody")}
           </p>
           <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {features.map(({ icon: Icon, title, body }) => (
+            {features.map(({ icon: Icon, titleKey, bodyKey }) => (
               <div
-                key={title}
+                key={titleKey}
                 className="rounded-lg border border-border bg-card p-6 transition-colors hover:border-primary/30"
               >
                 <Icon className="h-6 w-6 text-primary" />
-                <h3 className="mt-4 font-serif text-xl">{title}</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{body}</p>
+                <h3 className="mt-4 font-serif text-xl">{t(titleKey)}</h3>
+                <p className="mt-2 text-sm text-muted-foreground">{t(bodyKey)}</p>
               </div>
             ))}
           </div>
@@ -129,7 +110,7 @@ export default function Home() {
       </section>
 
       <footer className="border-t border-border py-10 text-center text-xs text-muted-foreground">
-        MIT licensed · Built with Next.js, Prisma, TMDB · <Link href="/movies" className="underline">Get started</Link>
+        {t("footer")} <Link href="/movies" className="underline">{t("getStarted")}</Link>
       </footer>
     </main>
   );

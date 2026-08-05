@@ -7,13 +7,18 @@ import { deleteReview } from "../actions";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import { tmdbImage } from "@/lib/utils";
+import { getLocale, getTranslations } from "next-intl/server";
+import { dateLocale, type Locale } from "@/i18n/config";
 
 export default async function HistoryPage() {
   const session = await auth();
+  const locale = (await getLocale()) as Locale;
+  const t = await getTranslations("history");
+  const tc = await getTranslations("common");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
-        <h1 className="font-serif text-2xl">Sign in to see your history</h1>
+        <h1 className="font-serif text-2xl">{t("signIn")}</h1>
       </div>
     );
   }
@@ -45,9 +50,9 @@ export default async function HistoryPage() {
   return (
     <div className="space-y-12">
       <header>
-        <h1 className="font-serif text-4xl">History</h1>
+        <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">
-          {history.length} watched · {reviews.length} review{reviews.length === 1 ? "" : "s"}
+          {t("watched", { count: history.length })} · {t(history.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
         </p>
       </header>
 
@@ -61,7 +66,7 @@ export default async function HistoryPage() {
           dateKeys.map((date) => (
             <div key={date}>
               <h2 className="mb-3 font-serif text-xl">
-                {new Date(date).toLocaleDateString(undefined, {
+                {new Date(date).toLocaleDateString(dateLocale(locale), {
                   weekday: "long",
                   month: "long",
                   day: "numeric",
@@ -113,10 +118,10 @@ export default async function HistoryPage() {
 
       {/* Reviews */}
       <section className="space-y-4">
-        <h2 className="font-serif text-2xl">Your reviews</h2>
+        <h2 className="font-serif text-2xl">{t("yourReviews")}</h2>
         {reviews.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-8 text-center text-sm text-muted-foreground">
-            No reviews yet. Open a movie and tap "Write review".
+            {t("noReviews")}
           </div>
         ) : (
           <ul className="space-y-4">

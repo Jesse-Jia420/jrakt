@@ -2,6 +2,7 @@ import { tmdb } from "@/lib/tmdb";
 import { PosterRow, type PosterCardData } from "@/components/poster/poster-card";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 export const revalidate = 3600;
@@ -43,6 +44,7 @@ async function loadPersonalStatus(userId: string | undefined, items: { tmdbId: n
 
 export default async function MoviesPage() {
   const session = await auth();
+  const t = await getTranslations("movies");
   const [popular, top, upcoming, classics] = await Promise.all([
     tmdb.popularMovies(1).catch(() => ({ results: [] } as any)),
     tmdb.topRatedMovies(1).catch(() => ({ results: [] } as any)),
@@ -112,47 +114,47 @@ export default async function MoviesPage() {
   return (
     <div className="space-y-10">
       <header>
-        <h1 className="font-serif text-4xl">Movies</h1>
+        <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">
-          From classics to upcoming releases — all powered by TMDB.
+          {t("subtitle")}
         </p>
       </header>
 
       <Tabs defaultValue="popular">
         <TabsList>
-          <TabsTrigger value="popular">Popular</TabsTrigger>
-          <TabsTrigger value="top">Top rated</TabsTrigger>
-          <TabsTrigger value="classics">Classics</TabsTrigger>
-          <TabsTrigger value="upcoming">Upcoming</TabsTrigger>
+          <TabsTrigger value="popular">{t("popularTab")}</TabsTrigger>
+          <TabsTrigger value="top">{t("topRatedTab")}</TabsTrigger>
+          <TabsTrigger value="classics">{t("classics")}</TabsTrigger>
+          <TabsTrigger value="upcoming">{t("upcomingTab")}</TabsTrigger>
         </TabsList>
         <TabsContent value="popular" className="mt-6">
           <PosterRow
-            title="Popular right now"
-            subtitle="What everyone's watching this week."
+            title={t("popular")}
+            subtitle={t("popularSubtitle")}
             items={decorate(popularItems)}
             showStatus
           />
         </TabsContent>
         <TabsContent value="top" className="mt-6">
           <PosterRow
-            title="Top rated of all time"
-            subtitle="The canon, ordered by votes."
+            title={t("topRated")}
+            subtitle={t("topRatedSubtitle")}
             items={decorate(topItems)}
             showStatus
           />
         </TabsContent>
         <TabsContent value="classics" className="mt-6">
           <PosterRow
-            title="Classics"
-            subtitle="Pre-1990 films with strong voter support, oldest first."
+            title={t("classics")}
+            subtitle={t("classicsSubtitle")}
             items={decorate(classicsItems)}
             showStatus
           />
         </TabsContent>
         <TabsContent value="upcoming" className="mt-6">
           <PosterRow
-            title="Coming soon"
-            subtitle="Releases on the horizon."
+            title={t("upcoming")}
+            subtitle={t("upcomingSubtitle")}
             items={decorate(upcomingItems)}
             showStatus
           />

@@ -113,6 +113,14 @@ export const tmdb = {
     }),
   search: (query: string, page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/search/multi", { query, page, include_adult: false }),
+  similarMovies: (id: number, page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>(`/movie/${id}/similar`, { page }, {
+      tags: [`tmdb:movie:${id}:similar`],
+    }),
+  recommendedMovies: (id: number, page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>(`/movie/${id}/recommendations`, { page }, {
+      tags: [`tmdb:movie:${id}:recommendations`],
+    }),
   movieGenres: () =>
     tmdbFetch<TmdbGenreList>("/genre/movie/list", undefined, {
       revalidate: 86400 * 7,

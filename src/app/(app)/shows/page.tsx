@@ -2,6 +2,7 @@ import { tmdb } from "@/lib/tmdb";
 import { PosterRow, type PosterCardData } from "@/components/poster/poster-card";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 export const revalidate = 3600;
@@ -40,6 +41,7 @@ async function loadPersonalStatus(userId: string | undefined, items: { tmdbId: n
 
 export default async function ShowsPage() {
   const session = await auth();
+  const t = await getTranslations("shows");
   const [popular, top, onAir] = await Promise.all([
     tmdb.popularTv(1).catch(() => ({ results: [] } as any)),
     tmdb.topRatedTv(1).catch(() => ({ results: [] } as any)),
@@ -73,34 +75,34 @@ export default async function ShowsPage() {
   return (
     <div className="space-y-10">
       <header>
-        <h1 className="font-serif text-4xl">TV Shows</h1>
-        <p className="mt-1 text-muted-foreground">Series worth your evenings.</p>
+        <h1 className="font-serif text-4xl">{t("title")}</h1>
+        <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
       <Tabs defaultValue="popular">
         <TabsList>
-          <TabsTrigger value="popular">Popular</TabsTrigger>
-          <TabsTrigger value="top">Top rated</TabsTrigger>
-          <TabsTrigger value="airing">On the air</TabsTrigger>
+          <TabsTrigger value="popular">{t("popularTab")}</TabsTrigger>
+          <TabsTrigger value="top">{t("topRatedTab")}</TabsTrigger>
+          <TabsTrigger value="airing">{t("onAirTab")}</TabsTrigger>
         </TabsList>
         <TabsContent value="popular" className="mt-6">
           <PosterRow
-            title="Popular series"
+            title={t("popular")}
             items={decorate(popularItems)}
             showStatus
           />
         </TabsContent>
         <TabsContent value="top" className="mt-6">
           <PosterRow
-            title="All-time top series"
+            title={t("topRated")}
             items={decorate(topItems)}
             showStatus
           />
         </TabsContent>
         <TabsContent value="airing" className="mt-6">
           <PosterRow
-            title="On the air"
-            subtitle="Currently airing episodes."
+            title={t("onAir")}
+            subtitle={t("onAirSubtitle")}
             items={decorate(onAirItems)}
             showStatus
           />

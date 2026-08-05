@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { PosterWallGrid, type WallItem } from "@/components/poster/poster-wall-grid";
+import { getTranslations } from "next-intl/server";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +11,11 @@ export default async function PosterWallPage({
   searchParams: { sort?: string };
 }) {
   const session = await auth();
+  const t = await getTranslations("posterWall");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
-        <h1 className="font-serif text-2xl">Sign in to build your poster wall</h1>
+        <h1 className="font-serif text-2xl">{t("signIn")}</h1>
       </div>
     );
   }
@@ -40,14 +42,14 @@ export default async function PosterWallPage({
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-4xl">Poster wall</h1>
-          <p className="mt-1 text-muted-foreground">{items.length} rated.</p>
+          <h1 className="font-serif text-4xl">{t("title")}</h1>
+          <p className="mt-1 text-muted-foreground">{t("subtitle", { count: items.length })}</p>
         </div>
         <div className="flex gap-1 rounded-md bg-muted p-1 text-sm">
           {[
-            { k: "rating", l: "By rating" },
-            { k: "year", l: "By year" },
-            { k: "title", l: "A–Z" },
+            { k: "rating", l: t("sortByRating") },
+            { k: "year", l: t("sortByYear") },
+            { k: "title", l: t("sortAlpha") },
           ].map((o) => (
             <a
               key={o.k}

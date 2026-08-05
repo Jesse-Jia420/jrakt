@@ -2,9 +2,11 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useTranslations } from "next-intl";
 import { createSyncToken } from "./actions";
 
 export function TokenForm() {
+  const t = useTranslations("settings");
   const [pending, start] = useTransition();
   const [created, setCreated] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -22,19 +24,19 @@ export function TokenForm() {
       >
         <Input
           name="name"
-          placeholder="Token name (e.g. 'Home Plex server')"
+          placeholder={t("tokenNamePlaceholder")}
           required
           className="max-w-sm"
         />
         <Button type="submit" disabled={pending}>
-          {pending ? "Creating…" : "Create token"}
+          {pending ? t("creating") : t("createToken")}
         </Button>
       </form>
 
       {created && (
         <div className="rounded-md border border-leaf/40 bg-leaf/10 p-4">
           <p className="text-sm font-medium text-leaf">
-            Token created — copy now, you won't see it again.
+            {t("justCreated")}
           </p>
           <div className="mt-2 flex items-center gap-2">
             <code className="flex-1 overflow-auto rounded bg-background p-2 text-xs">
@@ -49,7 +51,7 @@ export function TokenForm() {
                 setTimeout(() => setCopied(false), 1500);
               }}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied ? t("copied") : t("copy")}
             </Button>
           </div>
         </div>
