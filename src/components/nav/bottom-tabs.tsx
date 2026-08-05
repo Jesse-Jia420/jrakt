@@ -2,17 +2,21 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Film, ListChecks, History, BarChart3, ImageIcon, ListPlus } from "lucide-react";
+import { Film, Tv, ListChecks, History, ListPlus, BookText } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
+// The bottom bar is capped at 6 tabs for thumb reach. The five "type"
+// tabs are the most-used entry points; anime/manga live in the desktop
+// top nav. Poster wall stays on the desktop top nav + direct URLs —
+// it's a desktop-friendly feature.
 const tabs = [
   { href: "/movies", label: "movies", icon: Film },
+  { href: "/shows", label: "tv", icon: Tv },
+  { href: "/books", label: "books", icon: BookText },
   { href: "/watchlist", label: "watchlist", icon: ListChecks },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },
-  { href: "/stats", label: "stats", icon: BarChart3 },
-  { href: "/poster-wall", label: "posterWall", icon: ImageIcon },
 ];
 
 export function BottomTabs() {
@@ -25,8 +29,6 @@ export function BottomTabs() {
     >
       <ul className="grid grid-cols-6">
         {tabs.map(({ href, label, icon: Icon }) => {
-          // The bottom bar is capped at 6 columns, so we treat Discover as
-          // part of the Movies tab visually — same content domain.
           const active =
             pathname === href ||
             pathname.startsWith(href + "/") ||
