@@ -1,0 +1,190 @@
+/** IGDB v4 adapter with Twitch client-credentials authentication. */
+
+const TOKEN_ENDPOINT = "https://id.twitch.tv/oauth2/token";
+const GAMES_ENDPOINT = "https://api.igdb.com/v4/games";
+const TOKEN_SAFETY_MARGIN_MS = 5 * 60 * 1000;
+
+export class IGDBNotConfiguredError extends Error {
+  constructor() {
+    super("IGDB is not configured. Set IGDB_CLIENT_ID and IGDB_CLIENT_SECRET in the server environment.");
+    this.name = "IGDBNotConfiguredError";
+  }
+}
+
+export interface IGDBGame {
+  id: number;
+  name: string;
+  slug?: string;
+  summary?: string;
+  storyline?: string;
+  cover?: { url: string };
+  first_release_date?: number;
+  total_rating?: number;
+  total_rating_count?: number;
+  genres?: Array<{ name: string }>;
+  platforms?: Array<{ name: string }>;
+  involved_companies?: Array<{
+    company: { name: string };
+    developer?: boolean;
+    publisher?: boolean;
+  }>;
+  screenshots?: Array<{ url: string }>;
+  videos?: Array<{ video_id: string }>;
+  similar_games?: Array<{ id: number; name: string; cover?: { url: string } }>;
+}
+
+type CachedToken = { accessToken: string; expiresAt: number };
+let cachedToken: CachedToken | null = null;
+let tokenPromise: Promise<string> | null = null;
+
+function credentials() {
+  const clientId = process.env.IGDB_CLIENT_ID?.trim();
+  const clientSecret = process.env.IGDB_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) throw new IGDBNotConfiguredError();
+  return { clientId, clientSecret };
+}
+
+async function requestToken(): Promise<string> {
+  const { clientId, clientSecret } = credentials();
+  const url = new URL(TOKEN_ENDPOINT);
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("client_secret", clientSecret);
+  url.searchParams.set("grant_type", "client_credentials");
+  const response = await fetch(url, { method: "POST", cache: "no-store" });
+  if (!response.ok) throw new Error(`Twitch OAuth ${response.status} ${response.statusText}`);
+  const json = (await response.json()) as { access_token?: string; expires_in?: number };
+  if (!json.access_token || !json.expires_in) throw new Error("Twitch OAuth returned an invalid token response");
+  cachedToken = {
+    accessToken: json.access_token,
+    expiresAt: Date.now() + json.expires_in * 1000 - TOKEN_SAFETY_MARGIN_MS,
+  };
+  return cachedToken.accessToken;
+}
+
+async function accessToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.accessToken;
+  if (!tokenPromise) tokenPromise = requestToken().finally(() => { tokenPromise = null; });
+  return tokenPromise;
+}
+
+let tokens = 4;
+let lastRefillAt = Date.now();
+let limiterQueue = Promise.resolve();
+
+function refillTokens() {
+  const now = Date.now();
+  const elapsed = now - lastRefillAt;
+  if (elapsed >= 250) {
+    tokens = Math.min(4, tokens + Math.floor(elapsed / 250));
+    lastRefillAt += Math.floor(elapsed / 250) * 250;
+  }
+}
+
+async function takeToken(): Promise<void> {
+  let release!: () => void;
+  const prior = limiterQueue;
+  limiterQueue = new Promise<void>((resolve) => { release = resolve; });
+  await prior;
+  try {
+    while (true) {
+      refillTokens();
+      if (tokens > 0) {
+        tokens -= 1;
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  } finally {
+    release();
+  }
+}
+
+async function igdbRequest(body: string, retryAuth = true): Promise<IGDBGame[]> {
+  await takeToken();
+  const { clientId } = credentials();
+  const token = await accessToken();
+  const response = await fetch(GAMES_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain",
+      "Client-ID": clientId,
+      Authorization: `Bearer ${token}`,
+    },
+    body,
+    cache: "no-store",
+  });
+  if (response.status === 401 && retryAuth) {
+    cachedToken = null;
+    await accessToken(true);
+    return igdbRequest(body, false);
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`IGDB ${response.status} ${response.statusText}${detail ? `: ${detail}` : ""}`);
+  }
+  const games = (await response.json()) as IGDBGame[];
+  return Array.from(new Map(games.map((game) => [game.id, game])).values());
+}
+
+const LIST_FIELDS = "name,cover.url,first_release_date,total_rating,total_rating_count,genres.name,platforms.name,summary";
+
+function safeLimit(limit = 20): number {
+  return Math.max(1, Math.min(50, Math.trunc(limit)));
+}
+
+function escapeSearch(query: string): string {
+  return query.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+export async function search(query: string, limit = 20): Promise<IGDBGame[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  return igdbRequest(`search "${escapeSearch(trimmed)}"; fields ${LIST_FIELDS}; limit ${safeLimit(limit)};`);
+}
+
+export async function detail(id: number): Promise<IGDBGame> {
+  if (!Number.isInteger(id) || id <= 0) throw new Error("IGDB game id must be a positive integer");
+  const fields = "name,slug,summary,storyline,cover.url,first_release_date,total_rating,total_rating_count,genres.name,platforms.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,screenshots.url,videos.video_id,similar_games.id,similar_games.name,similar_games.cover.url";
+  const games = await igdbRequest(`where id = ${id}; fields ${fields}; limit 1;`);
+  if (!games[0]) throw new Error(`IGDB game ${id} was not found`);
+  return games[0];
+}
+
+export async function popular(limit = 20): Promise<IGDBGame[]> {
+  return igdbRequest(`fields ${LIST_FIELDS}; sort total_rating_count desc; limit ${safeLimit(limit)}; where total_rating_count > 100;`);
+}
+
+export async function topRated(limit = 20): Promise<IGDBGame[]> {
+  return igdbRequest(`fields ${LIST_FIELDS}; sort total_rating desc; limit ${safeLimit(limit)}; where total_rating > 80;`);
+}
+
+export async function upcoming(limit = 20): Promise<IGDBGame[]> {
+  const now = Math.floor(Date.now() / 1000);
+  const ninetyDays = now + 90 * 24 * 60 * 60;
+  return igdbRequest(`fields ${LIST_FIELDS}; sort first_release_date asc; limit ${safeLimit(limit)}; where first_release_date > ${now} & first_release_date < ${ninetyDays};`);
+}
+
+export function imageUrl(url: string | null | undefined, size = "t_cover_big"): string | null {
+  if (!url) return null;
+  const secure = url.startsWith("//") ? `https:${url}` : url.replace(/^http:/, "https:");
+  return secure.replace(/\/t_[^/]+\//, `/${size}/`);
+}
+
+export function normalizeIGDB(game: IGDBGame) {
+  const releaseDate = game.first_release_date
+    ? new Date(game.first_release_date * 1000).toISOString().slice(0, 10)
+    : null;
+  return {
+    igdbId: game.id,
+    title: game.name,
+    overview: game.summary ?? null,
+    posterPath: imageUrl(game.cover?.url),
+    releaseDate,
+    year: releaseDate ? Number(releaseDate.slice(0, 4)) : null,
+    rating: game.total_rating != null ? game.total_rating / 10 : null,
+    voteCount: game.total_rating_count ?? null,
+    genres: game.genres?.map((genre) => genre.name) ?? [],
+    platforms: game.platforms?.map((platform) => platform.name) ?? [],
+  };
+}
