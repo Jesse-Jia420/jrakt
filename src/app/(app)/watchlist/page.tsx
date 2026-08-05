@@ -3,10 +3,13 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { PosterCard } from "@/components/poster/poster-card";
+import { updateWatchlistNote } from "@/app/(app)/notes/actions";
+import { Button } from "@/components/ui/button";
 
 export default async function WatchlistPage() {
   const session = await auth();
   const t = await getTranslations("watchlist");
+  const tn = await getTranslations("notes");
   const tc = await getTranslations("common");
   if (!session?.user?.id) {
     return (
@@ -19,7 +22,7 @@ export default async function WatchlistPage() {
           href="/sign-in"
           className="mt-6 inline-block rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
         >
-          Sign in
+          {tc("signIn")}
         </Link>
       </div>
     );
@@ -55,18 +58,33 @@ export default async function WatchlistPage() {
 
       <div className="grid grid-cols-3 gap-x-2 gap-y-5 md:grid-cols-4 lg:grid-cols-6">
         {items.map((it) => (
-          <PosterCard
-            key={it.id}
-            item={{
-              tmdbId: it.mediaItem.tmdbId,
-              mediaType: it.mediaItem.mediaType as "movie" | "tv",
-              title: it.mediaItem.title,
-              posterPath: it.mediaItem.posterPath,
-              releaseDate: it.mediaItem.releaseDate,
-              rating: it.mediaItem.rating,
-              inWatchlist: true,
-            }}
-          />
+          <div key={it.id} className="space-y-2">
+            <PosterCard
+              item={{
+                tmdbId: it.mediaItem.tmdbId,
+                mediaType: it.mediaItem.mediaType as "movie" | "tv",
+                title: it.mediaItem.title,
+                posterPath: it.mediaItem.posterPath,
+                releaseDate: it.mediaItem.releaseDate,
+                rating: it.mediaItem.rating,
+                inWatchlist: true,
+              }}
+            />
+            <form action={updateWatchlistNote} className="space-y-1">
+              <input type="hidden" name="id" value={it.id} />
+              <textarea
+                name="note"
+                defaultValue={it.note ?? ""}
+                rows={2}
+                maxLength={2000}
+                placeholder={tn("watchlistPlaceholder")}
+                className="w-full rounded-md border border-border bg-background px-2 py-1 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
+              />
+              <Button type="submit" size="sm" variant="outline" className="h-7 w-full text-[11px]">
+                {tn("save")}
+              </Button>
+            </form>
+          </div>
         ))}
       </div>
     </div>

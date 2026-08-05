@@ -30,10 +30,12 @@ model User {
   ratings           Rating[]
   reviews           Review[]
   customLists       CustomList[]
+  dynamicLists      DynamicList[]
   syncTokens        SyncToken[]
   episodeProgress   EpisodeProgress[]
   episodeRatings    EpisodeRating[]
   scrobbleSessions  ScrobbleSession[]
+  mediaNotes        MediaItemNote[]
 }
 
 model Account {
@@ -99,6 +101,7 @@ model MediaItem {
   listEntries      ListEntry[]
   episodeProgress  EpisodeProgress[]
   episodeRatings   EpisodeRating[]
+  mediaNotes       MediaItemNote[]
 
   @@unique([tmdbId, mediaType])
   @@index([mediaType, popularity])
@@ -181,12 +184,44 @@ model ListEntry {
   customListId  String
   mediaItemId   String
   position      Int
+  note          String?
   addedAt       DateTime @default(now())
 
   customList CustomList @relation(fields: [customListId], references: [id], onDelete: Cascade)
   mediaItem  MediaItem  @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
 
   @@unique([customListId, mediaItemId])
+}
+
+// Saved filter query — evaluated against MediaItem + user history/ratings.
+model DynamicList {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  query     String   // JSON-encoded DynamicListQuery
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+// Private per-user note attached to any media item (detail page).
+model MediaItemNote {
+  id          String   @id @default(cuid())
+  userId      String
+  mediaItemId String
+  body        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaItemId])
+  @@index([userId])
 }
 
 model EpisodeProgress {

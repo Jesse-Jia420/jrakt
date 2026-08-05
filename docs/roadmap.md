@@ -98,7 +98,7 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
 
 ## Phase 2 — Power-user surfaces (2–3 weeks)
 
-### 2.1 Dynamic Lists (saved filters)
+### 2.1 Dynamic Lists (saved filters) — DONE
 
 **Trakt VIP's killer feature.** "Show me all sci-fi I haven't seen, rated above 7, before 1990."
 
@@ -108,14 +108,14 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
 - Evaluation: SQL-ish via Prisma joins against `MediaItem` + `WatchHistory` + `Rating`. For complex joins, fall back to in-memory filter after a `findMany` of user's media + TMDB enrichment.
 - Limits: 5 dynamic lists per user (matches Trakt free tier).
 
-### 2.2 Notes on items
+### 2.2 Notes on items — DONE
 
 **Schema already has the field, UI doesn't.**
 
 - `WatchlistItem.note`, `ListEntry.note`, and new `MediaItemNote { userId, mediaItemId, body, createdAt }`.
 - Editable inline in list rows and on detail pages (private to user, not social).
 
-### 2.3 Year-in-Review
+### 2.3 Year-in-Review — DONE
 
 **Trakt VIP's retention hook.** "Your year in movies."
 

@@ -4,6 +4,7 @@ import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
+import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { cacheMediaItem } from "@/lib/media";
 import { formatYear, tmdbImage } from "@/lib/utils";
@@ -38,10 +39,11 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let watched = false;
   let rating: number | null = null;
   let review: string | null = null;
+  let note: string | null = null;
   let watchCountry = "US";
 
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev, user] = await Promise.all([
+    const [wl, hist, rate, rev, user, mediaNote] = await Promise.all([
       prisma.watchlistItem.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
@@ -58,11 +60,15 @@ export default async function MovieDetailPage({ params }: { params: { id: string
         where: { id: session.user.id },
         select: { watchCountry: true },
       }),
+      prisma.mediaItemNote.findUnique({
+        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
+      }),
     ]);
     inWatchlist = !!wl;
     watched = !!hist;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
+    note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
   }
 
@@ -153,6 +159,10 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       )}
 
       <WatchProviders tmdbId={id} mediaType="movie" country={watchCountry} />
+
+      {session?.user?.id && (
+        <NoteEditor tmdbId={id} mediaType="movie" initialNote={note} />
+      )}
 
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t("debug")}</summary>

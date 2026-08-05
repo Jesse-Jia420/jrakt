@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, Globe, Lock, Pencil, Trash2 } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { deleteList } from "../actions";
+import { updateListEntryNote } from "@/app/(app)/notes/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export default async function ListDetailPage({
 }) {
   const session = await auth();
   const t = await getTranslations("lists");
+  const tn = await getTranslations("notes");
   const tc = await getTranslations("common");
   const list = await prisma.customList.findUnique({
     where: { id: params.id },
@@ -141,17 +143,37 @@ export default async function ListDetailPage({
       ) : (
         <div className="grid grid-cols-3 gap-x-2 gap-y-5 md:grid-cols-4 lg:grid-cols-6">
           {list.entries.map((e) => (
-            <PosterCard
-              key={e.id}
-              item={{
-                tmdbId: e.mediaItem.tmdbId,
-                mediaType: e.mediaItem.mediaType as "movie" | "tv",
-                title: e.mediaItem.title,
-                posterPath: e.mediaItem.posterPath,
-                releaseDate: e.mediaItem.releaseDate,
-                rating: e.mediaItem.rating,
-              }}
-            />
+            <div key={e.id} className="space-y-2">
+              <PosterCard
+                item={{
+                  tmdbId: e.mediaItem.tmdbId,
+                  mediaType: e.mediaItem.mediaType as "movie" | "tv",
+                  title: e.mediaItem.title,
+                  posterPath: e.mediaItem.posterPath,
+                  releaseDate: e.mediaItem.releaseDate,
+                  rating: e.mediaItem.rating,
+                }}
+              />
+              {isOwner ? (
+                <form action={updateListEntryNote} className="space-y-1">
+                  <input type="hidden" name="entryId" value={e.id} />
+                  <input type="hidden" name="listId" value={list.id} />
+                  <textarea
+                    name="note"
+                    defaultValue={e.note ?? ""}
+                    rows={2}
+                    maxLength={2000}
+                    placeholder={tn("listPlaceholder")}
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                  />
+                  <Button type="submit" size="sm" variant="outline" className="h-7 w-full text-[11px]">
+                    {tn("save")}
+                  </Button>
+                </form>
+              ) : e.note ? (
+                <p className="text-[11px] text-muted-foreground">{e.note}</p>
+              ) : null}
+            </div>
           ))}
         </div>
       )}
