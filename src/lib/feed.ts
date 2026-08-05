@@ -1,0 +1,1042 @@
+import { prisma } from "@/lib/db";
+import type { MediaKind, MediaSource } from "@/lib/media";
+import { computeStats, type Stats } from "@/lib/stats";
+
+// Re-export the v2 type aliases so callers can `import { ... } from "@/lib/feed"`.
+export type { MediaKind, MediaSource };
+
+/**
+ * Unified cross-type feed for V2 Phase E.
+ *
+ * Aggregates consumption events across all five progress tables plus
+ * `Rating`, joins each to its `MediaItem`, sorts by timestamp desc, and
+ * returns a flat timeline for the home widget / `/history` page / `/feed`
+ * route.
+ *
+ * Every item carries the source + sourceId so callers can resolve a
+ * detail-page URL without re-querying the database.
+ */
+
+export type FeedKind =
+  | "movie_watched"
+  | "tv_episode"
+  | "anime_episode"
+  | "manga_chapter"
+  | "book_progress"
+  | "game_progress"
+  | "rating";
+
+export interface FeedItem {
+  id: string;
+  kind: FeedKind;
+  at: Date;
+  mediaItemId: string;
+  source: MediaSource;
+  sourceId: string;
+  mediaType: MediaKind;
+  title: string;
+  posterPath: string | null;
+  tmdbId?: number;
+  // type-specific extras
+  episode?: number;          // tv, anime
+  season?: number;           // tv
+  chapter?: number;          // manga
+  currentPage?: number;      // book
+  bookStatus?: string;       // book
+  hoursPlayed?: number;      // game
+  gameStatus?: string;       // game
+  rating?: number;           // rating event
+  plays?: number;            // re-watches / re-reads
+}
+
+export interface FeedOptions {
+  since?: Date;
+  until?: Date;
+  mediaType?: MediaKind | "all";
+  /** When set, restrict to these FeedKind values. */
+  kinds?: FeedKind[];
+  limit?: number;
+}
+
+interface DateRange {
+  since?: Date;
+  until?: Date;
+}
+
+function rangeFilter(range: DateRange) {
+  if (!range.since && !range.until) return undefined;
+  return {
+    ...(range.since ? { gte: range.since } : {}),
+    ...(range.until ? { lte: range.until } : {}),
+  };
+}
+
+function safeParseGenres(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function posterForSource(source: MediaSource, path: string | null | undefined): string | null {
+  if (!path) return null;
+  // TMDB posters come through `tmdbImage(...)` at the call site; AniList /
+  // OpenLibrary / IGDB already serve absolute URLs. We hand back whatever
+  // is in the column and let the rendering layer decide.
+  if (source === "tmdb") return path;
+  return path;
+}
+
+/**
+ * Pull a unified feed for `userId`. Joins across all 5 progress tables and
+ * `Rating`, sorts by timestamp desc, applies an optional `limit`.
+ *
+ * Note: we deliberately do not merge identical rows from `WatchHistory`
+ * (movies) with `EpisodeProgress` for tv — the feed exposes them under
+ * distinct kinds so the UI can show "Watched Movie X" vs. "Watched S2E5
+ * of Y".
+ */
+export async function getUnifiedFeed(
+  userId: string,
+  opts: FeedOptions = {}
+): Promise<FeedItem[]> {
+  const { since, until, mediaType = "all", kinds, limit = 200 } = opts;
+  const range: DateRange = { since, until };
+  const include = (k: FeedKind) => !kinds || kinds.includes(k);
+  const typeAllowed = (t: MediaKind) => mediaType === "all" || mediaType === t;
+
+  const wantMovies = typeAllowed("movie") && include("movie_watched");
+  const wantTv = typeAllowed("tv") && include("tv_episode");
+  const wantAnime = typeAllowed("anime") && include("anime_episode");
+  const wantManga = typeAllowed("manga") && include("manga_chapter");
+  const wantBook = typeAllowed("book") && include("book_progress");
+  const wantGame = typeAllowed("game") && include("game_progress");
+  const wantRating = include("rating");
+
+  const [
+    movieRows,
+    tvRows,
+    animeRows,
+    mangaRows,
+    bookRows,
+    gameRows,
+    ratingRows,
+  ] = await Promise.all([
+    wantMovies
+      ? prisma.watchHistory.findMany({
+          where: {
+            userId,
+            ...(rangeFilter(range) ? { watchedAt: rangeFilter(range) } : {}),
+            mediaItem: { mediaType: "movie" },
+          },
+          orderBy: { watchedAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    wantTv
+      ? prisma.episodeProgress.findMany({
+          where: {
+            userId,
+            seasonNumber: { gt: 0 },
+            ...(rangeFilter(range) ? { watchedAt: rangeFilter(range) } : {}),
+            mediaItem: { mediaType: "tv" },
+          },
+          orderBy: { watchedAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    wantAnime
+      ? prisma.episodeProgress.findMany({
+          where: {
+            userId,
+            seasonNumber: 0,
+            ...(rangeFilter(range) ? { watchedAt: rangeFilter(range) } : {}),
+            mediaItem: { mediaType: "anime" },
+          },
+          orderBy: { watchedAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    wantManga
+      ? prisma.mangaProgress.findMany({
+          where: {
+            userId,
+            ...(rangeFilter(range) ? { readAt: rangeFilter(range) } : {}),
+          },
+          orderBy: { readAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    wantBook
+      ? prisma.bookProgress.findMany({
+          where: {
+            userId,
+            // `wantBook` is only true when typeAllowed("book"); the
+            // inner mediaType filter is redundant but defensive.
+            mediaItem: { mediaType: "book" },
+            ...(range.since || range.until
+              ? {
+                  OR: [
+                    range.since
+                      ? {
+                          startedAt: {
+                            gte: range.since,
+                            ...(range.until ? { lte: range.until } : {}),
+                          },
+                        }
+                      : {},
+                    range.until
+                      ? {
+                          finishedAt: {
+                            lte: range.until,
+                            ...(range.since ? { gte: range.since } : {}),
+                          },
+                        }
+                      : {},
+                    range.since ? { createdAt: { gte: range.since } } : {},
+                  ],
+                }
+              : {}),
+          },
+          orderBy: { updatedAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    wantGame
+      ? prisma.gameProgress.findMany({
+          where: {
+            userId,
+            mediaItem: { mediaType: "game" },
+            ...(range.since || range.until
+              ? {
+                  OR: [
+                    range.since
+                      ? {
+                          startedAt: {
+                            gte: range.since,
+                            ...(range.until ? { lte: range.until } : {}),
+                          },
+                        }
+                      : {},
+                    range.until
+                      ? {
+                          finishedAt: {
+                            lte: range.until,
+                            ...(range.since ? { gte: range.since } : {}),
+                          },
+                        }
+                      : {},
+                    range.since ? { createdAt: { gte: range.since } } : {},
+                  ],
+                }
+              : {}),
+          },
+          orderBy: { updatedAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    wantRating
+      ? prisma.rating.findMany({
+          where: {
+            userId,
+            ...(rangeFilter(range) ? { ratedAt: rangeFilter(range) } : {}),
+            ...(mediaType !== "all"
+              ? { mediaItem: { mediaType } }
+              : {}),
+          },
+          orderBy: { ratedAt: "desc" },
+          take: limit,
+          include: {
+            mediaItem: {
+              select: {
+                id: true,
+                source: true,
+                sourceId: true,
+                tmdbId: true,
+                mediaType: true,
+                title: true,
+                posterPath: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const items: FeedItem[] = [];
+
+  for (const r of movieRows) {
+    items.push({
+      id: `movie-${r.id}`,
+      kind: "movie_watched",
+      at: r.watchedAt,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: "movie",
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      plays: r.plays,
+    });
+  }
+
+  for (const r of tvRows) {
+    items.push({
+      id: `tv-${r.id}`,
+      kind: "tv_episode",
+      at: r.watchedAt,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: "tv",
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      season: r.seasonNumber,
+      episode: r.episodeNumber,
+      plays: r.plays,
+    });
+  }
+
+  for (const r of animeRows) {
+    items.push({
+      id: `anime-${r.id}`,
+      kind: "anime_episode",
+      at: r.watchedAt,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: "anime",
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      episode: r.episodeNumber,
+      plays: r.plays,
+    });
+  }
+
+  for (const r of mangaRows) {
+    items.push({
+      id: `manga-${r.id}`,
+      kind: "manga_chapter",
+      at: r.readAt,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: "manga",
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      chapter: r.chapter,
+      plays: r.plays,
+    });
+  }
+
+  for (const r of bookRows) {
+    const at = r.finishedAt ?? r.startedAt ?? r.updatedAt;
+    items.push({
+      id: `book-${r.id}`,
+      kind: "book_progress",
+      at,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: "book",
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      bookStatus: r.status,
+      currentPage: r.currentPage ?? undefined,
+      rating: r.rating ?? undefined,
+    });
+  }
+
+  for (const r of gameRows) {
+    const at = r.finishedAt ?? r.startedAt ?? r.updatedAt;
+    items.push({
+      id: `game-${r.id}`,
+      kind: "game_progress",
+      at,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: "game",
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      gameStatus: r.status,
+      hoursPlayed: r.hoursPlayed ?? undefined,
+      rating: r.rating ?? undefined,
+    });
+  }
+
+  for (const r of ratingRows) {
+    items.push({
+      id: `rating-${r.id}`,
+      kind: "rating",
+      at: r.ratedAt,
+      mediaItemId: r.mediaItem.id,
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      mediaType: r.mediaItem.mediaType as MediaKind,
+      title: r.mediaItem.title,
+      posterPath: posterForSource(
+        (r.mediaItem.source as MediaSource) ?? "tmdb",
+        r.mediaItem.posterPath
+      ),
+      tmdbId: r.mediaItem.tmdbId,
+      rating: r.score,
+    });
+  }
+
+  items.sort((a, b) => b.at.getTime() - a.at.getTime());
+  return items.slice(0, limit);
+}
+
+// --- Unified stats ---------------------------------------------------------
+
+export type CrossTypeByTypeMap<T> = Record<MediaKind, T>;
+export type CrossTypePeriod = "all" | "last_30_days" | "last_quarter" | "last_year" | "ytd";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function resolveFeedPeriod(period: CrossTypePeriod): DateRange {
+  const now = new Date();
+  switch (period) {
+    case "last_30_days":
+      return { since: new Date(now.getTime() - 30 * DAY_MS), until: now };
+    case "last_quarter":
+      return { since: new Date(now.getTime() - 90 * DAY_MS), until: now };
+    case "last_year":
+      return { since: new Date(now.getTime() - 365 * DAY_MS), until: now };
+    case "ytd": {
+      const start = new Date(now.getFullYear(), 0, 1);
+      return { since: start, until: now };
+    }
+    case "all":
+    default:
+      return {};
+  }
+}
+
+export interface UnifiedStats {
+  totalItems: CrossTypeByTypeMap<number>;
+  totalMinutes: CrossTypeByTypeMap<number | null>;
+  averageRating: { overall: number; byType: CrossTypeByTypeMap<number> };
+  byMonth: Array<{
+    month: string;
+    byType: CrossTypeByTypeMap<number>;
+  }>;
+  topGenres: Array<{ genre: string; count: number }>;
+  topRated: Array<{ title: string; rating: number; mediaType: MediaKind; source?: MediaSource; sourceId?: string; tmdbId?: number }>;
+}
+
+function emptyByType<T>(initial: T): CrossTypeByTypeMap<T> {
+  return {
+    movie: initial,
+    tv: initial,
+    anime: initial,
+    manga: initial,
+    book: initial,
+    game: initial,
+  };
+}
+
+function asNumberMap(initial = 0): CrossTypeByTypeMap<number> {
+  return emptyByType(initial);
+}
+
+/**
+ * Aggregate the user's stats across all six media types for the given
+ * period. Backward-compatible with the per-type `computeStats` shape for
+ * movie/tv (which is still used by the existing /stats page).
+ */
+export async function getUnifiedStats(
+  userId: string,
+  period: CrossTypePeriod = "all"
+): Promise<UnifiedStats> {
+  const range = resolveFeedPeriod(period);
+  const monthBuckets = new Map<string, CrossTypeByTypeMap<number>>();
+  const totalItems = asNumberMap();
+  const totalMinutes = emptyByType<number | null>(null);
+  totalMinutes.movie = 0;
+  totalMinutes.tv = 0;
+  totalMinutes.anime = 0;
+  totalMinutes.game = 0;
+
+  const genreCounts = new Map<string, number>();
+
+  const touchMonth = (key: string, type: MediaKind, delta: number) => {
+    const existing = monthBuckets.get(key) ?? asNumberMap();
+    existing[type] += delta;
+    monthBuckets.set(key, existing);
+  };
+
+  // movie/tv
+  const movieTvRows = await prisma.watchHistory.findMany({
+    where: {
+      userId,
+      ...(range.since || range.until
+        ? {
+            watchedAt: {
+              ...(range.since ? { gte: range.since } : {}),
+              ...(range.until ? { lte: range.until } : {}),
+            },
+          }
+        : {}),
+      mediaItem: { mediaType: { in: ["movie", "tv"] } },
+    },
+    select: {
+      watchedAt: true,
+      mediaItem: { select: { mediaType: true, runtime: true, genres: true } },
+    },
+  });
+  for (const r of movieTvRows) {
+    const t = r.mediaItem.mediaType === "tv" ? "tv" : "movie";
+    totalItems[t] += 1;
+    const minutes = r.mediaItem.runtime ?? 0;
+    totalMinutes[t] = (totalMinutes[t] ?? 0) + minutes;
+    const monthKey = r.watchedAt.toISOString().slice(0, 7);
+    touchMonth(monthKey, t, 1);
+    for (const g of safeParseGenres(r.mediaItem.genres)) {
+      genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+    }
+  }
+
+  // anime (EpisodeProgress with seasonNumber=0)
+  const animeRows = await prisma.episodeProgress.findMany({
+    where: {
+      userId,
+      seasonNumber: 0,
+      ...(range.since || range.until
+        ? {
+            watchedAt: {
+              ...(range.since ? { gte: range.since } : {}),
+              ...(range.until ? { lte: range.until } : {}),
+            },
+          }
+        : {}),
+    },
+    select: {
+      watchedAt: true,
+      mediaItem: { select: { runtime: true, genres: true } },
+    },
+  });
+  for (const r of animeRows) {
+    totalItems.anime += 1;
+    const minutes = r.mediaItem.runtime ?? 0;
+    totalMinutes.anime = (totalMinutes.anime ?? 0) + minutes;
+    const monthKey = r.watchedAt.toISOString().slice(0, 7);
+    touchMonth(monthKey, "anime", 1);
+    for (const g of safeParseGenres(r.mediaItem.genres)) {
+      genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+    }
+  }
+
+  // manga (MangaProgress) — no minutes, no per-episode genre aggregate.
+  const mangaRows = await prisma.mangaProgress.findMany({
+    where: {
+      userId,
+      ...(range.since || range.until
+        ? {
+            readAt: {
+              ...(range.since ? { gte: range.since } : {}),
+              ...(range.until ? { lte: range.until } : {}),
+            },
+          }
+        : {}),
+    },
+    select: {
+      readAt: true,
+      mediaItem: { select: { genres: true } },
+    },
+  });
+  for (const r of mangaRows) {
+    totalItems.manga += 1;
+    const monthKey = r.readAt.toISOString().slice(0, 7);
+    touchMonth(monthKey, "manga", 1);
+    for (const g of safeParseGenres(r.mediaItem.genres)) {
+      genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+    }
+  }
+
+  // books — no minutes
+  const bookRows = await prisma.bookProgress.findMany({
+    where: {
+      userId,
+      ...(range.since || range.until
+        ? {
+            OR: [
+              range.since
+                ? {
+                    startedAt: {
+                      gte: range.since,
+                      ...(range.until ? { lte: range.until } : {}),
+                    },
+                  }
+                : {},
+              range.until
+                ? {
+                    finishedAt: {
+                      lte: range.until,
+                      ...(range.since ? { gte: range.since } : {}),
+                    },
+                  }
+                : {},
+              range.since ? { createdAt: { gte: range.since } } : {},
+            ],
+          }
+        : {}),
+    },
+    select: {
+      startedAt: true,
+      updatedAt: true,
+      mediaItem: { select: { genres: true } },
+    },
+  });
+  for (const r of bookRows) {
+    totalItems.book += 1;
+    const at = r.startedAt ?? r.updatedAt;
+    if (!at) continue;
+    const monthKey = at.toISOString().slice(0, 7);
+    touchMonth(monthKey, "book", 1);
+    for (const g of safeParseGenres(r.mediaItem.genres)) {
+      genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+    }
+  }
+
+  // games — no minutes; aggregate by startedAt/updatedAt.
+  const gameRows = await prisma.gameProgress.findMany({
+    where: {
+      userId,
+      ...(range.since || range.until
+        ? {
+            OR: [
+              range.since
+                ? {
+                    startedAt: {
+                      gte: range.since,
+                      ...(range.until ? { lte: range.until } : {}),
+                    },
+                  }
+                : {},
+              range.until
+                ? {
+                    finishedAt: {
+                      lte: range.until,
+                      ...(range.since ? { gte: range.since } : {}),
+                    },
+                  }
+                : {},
+              range.since ? { createdAt: { gte: range.since } } : {},
+            ],
+          }
+        : {}),
+    },
+    select: {
+      startedAt: true,
+      updatedAt: true,
+      mediaItem: { select: { genres: true } },
+    },
+  });
+  for (const r of gameRows) {
+    totalItems.game += 1;
+    const at = r.startedAt ?? r.updatedAt;
+    if (!at) continue;
+    const monthKey = at.toISOString().slice(0, 7);
+    touchMonth(monthKey, "game", 1);
+    for (const g of safeParseGenres(r.mediaItem.genres)) {
+      genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+    }
+  }
+
+  // Ratings — overall + by type.
+  const ratings = await prisma.rating.findMany({
+    where: { userId },
+    select: {
+      score: true,
+      ratedAt: true,
+      mediaItem: {
+        select: {
+          mediaType: true,
+          title: true,
+          source: true,
+          sourceId: true,
+          tmdbId: true,
+        },
+      },
+    },
+    orderBy: { score: "desc" },
+  });
+  const byTypeRatingSum = asNumberMap();
+  const byTypeRatingCount = asNumberMap();
+  let overallSum = 0;
+  let overallCount = 0;
+  for (const r of ratings) {
+    if (r.score < 1 || r.score > 10) continue;
+    const t = (["movie", "tv", "anime", "manga", "book", "game"] as MediaKind[]).includes(
+      r.mediaItem.mediaType as MediaKind
+    )
+      ? (r.mediaItem.mediaType as MediaKind)
+      : "movie";
+    byTypeRatingSum[t] += r.score;
+    byTypeRatingCount[t] += 1;
+    overallSum += r.score;
+    overallCount += 1;
+  }
+  const averageRating = {
+    overall: overallCount > 0 ? overallSum / overallCount : 0,
+    byType: {
+      movie: byTypeRatingCount.movie > 0 ? byTypeRatingSum.movie / byTypeRatingCount.movie : 0,
+      tv: byTypeRatingCount.tv > 0 ? byTypeRatingSum.tv / byTypeRatingCount.tv : 0,
+      anime: byTypeRatingCount.anime > 0 ? byTypeRatingSum.anime / byTypeRatingCount.anime : 0,
+      manga: byTypeRatingCount.manga > 0 ? byTypeRatingSum.manga / byTypeRatingCount.manga : 0,
+      book: byTypeRatingCount.book > 0 ? byTypeRatingSum.book / byTypeRatingCount.book : 0,
+      game: byTypeRatingCount.game > 0 ? byTypeRatingSum.game / byTypeRatingCount.game : 0,
+    },
+  };
+
+  const topRated = ratings.slice(0, 10).map((r) => ({
+    title: r.mediaItem.title,
+    rating: r.score,
+    mediaType: (r.mediaItem.mediaType as MediaKind) ?? "movie",
+    source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+    sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+    tmdbId: r.mediaItem.source === "tmdb" ? r.mediaItem.tmdbId : undefined,
+  }));
+
+  const byMonth = Array.from(monthBuckets.entries())
+    .map(([month, byType]) => ({ month, byType }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+
+  const topGenres = Array.from(genreCounts.entries())
+    .map(([genre, count]) => ({ genre, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 12);
+
+  return {
+    totalItems,
+    totalMinutes,
+    averageRating,
+    byMonth,
+    topGenres,
+    topRated,
+  };
+}
+
+/**
+ * Re-export the per-type `computeStats` so callers that only need
+ * movie/tv stats can keep using the existing helper without an extra
+ * import.
+ */
+export type { Stats };
+export { computeStats };
+
+// --- Up next across types ---------------------------------------------------
+
+export interface UpNextEntry {
+  mediaItemId: string;
+  mediaType: MediaKind;
+  source: MediaSource;
+  sourceId: string;
+  tmdbId?: number;
+  title: string;
+  posterPath: string | null;
+  /** Where the user left off, expressed per-type. */
+  where: string;
+  /** Last activity timestamp (watchedAt / readAt / updatedAt). */
+  lastAt: Date;
+}
+
+/**
+ * Returns a unified "up next" list across types:
+ *   - TV shows with at least one watched episode
+ *   - Anime (EpisodeProgress seasonNumber=0)
+ *   - Books currently `status = "reading"`
+ *   - Games currently `status = "playing"`
+ */
+export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNextEntry[]> {
+  const [tvProgress, animeProgress, bookRows, gameRows] = await Promise.all([
+    prisma.episodeProgress.findMany({
+      where: { userId, seasonNumber: { gt: 0 } },
+      orderBy: { watchedAt: "desc" },
+      include: {
+        mediaItem: {
+          select: {
+            id: true,
+            source: true,
+            sourceId: true,
+            tmdbId: true,
+            mediaType: true,
+            title: true,
+            posterPath: true,
+          },
+        },
+      },
+    }),
+    prisma.episodeProgress.findMany({
+      where: { userId, seasonNumber: 0 },
+      orderBy: { watchedAt: "desc" },
+      include: {
+        mediaItem: {
+          select: {
+            id: true,
+            source: true,
+            sourceId: true,
+            tmdbId: true,
+            mediaType: true,
+            title: true,
+            posterPath: true,
+          },
+        },
+      },
+    }),
+    prisma.bookProgress.findMany({
+      where: { userId, status: "reading" },
+      include: {
+        mediaItem: {
+          select: {
+            id: true,
+            source: true,
+            sourceId: true,
+            tmdbId: true,
+            mediaType: true,
+            title: true,
+            posterPath: true,
+          },
+        },
+      },
+    }),
+    prisma.gameProgress.findMany({
+      where: { userId, status: "playing" },
+      include: {
+        mediaItem: {
+          select: {
+            id: true,
+            source: true,
+            sourceId: true,
+            tmdbId: true,
+            mediaType: true,
+            title: true,
+            posterPath: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  const entries: UpNextEntry[] = [];
+
+  // Group TV by show.
+  const tvByShow = new Map<
+    string,
+    {
+      mediaItem: (typeof tvProgress)[number]["mediaItem"];
+      watched: Set<string>;
+      latest: Date;
+    }
+  >();
+  for (const r of tvProgress) {
+    let entry = tvByShow.get(r.mediaItemId);
+    if (!entry) {
+      entry = {
+        mediaItem: r.mediaItem,
+        watched: new Set(),
+        latest: r.watchedAt,
+      };
+      tvByShow.set(r.mediaItemId, entry);
+    }
+    entry.watched.add(`${r.seasonNumber}:${r.episodeNumber}`);
+    if (r.watchedAt > entry.latest) entry.latest = r.watchedAt;
+  }
+  for (const [, group] of tvByShow) {
+    const latestEp = [...group.watched]
+      .map((s) => s.split(":"))
+      .map(([sn, en]) => [Number(sn), Number(en)] as [number, number])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .pop();
+    if (!latestEp) continue;
+    entries.push({
+      mediaItemId: group.mediaItem.id,
+      mediaType: "tv",
+      source: (group.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: group.mediaItem.sourceId ?? String(group.mediaItem.tmdbId),
+      tmdbId: group.mediaItem.tmdbId,
+      title: group.mediaItem.title,
+      posterPath: group.mediaItem.posterPath,
+      where: `S${latestEp[0]}E${latestEp[1]}`,
+      lastAt: group.latest,
+    });
+  }
+
+  // Group anime by show.
+  const animeByShow = new Map<
+    string,
+    {
+      mediaItem: (typeof animeProgress)[number]["mediaItem"];
+      latest: number;
+      lastAt: Date;
+    }
+  >();
+  for (const r of animeProgress) {
+    let entry = animeByShow.get(r.mediaItemId);
+    if (!entry) {
+      entry = {
+        mediaItem: r.mediaItem,
+        latest: r.episodeNumber,
+        lastAt: r.watchedAt,
+      };
+      animeByShow.set(r.mediaItemId, entry);
+    }
+    if (r.episodeNumber > entry.latest) entry.latest = r.episodeNumber;
+    if (r.watchedAt > entry.lastAt) entry.lastAt = r.watchedAt;
+  }
+  for (const [, group] of animeByShow) {
+    entries.push({
+      mediaItemId: group.mediaItem.id,
+      mediaType: "anime",
+      source: (group.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: group.mediaItem.sourceId ?? String(group.mediaItem.tmdbId),
+      tmdbId: group.mediaItem.tmdbId,
+      title: group.mediaItem.title,
+      posterPath: group.mediaItem.posterPath,
+      where: `Episode ${group.latest + 1}`,
+      lastAt: group.lastAt,
+    });
+  }
+
+  // Books in progress.
+  for (const r of bookRows) {
+    const page = r.currentPage ?? 0;
+    entries.push({
+      mediaItemId: r.mediaItem.id,
+      mediaType: "book",
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      tmdbId: r.mediaItem.tmdbId,
+      title: r.mediaItem.title,
+      posterPath: r.mediaItem.posterPath,
+      where: page > 0 ? `Page ${page}` : "Reading",
+      lastAt: r.startedAt ?? r.updatedAt,
+    });
+  }
+
+  // Games playing.
+  for (const r of gameRows) {
+    const hours = r.hoursPlayed ?? 0;
+    entries.push({
+      mediaItemId: r.mediaItem.id,
+      mediaType: "game",
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      tmdbId: r.mediaItem.tmdbId,
+      title: r.mediaItem.title,
+      posterPath: r.mediaItem.posterPath,
+      where: `${hours}h played`,
+      lastAt: r.startedAt ?? r.updatedAt,
+    });
+  }
+
+  entries.sort((a, b) => b.lastAt.getTime() - a.lastAt.getTime());
+  return entries.slice(0, limit);
+}
