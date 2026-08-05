@@ -121,6 +121,25 @@ export default async function ApiDocsPage() {
         </p>
       </Section>
 
+      <Section title="GET /api/me/export.json">
+        <p>
+          Full personal data dump (session cookie or Bearer token). Also available in{" "}
+          <a className="text-primary underline" href="/settings/data">Settings → Data</a>.
+        </p>
+      </Section>
+
+      <Section title="POST /api/me/import.json">
+        <p>
+          Merge a jrakt export or Trakt-shaped JSON into the current account. Idempotent upserts
+          where possible.
+        </p>
+      </Section>
+
+      <Section title="DELETE /api/me">
+        <p>Permanently delete the account. Body:</p>
+        <Code lang="json">{`{ "confirm": "DELETE", "email": "you@example.com" }`}</Code>
+      </Section>
+
       <Section title={t("limits")}>
         <ul>
           <li><code>401</code> — missing or invalid token.</li>

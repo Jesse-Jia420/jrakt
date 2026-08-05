@@ -128,13 +128,13 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
 
 ## Phase 3 — Privacy / data sovereignty (1 week)
 
-### 3.1 Data import / export
+### 3.1 Data import / export — DONE
 
 - `GET /api/me/export.json` — full dump of all user data (Trakt-compatible shape where possible).
 - `POST /api/me/import.json` — accepts Trakt-format JSON, merges intelligently.
 - UI: `/settings/data` page with both buttons + last-export timestamp.
 
-### 3.2 Account deletion
+### 3.2 Account deletion — DONE
 
 - `DELETE /api/me` — cascade-delete all user data, return confirmation.
 - UI: `/settings/account` red "Delete account" button with typed-confirmation step.

@@ -21,6 +21,7 @@ model User {
   username      String?   @unique
   bio           String?
   watchCountry  String?   @default("US") // ISO 3166-1 alpha-2 for Watch Now
+  lastExportAt  DateTime?
   createdAt     DateTime  @default(now())
 
   accounts          Account[]

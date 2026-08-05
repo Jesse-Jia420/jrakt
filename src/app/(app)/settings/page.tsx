@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Database, ShieldAlert } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,29 @@ export default async function SettingsPage() {
         <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">{t("description")}</p>
       </header>
+
+      <section className="grid gap-3 sm:grid-cols-2">
+        <Link
+          href="/settings/data"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Database className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">{t("dataLink")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t("dataLinkBody")}</p>
+          </div>
+        </Link>
+        <Link
+          href="/settings/account"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <ShieldAlert className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">{t("accountLink")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t("accountLinkBody")}</p>
+          </div>
+        </Link>
+      </section>
 
       <section className="rounded-lg border border-border bg-card p-6">
         <h2 className="font-serif text-2xl">{t("watchCountryTitle")}</h2>
