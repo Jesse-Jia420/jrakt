@@ -13,7 +13,7 @@ export function formatYear(releaseDate?: string | null): string {
 
 export function tmdbImage(
   path: string | null | undefined,
-  size: "w185" | "w342" | "w500" | "w780" | "original" = "w500"
+  size: "w185" | "w300" | "w342" | "w500" | "w780" | "original" = "w500"
 ): string | null {
   if (!path) return null;
   return `https://image.tmdb.org/t/p/${size}${path}`;

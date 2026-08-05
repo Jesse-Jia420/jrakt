@@ -27,11 +27,25 @@ export default async function ApiDocsPage() {
       "tmdbId": 550,
       "mediaType": "movie",
       "watchedAt": "2026-08-05T10:00:00.000Z"
+    },
+    {
+      "tmdbId": 1396,
+      "mediaType": "tv",
+      "seasonNumber": 1,
+      "episodeNumber": 1,
+      "watchedAt": "2026-08-05T20:00:00.000Z"
     }
   ]
 }`}</Code>
+        <p className="text-xs text-muted-foreground">
+          When <code>mediaType</code> is <code>"tv"</code> and both{" "}
+          <code>seasonNumber</code> and <code>episodeNumber</code> are present,
+          the item is recorded as episode progress (and the parent show is
+          also recorded in WatchHistory). Without episode coordinates, TV
+          shows fall back to a single WatchHistory entry for the parent show.
+        </p>
         <Code lang="json">{`{
-  "added": { "movies": 1, "episodes": 0 },
+  "added": { "movies": 1, "episodes": 1 },
   "not_found": []
 }`}</Code>
       </Section>

@@ -79,6 +79,29 @@ export interface TmdbGenreList {
   genres: { id: number; name: string }[];
 }
 
+export interface TmdbEpisode {
+  id: number;
+  name: string;
+  overview: string;
+  episode_number: number;
+  season_number: number;
+  air_date: string | null;
+  still_path: string | null;
+  vote_average: number;
+  vote_count: number;
+  runtime: number | null;
+}
+
+export interface TmdbSeason {
+  id: number;
+  name: string;
+  overview: string;
+  season_number: number;
+  episodes: TmdbEpisode[];
+  air_date: string | null;
+  poster_path: string | null;
+}
+
 // --- API surface -------------------------------------------------------------
 
 export const tmdb = {
@@ -110,6 +133,11 @@ export const tmdb = {
     tmdbFetch<TmdbMovieDetail>(`/tv/${id}`, undefined, {
       revalidate: 86400,
       tags: [`tmdb:tv:${id}`],
+    }),
+  tvSeason: (tvId: number, seasonNumber: number) =>
+    tmdbFetch<TmdbSeason>(`/tv/${tvId}/season/${seasonNumber}`, undefined, {
+      revalidate: 86400 * 7, // 7 days — season data rarely changes
+      tags: [`tmdb:tv:${tvId}:season:${seasonNumber}`],
     }),
   search: (query: string, page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/search/multi", { query, page, include_adult: false }),

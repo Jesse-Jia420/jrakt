@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -9,16 +10,25 @@ import { formatYear, tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
 import { getLocale } from "next-intl/server";
-import Link from "next/link";
-import { Star, Tv } from "lucide-react";
+import { Star, Tv, ChevronRight, Play } from "lucide-react";
 
 export const dynamic = "force-dynamic";
+
+interface SeasonRow {
+  seasonNumber: number;
+  name: string;
+  episodeCount: number;
+  watched: number;
+  allWatched: boolean;
+  nextEpisode: number | null;
+}
 
 export default async function ShowDetailPage({ params }: { params: { id: string } }) {
   const id = Number(params.id);
   if (!Number.isFinite(id)) notFound();
 
   const t = await getTranslations("common");
+  const ts = await getTranslations("shows");
   const locale = (await getLocale()) as Locale;
 
   let detail;
@@ -38,8 +48,11 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let watched = false;
   let rating: number | null = null;
   let review: string | null = null;
+  let seasons: SeasonRow[] = [];
+  let upNext: { seasonNumber: number; episodeNumber: number } | null = null;
+
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev] = await Promise.all([
+    const [wl, hist, rate, rev, progress] = await Promise.all([
       prisma.watchlistItem.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
@@ -52,11 +65,61 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
       prisma.review.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
+      prisma.episodeProgress.findMany({
+        where: { userId: session.user.id, mediaItemId: local.id },
+        orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
+      }),
     ]);
     inWatchlist = !!wl;
     watched = !!hist;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
+
+    // Build per-season rollups from TMDB season metadata + local progress.
+    const tmdbSeasons = (detail as unknown as { seasons?: { id: number; season_number: number; name: string; episode_count: number }[] }).seasons ?? [];
+    const progressBySeason = new Map<number, Set<number>>();
+    for (const p of progress) {
+      let set = progressBySeason.get(p.seasonNumber);
+      if (!set) {
+        set = new Set();
+        progressBySeason.set(p.seasonNumber, set);
+      }
+      set.add(p.episodeNumber);
+    }
+
+    seasons = tmdbSeasons
+      .filter((s) => s.season_number > 0) // skip "Specials" (season 0)
+      .map((s) => {
+        const watchedSet = progressBySeason.get(s.season_number) ?? new Set<number>();
+        const watchedCount = watchedSet.size;
+        const total = s.episode_count;
+        // Next episode = smallest episode number in this season not yet watched.
+        let nextEpisode: number | null = null;
+        if (watchedCount < total) {
+          for (let n = 1; n <= total; n++) {
+            if (!watchedSet.has(n)) {
+              nextEpisode = n;
+              break;
+            }
+          }
+        }
+        return {
+          seasonNumber: s.season_number,
+          name: s.name,
+          episodeCount: total,
+          watched: watchedCount,
+          allWatched: total > 0 && watchedCount === total,
+          nextEpisode,
+        };
+      });
+
+    // Up Next = the lowest seasonNumber with any unwatched episode.
+    for (const s of seasons) {
+      if (s.nextEpisode != null && s.watched > 0) {
+        upNext = { seasonNumber: s.seasonNumber, episodeNumber: s.nextEpisode };
+        break;
+      }
+    }
   }
 
   const backdrop = tmdbImage(detail.backdrop_path, "w780");
@@ -132,6 +195,71 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         <section>
           <h2 className="font-serif text-xl">{t("overview")}</h2>
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
+        </section>
+      )}
+
+      {/* Up Next callout */}
+      {upNext && (
+        <Link
+          href={`/shows/${id}/seasons/${upNext.seasonNumber}?highlight=${upNext.episodeNumber}`}
+          className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
+        >
+          <Play className="h-5 w-5 fill-primary text-primary" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs uppercase tracking-widest text-primary">{ts("upNext")}</p>
+            <p className="mt-0.5 font-serif text-lg">
+              {ts("continueWatching", {
+                episode: `S${upNext.seasonNumber}E${upNext.episodeNumber}`,
+              })}
+            </p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-primary" />
+        </Link>
+      )}
+
+      {/* Seasons list */}
+      {seasons.length > 0 && (
+        <section>
+          <h2 className="font-serif text-xl">{ts("seasons")}</h2>
+          <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
+            {seasons.map((s) => (
+              <li key={s.seasonNumber}>
+                <Link
+                  href={`/shows/${id}/seasons/${s.seasonNumber}${s.nextEpisode != null ? `?highlight=${s.nextEpisode}` : ""}`}
+                  className="flex items-center gap-4 p-3 transition-colors hover:bg-muted/40"
+                >
+                  <div className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-muted font-serif text-lg">
+                    {s.seasonNumber}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate font-medium">
+                      {s.name || ts("seasonN", { n: s.seasonNumber })}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {s.episodeCount > 0
+                        ? ts("episodeCount", { watched: s.watched, total: s.episodeCount })
+                        : "—"}
+                    </p>
+                  </div>
+                  {s.episodeCount > 0 && (
+                    <span
+                      className={
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium " +
+                        (s.allWatched
+                          ? "bg-leaf/20 text-leaf"
+                          : s.watched > 0
+                          ? "bg-primary/20 text-primary"
+                          : "bg-muted text-muted-foreground")
+                      }
+                    >
+                      {s.allWatched ? ts("allWatched") : `${s.watched}/${s.episodeCount}`}
+                    </span>
+                  )}
+                  <ChevronRight className="h-4 w-4 flex-none text-muted-foreground" />
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

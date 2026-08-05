@@ -22,14 +22,16 @@ model User {
   bio           String?
   createdAt     DateTime  @default(now())
 
-  accounts        Account[]
-  sessions        Session[]
-  watchlist       WatchlistItem[]
-  history         WatchHistory[]
-  ratings         Rating[]
-  reviews         Review[]
-  customLists     CustomList[]
-  syncTokens      SyncToken[]
+  accounts          Account[]
+  sessions          Session[]
+  watchlist         WatchlistItem[]
+  history           WatchHistory[]
+  ratings           Rating[]
+  reviews           Review[]
+  customLists       CustomList[]
+  syncTokens        SyncToken[]
+  episodeProgress   EpisodeProgress[]
+  episodeRatings    EpisodeRating[]
 }
 
 model Account {
@@ -88,11 +90,13 @@ model MediaItem {
   popularity   Float?
   cachedAt     DateTime @default(now())
 
-  watchlistItems WatchlistItem[]
-  watchHistory   WatchHistory[]
-  ratings        Rating[]
-  reviews        Review[]
-  listEntries    ListEntry[]
+  watchlistItems   WatchlistItem[]
+  watchHistory     WatchHistory[]
+  ratings          Rating[]
+  reviews          Review[]
+  listEntries      ListEntry[]
+  episodeProgress  EpisodeProgress[]
+  episodeRatings   EpisodeRating[]
 
   @@unique([tmdbId, mediaType])
   @@index([mediaType, popularity])
@@ -181,6 +185,37 @@ model ListEntry {
   mediaItem  MediaItem  @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
 
   @@unique([customListId, mediaItemId])
+}
+
+model EpisodeProgress {
+  id            String   @id @default(cuid())
+  userId        String
+  mediaItemId   String   // the TV show's MediaItem (mediaType="tv")
+  seasonNumber  Int
+  episodeNumber Int
+  watchedAt     DateTime @default(now())
+  plays         Int      @default(1)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaItemId, seasonNumber, episodeNumber])
+  @@index([userId, mediaItemId])
+}
+
+model EpisodeRating {
+  id            String   @id @default(cuid())
+  userId        String
+  mediaItemId   String
+  seasonNumber  Int
+  episodeNumber Int
+  score         Int      // 1..10
+  ratedAt       DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaItemId, seasonNumber, episodeNumber])
 }
 
 model SyncToken {
