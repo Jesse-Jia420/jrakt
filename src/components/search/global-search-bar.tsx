@@ -1,0 +1,328 @@
+"use client";
+
+import * as React from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Search, X, Loader2, Film, Tv, Sparkles, BookOpen, BookText, Gamepad2 } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { cn } from "@/lib/utils";
+
+type MediaKindGroup = "movie" | "tv" | "anime" | "manga" | "book" | "game";
+
+interface SearchItem {
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+  sourceId: string;
+  title: string;
+  year?: number | null;
+  posterPath?: string | null;
+  subtitle?: string | null;
+  href: string;
+}
+
+interface SearchGroup {
+  mediaType: MediaKindGroup;
+  label: string;
+  items: SearchItem[];
+}
+
+interface GlobalSearchResponse {
+  query: string;
+  groups: SearchGroup[];
+  tookMs: number;
+}
+
+const KIND_ICONS: Record<MediaKindGroup, React.ComponentType<{ className?: string }>> = {
+  movie: Film,
+  tv: Tv,
+  anime: Sparkles,
+  manga: BookOpen,
+  book: BookText,
+  game: Gamepad2,
+};
+
+const KIND_ORDER: ReadonlyArray<MediaKindGroup> = ["movie", "tv", "anime", "manga", "book", "game"];
+
+export function GlobalSearchBar() {
+  const t = useTranslations("search.global");
+  const tCommon = useTranslations("common");
+  const pathname = usePathname();
+
+  const [expanded, setExpanded] = React.useState(false);
+  const [q, setQ] = React.useState("");
+  const [focused, setFocused] = React.useState(false);
+  const [data, setData] = React.useState<GlobalSearchResponse | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+
+  // Hide entirely on `/me`.
+  const hidden = pathname === "/me" || pathname?.startsWith("/me/");
+
+  // Cmd/Ctrl + K focuses input when expanded.
+  React.useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!expanded) setExpanded(true);
+        queueMicrotask(() => inputRef.current?.focus());
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded]);
+
+  // Debounced fetch.
+  React.useEffect(() => {
+    const trimmed = q.trim();
+    if (!trimmed || !expanded || !focused) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const handle = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/search/global?q=${encodeURIComponent(trimmed)}&limit=4`,
+          { credentials: "same-origin" }
+        );
+        if (!res.ok) {
+          setData(null);
+          return;
+        }
+        const json = (await res.json()) as GlobalSearchResponse;
+        setData(json);
+      } catch {
+        setData(null);
+      } finally {
+        setLoading(false);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(handle);
+      setLoading(false);
+    };
+  }, [q, expanded, focused]);
+
+  const close = React.useCallback(() => {
+    setExpanded(false);
+    setFocused(false);
+    setQ("");
+    setData(null);
+  }, []);
+
+  const onItemClick = React.useCallback(() => {
+    close();
+  }, [close]);
+
+  if (hidden) return null;
+
+  const showDropdown = expanded && focused && q.trim().length > 0;
+  const totalItems = data?.groups.reduce((acc, g) => acc + g.items.length, 0) ?? 0;
+
+  return (
+    <div
+      className={cn(
+        "fixed z-40 transition-all duration-200 ease-in-out",
+        // Mobile: anchored above bottom-tabs (which is ~56-72px tall + safe area).
+        // Desktop: floating bottom-right.
+        "left-2 right-2 bottom-[calc(env(safe-area-inset-bottom)+72px)] md:left-auto md:right-4 md:bottom-4 md:w-[28rem]",
+        expanded ? "opacity-100 scale-100" : "opacity-90 hover:opacity-100 scale-100"
+      )}
+      style={{ transformOrigin: "bottom right" }}
+    >
+      <div
+        className={cn(
+          "rounded-2xl border border-border/60 bg-card/80 backdrop-blur-xl shadow-lg",
+          "overflow-hidden"
+        )}
+      >
+        {/* Input row */}
+        <div className="flex items-center gap-2 px-3 py-2">
+          {expanded ? (
+            <>
+              <Search className="h-4 w-4 flex-none text-muted-foreground" />
+              <input
+                ref={inputRef}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setTimeout(() => setFocused(false), 150)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    close();
+                  }
+                }}
+                placeholder={t("placeholder")}
+                className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
+                aria-label={t("placeholder")}
+              />
+              {q && (
+                <button
+                  type="button"
+                  aria-label="Clear"
+                  onClick={() => {
+                    setQ("");
+                    inputRef.current?.focus();
+                  }}
+                  className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={t("close")}
+                onClick={close}
+                className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              aria-label={t("placeholder")}
+              onClick={() => {
+                setExpanded(true);
+                queueMicrotask(() => inputRef.current?.focus());
+              }}
+              className="flex w-full items-center gap-2 px-1 py-1 text-left"
+            >
+              <Search className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm text-muted-foreground">{t("placeholder")}</span>
+              <span className="ml-auto text-[10px] text-muted-foreground/60">⌘K</span>
+            </button>
+          )}
+        </div>
+
+        {/* Dropdown panel */}
+        {showDropdown && (
+          <div
+            className={cn(
+              "border-t border-border/60 bg-card/95 backdrop-blur-xl",
+              "max-h-[60vh] overflow-y-auto md:max-h-[28rem]"
+            )}
+          >
+            <DropdownContent
+              query={q}
+              loading={loading}
+              data={data}
+              totalItems={totalItems}
+              onItemClick={onItemClick}
+              t={t}
+              tCommon={tCommon}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface DropdownContentProps {
+  query: string;
+  loading: boolean;
+  data: GlobalSearchResponse | null;
+  totalItems: number;
+  onItemClick: () => void;
+  t: ReturnType<typeof useTranslations<"search.global">>;
+  tCommon: ReturnType<typeof useTranslations<"common">>;
+}
+
+function DropdownContent({
+  query,
+  loading,
+  data,
+  totalItems,
+  onItemClick,
+  t,
+  tCommon,
+}: DropdownContentProps) {
+  if (loading && !data) {
+    return (
+      <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        {tCommon("loading")}
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="px-4 py-6 text-center text-sm text-muted-foreground">
+        {t("error")}
+      </div>
+    );
+  }
+
+  if (totalItems === 0) {
+    return (
+      <div className="px-4 py-6 text-center text-sm text-muted-foreground">
+        {t("empty", { q: query })}
+      </div>
+    );
+  }
+
+  return (
+    <div className="py-1">
+      {KIND_ORDER.map((kind) => {
+        const group = data.groups.find((g) => g.mediaType === kind);
+        if (!group || group.items.length === 0) return null;
+        const Icon = KIND_ICONS[kind];
+        return (
+          <div key={kind} className="border-b border-border/40 last:border-b-0">
+            <div className="flex items-center justify-between px-3 pb-1 pt-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Icon className="h-3 w-3" />
+                {t(`section.${kind}`)}
+              </div>
+              <Link
+                href={`/library?type=${kind}&q=${encodeURIComponent(query)}`}
+                onClick={onItemClick}
+                className="text-[11px] text-primary hover:underline"
+              >
+                {t("showAll", { kind: t(`section.${kind}`) })}
+              </Link>
+            </div>
+            <ul className="px-1 pb-1">
+              {group.items.map((it) => (
+                <li key={`${it.source}-${it.sourceId}`}>
+                  <Link
+                    href={it.href}
+                    onClick={onItemClick}
+                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted"
+                  >
+                    <div className="relative h-[42px] w-[28px] flex-none overflow-hidden rounded bg-ink-800 ring-1 ring-white/5">
+                      {it.posterPath ? (
+                        <Image
+                          src={it.posterPath}
+                          alt={it.title}
+                          fill
+                          sizes="28px"
+                          className="object-cover"
+                          unoptimized
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center p-0.5 text-center text-[8px] text-muted-foreground">
+                          {it.title.slice(0, 4)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{it.title}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {[it.year, it.subtitle].filter(Boolean).join(" · ") || "—"}
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
