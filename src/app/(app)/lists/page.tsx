@@ -6,14 +6,36 @@ import { tmdbImage } from "@/lib/utils";
 import { Plus, Lock, Globe, ListChecks, Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DYNAMIC_LIST_LIMIT, evaluateDynamicList, parseQuery } from "@/lib/dynamic-lists";
+import { TypeTabs } from "@/components/nav/type-tabs";
+import type { MediaKind } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
 
-export default async function ListsIndexPage() {
+const ALLOWED: ReadonlyArray<MediaKind> = [
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+];
+
+function parseType(value: string | undefined): MediaKind | "all" {
+  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
+    ? (value as MediaKind)
+    : "all";
+}
+
+export default async function ListsIndexPage({
+  searchParams,
+}: {
+  searchParams?: { type?: string };
+}) {
   const session = await auth();
   const t = await getTranslations("lists");
   const td = await getTranslations("dynamicLists");
   const tc = await getTranslations("common");
+  const tl = await getTranslations("library");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
@@ -31,7 +53,9 @@ export default async function ListsIndexPage() {
     );
   }
 
-  const [lists, dynamicLists] = await Promise.all([
+  const filterType = parseType(searchParams?.type);
+
+  const [allLists, dynamicLists] = await Promise.all([
     prisma.customList.findMany({
       where: { userId: session.user.id },
       orderBy: { createdAt: "desc" },
@@ -50,21 +74,54 @@ export default async function ListsIndexPage() {
     }),
   ]);
 
+  // Determine which lists contain an entry of the filtered type.
+  // Cheap: filter `entries.mediaItem.mediaType === filterType` via $queryRaw
+  // would be ideal, but a per-list "does it have at least one entry of this type"
+  // is answerable with a targeted findMany: gather the list of list ids whose
+  // ANY entry has that mediaType.
+  let lists = allLists;
+  if (filterType !== "all") {
+    const listIdsWithType = await prisma.listEntry.findMany({
+      where: {
+        customListId: { in: allLists.map((l) => l.id) },
+        mediaItem: { mediaType: filterType },
+      },
+      select: { customListId: true },
+      distinct: ["customListId"],
+    });
+    const allowed = new Set(listIdsWithType.map((r) => r.customListId));
+    lists = allLists.filter((l) => allowed.has(l.id));
+  }
+
   const dynamicPreviews = await Promise.all(
     dynamicLists.map(async (dl) => {
       let count = 0;
       let posters: (string | null)[] = [];
+      let matchesFilter = filterType === "all";
       try {
         const query = parseQuery(dl.query);
-        const results = await evaluateDynamicList(session.user!.id!, query, 120);
-        count = results.length;
-        posters = results.slice(0, 4).map((r) => r.posterPath);
+        // Drop dynamic lists that don't target the filtered type.
+        if (filterType !== "all") {
+          // Dynamic lists are scoped to movie|tv only. So the only
+          // applicable filterTypes are "movie" or "tv" — anything else hides them.
+          if (filterType !== "movie" && filterType !== "tv") {
+            matchesFilter = false;
+          } else if (query.mediaType !== "any" && query.mediaType !== filterType) {
+            matchesFilter = false;
+          }
+        }
+        if (matchesFilter) {
+          const results = await evaluateDynamicList(session.user!.id!, query, 120);
+          count = results.length;
+          posters = results.slice(0, 4).map((r) => r.posterPath);
+        }
       } catch {
         /* ignore bad query */
       }
-      return { ...dl, count, posters };
+      return { ...dl, count, posters, _matches: matchesFilter };
     })
   );
+  const filteredDynamic = dynamicPreviews.filter((d) => d._matches);
 
   return (
     <div className="space-y-8">
@@ -72,9 +129,14 @@ export default async function ListsIndexPage() {
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {lists.length === 0 && dynamicLists.length === 0
-              ? t("firstCollection")
-              : t(lists.length === 1 ? "listCount" : "listCountPlural", { count: lists.length })}
+            {lists.length === 0 && filteredDynamic.length === 0 && filterType !== "all"
+              ? tl("emptyType")
+              : lists.length === 0 && filteredDynamic.length === 0
+                ? t("firstCollection")
+                : t(
+                    lists.length + filteredDynamic.length === 1 ? "listCount" : "listCountPlural",
+                    { count: lists.length + filteredDynamic.length }
+                  )}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -91,7 +153,11 @@ export default async function ListsIndexPage() {
         </div>
       </header>
 
-      {dynamicPreviews.length > 0 && (
+      <div className="-mx-1 rounded-md bg-background/85 px-1 py-1 backdrop-blur">
+        <TypeTabs basePath="/lists" active={filterType} />
+      </div>
+
+      {filteredDynamic.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="font-serif text-2xl">{td("sectionTitle")}</h2>
@@ -100,7 +166,7 @@ export default async function ListsIndexPage() {
             </p>
           </div>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {dynamicPreviews.map((list) => (
+            {filteredDynamic.map((list) => (
               <li key={list.id}>
                 <Link
                   href={`/lists/dynamic/${list.id}`}

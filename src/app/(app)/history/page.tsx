@@ -1,15 +1,15 @@
-import { redirect } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { deleteReview } from "../actions";
-import { Button } from "@/components/ui/button";
 import { FeedRow } from "@/components/feed/feed-row";
 import { getUnifiedFeed } from "@/lib/feed";
 import type { MediaKind } from "@/lib/media";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
+import { TypeTabs } from "@/components/nav/type-tabs";
+import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +29,6 @@ function normalizeType(value: string | undefined): MediaKind | "all" {
     : "all";
 }
 
-async function filterAction(formData: FormData) {
-  "use server";
-  const type = String(formData.get("type") ?? "all");
-  if (type === "all") {
-    redirect("/history");
-  } else {
-    redirect(`/history?type=${encodeURIComponent(type)}`);
-  }
-}
-
 export default async function HistoryPage({
   searchParams,
 }: {
@@ -50,7 +40,6 @@ export default async function HistoryPage({
   const tc = await getTranslations("common");
   const tFeed = await getTranslations("feed");
   const tFeedKind = await getTranslations("feed.kinds");
-  const tCommon = await getTranslations("common");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
@@ -84,7 +73,7 @@ export default async function HistoryPage({
   }
   const dateKeys = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
 
-  const tType = (key: string) => tCommon(`kind.${key}`);
+  const tType = (key: string) => tc(`kind.${key}`);
 
   return (
     <div className="space-y-12">
@@ -95,24 +84,11 @@ export default async function HistoryPage({
             {t("watched", { count: feedItems.length })} · {t(reviews.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
           </p>
         </div>
-        <form action={filterAction} className="flex flex-wrap items-center gap-2 text-sm">
-          <label className="text-muted-foreground">{tFeed("filterLabel")}:</label>
-          <select
-            name="type"
-            defaultValue={filterType}
-            className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-          >
-            {ALLOWED_TYPES.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt === "all" ? tFeed("filterAll") : tType(opt)}
-              </option>
-            ))}
-          </select>
-          <Button type="submit" size="sm" variant="outline">
-            {tc("save")}
-          </Button>
-        </form>
       </header>
+
+      <div className="-mx-1 rounded-md bg-background/85 px-1 py-1 backdrop-blur">
+        <TypeTabs basePath="/history" active={filterType} />
+      </div>
 
       {/* Timeline */}
       <section className="space-y-8">
