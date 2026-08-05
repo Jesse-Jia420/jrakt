@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { findMediaItemByTmdb } from "@/lib/media";
 
 /**
  * GET /api/lists
@@ -30,10 +31,7 @@ export async function GET(req: Request) {
   if (tmdbIdRaw) {
     const tmdbId = Number(tmdbIdRaw);
     if (Number.isFinite(tmdbId) && tmdbId > 0) {
-      const media = await prisma.mediaItem.findUnique({
-        where: { tmdbId_mediaType: { tmdbId, mediaType } },
-        select: { id: true },
-      });
+      const media = await findMediaItemByTmdb(tmdbId, mediaType);
       mediaItemId = media?.id ?? null;
     }
   }

@@ -8,7 +8,7 @@ import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
 import { getTranslations } from "next-intl/server";
@@ -41,9 +41,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   await cacheMediaItem(detail, "tv");
 
   const session = await auth();
-  const local = await prisma.mediaItem.findUnique({
-    where: { tmdbId_mediaType: { tmdbId: id, mediaType: "tv" } },
-  });
+  const local = await findMediaItemByTmdb(id, "tv");
 
   let inWatchlist = false;
   let watched = false;

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 
 async function requireUserId() {
   const session = await auth();
@@ -13,9 +13,7 @@ async function requireUserId() {
 }
 
 async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
-  let local = await prisma.mediaItem.findUnique({
-    where: { tmdbId_mediaType: { tmdbId, mediaType } },
-  });
+  let local = await findMediaItemByTmdb(tmdbId, mediaType);
   if (!local) {
     const detail = mediaType === "tv" ? await tmdb.tvDetail(tmdbId) : await tmdb.movieDetail(tmdbId);
     local = await cacheMediaItem(detail, mediaType);

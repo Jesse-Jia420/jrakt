@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { serializeQuery, DynamicListQuerySchema } from "@/lib/dynamic-lists";
 
 export const JRAKT_EXPORT_VERSION = 1;
@@ -223,9 +223,7 @@ function safeJson(raw: string): unknown {
 }
 
 async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
-  const local = await prisma.mediaItem.findUnique({
-    where: { tmdbId_mediaType: { tmdbId, mediaType } },
-  });
+  const local = await findMediaItemByTmdb(tmdbId, mediaType);
   if (local) return local;
   const detail = mediaType === "tv" ? await tmdb.tvDetail(tmdbId) : await tmdb.movieDetail(tmdbId);
   return cacheMediaItem(detail, mediaType);
@@ -443,9 +441,7 @@ export async function importUserData(
   let tmdbCalls = 0;
 
   const resolve = async (tmdbId: number, mediaType: "movie" | "tv") => {
-    const existing = await prisma.mediaItem.findUnique({
-      where: { tmdbId_mediaType: { tmdbId, mediaType } },
-    });
+    const existing = await findMediaItemByTmdb(tmdbId, mediaType);
     if (existing) return existing;
     if (tmdbCalls >= maxTmdb) {
       summary.skipped += 1;

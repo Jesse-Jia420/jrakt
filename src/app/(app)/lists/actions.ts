@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 
 /** Get the current user, else throw. */
 async function requireUser() {
@@ -25,9 +25,7 @@ async function requireOwnedList(listId: string) {
 
 /** Ensure a MediaItem exists locally; create from TMDB detail if needed. */
 async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
-  const local = await prisma.mediaItem.findUnique({
-    where: { tmdbId_mediaType: { tmdbId, mediaType } },
-  });
+  const local = await findMediaItemByTmdb(tmdbId, mediaType);
   if (local) return local;
   const detail =
     mediaType === "tv" ? await tmdb.tvDetail(tmdbId) : await tmdb.movieDetail(tmdbId);

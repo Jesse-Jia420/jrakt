@@ -64,7 +64,7 @@ loadDotenv();
 
 import { prisma } from "../src/lib/db";
 import { tmdb, type TmdbMovieDetail } from "../src/lib/tmdb";
-import { cacheMediaItem } from "../src/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "../src/lib/media";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -340,10 +340,7 @@ async function importRatings(userId: string, ratings: (TraktRatingMovie | TraktR
     const item = "movie" in r ? r.movie : r.show;
     const mediaType: "movie" | "tv" = "movie" in r ? "movie" : "tv";
     if (!item?.ids?.tmdb) continue;
-    const local = await prisma.mediaItem.findUnique({
-      where: { tmdbId_mediaType: { tmdbId: item.ids.tmdb, mediaType } },
-      select: { id: true },
-    });
+    const local = await findMediaItemByTmdb(item.ids.tmdb, mediaType);
     if (!local) continue;
     if (DRY_RUN) {
       count++;
@@ -376,10 +373,7 @@ async function importWatchlist(userId: string, items: TraktWatchlistItem[]) {
     const media = w.type === "movie" ? w.movie : w.show;
     const mediaType: "movie" | "tv" = w.type === "movie" ? "movie" : "tv";
     if (!media?.ids?.tmdb) continue;
-    const local = await prisma.mediaItem.findUnique({
-      where: { tmdbId_mediaType: { tmdbId: media.ids.tmdb, mediaType } },
-      select: { id: true },
-    });
+    const local = await findMediaItemByTmdb(media.ids.tmdb, mediaType);
     if (!local) continue;
     if (DRY_RUN) {
       count++;
@@ -430,10 +424,7 @@ async function importHistory(userId: string, items: TraktHistoryItem[]) {
         skipped++;
         continue;
       }
-      const local = await prisma.mediaItem.findUnique({
-        where: { tmdbId_mediaType: { tmdbId, mediaType: "movie" } },
-        select: { id: true },
-      });
+      const local = await findMediaItemByTmdb(tmdbId, "movie");
       if (!local) {
         skipped++;
         continue;
@@ -543,10 +534,7 @@ async function importCollection(
   for (const { show, lastCollectedAt, episodeCount } of Array.from(collectedShows.values())) {
     const tmdbId = show.ids.tmdb;
     if (!tmdbId) continue;
-    const local = await prisma.mediaItem.findUnique({
-      where: { tmdbId_mediaType: { tmdbId, mediaType: "tv" } },
-      select: { id: true },
-    });
+    const local = await findMediaItemByTmdb(tmdbId, "tv");
     if (!local) continue;
 
     const collectedDate = lastCollectedAt.slice(0, 10);

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { EpisodeCard } from "@/components/shows/episode-card";
@@ -44,9 +44,7 @@ export default async function SeasonPage({
   }
 
   const session = await auth();
-  const local = await prisma.mediaItem.findUnique({
-    where: { tmdbId_mediaType: { tmdbId: tvId, mediaType: "tv" } },
-  });
+  const local = await findMediaItemByTmdb(tvId, "tv");
 
   // Load user's progress + ratings for this season.
   const watchedSet = new Set<string>();

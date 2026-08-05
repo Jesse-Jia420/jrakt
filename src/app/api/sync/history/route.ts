@@ -4,7 +4,7 @@ import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItem, findMediaItemByTmdb, upsertMediaItem } from "@/lib/media";
 
 const ItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -16,9 +16,41 @@ const ItemSchema = z.object({
   episodeNumber: z.number().int().positive().optional(),
 });
 
-const BodySchema = z.object({
-  items: z.array(ItemSchema).min(1).max(500),
+const AniListItemSchema = z.object({
+  mediaType: z.enum(["anime", "manga"]),
+  anilistId: z.number().int().positive(),
+  watchedAt: z.string().datetime().optional(),
+  // For anime: episode number. For manga: chapter number.
+  number: z.number().int().positive().optional(),
 });
+
+const BookItemSchema = z.object({
+  mediaType: z.literal("book"),
+  sourceId: z.string().min(1),
+  title: z.string().min(1),
+  status: z.enum(["reading", "finished", "dnf", "want"]).default("reading"),
+  currentPage: z.number().int().nonnegative().optional(),
+  rating: z.number().int().min(1).max(10).optional(),
+  // Cover URL (optional) — OpenLibrary cover.
+  posterPath: z.string().url().optional(),
+  // ISO year string.
+  year: z.number().int().optional(),
+  authors: z.array(z.string()).optional(),
+  pageCount: z.number().int().optional(),
+  isbn: z.string().optional(),
+  at: z.string().datetime().optional(),
+});
+
+const BodySchema = z.object({
+  items: z.array(ItemSchema).min(1).max(500).optional(),
+  // v2: anime/manga progress (AniList id based)
+  anilist: z.array(AniListItemSchema).min(1).max(500).optional(),
+  // v2: book progress (OpenLibrary work key based)
+  books: z.array(BookItemSchema).min(1).max(500).optional(),
+}).refine(
+  (b) => Boolean(b.items) || Boolean(b.anilist) || Boolean(b.books),
+  { message: "Provide at least one of items, anilist, or books" }
+);
 
 const GetQuerySchema = z.object({
   since: z.string().datetime().optional(),
@@ -143,12 +175,12 @@ export async function POST(req: Request) {
   const results: {
     tmdbId: number;
     mediaType: string;
-    kind: "movie" | "episode";
+    kind: "movie" | "episode" | "anilist" | "book";
     ok: boolean;
     error?: string;
   }[] = [];
 
-  for (const item of body.items) {
+  for (const item of body.items ?? []) {
     try {
       const detail = item.mediaType === "tv" ? await tmdb.tvDetail(item.tmdbId) : await tmdb.movieDetail(item.tmdbId);
       const media = await cacheMediaItem(detail, item.mediaType);
@@ -217,10 +249,133 @@ export async function POST(req: Request) {
     }
   }
 
+  // v2: AniList (anime/manga) progress
+  for (const item of body.anilist ?? []) {
+    try {
+      const sourceId = String(item.anilistId);
+      const media = await upsertMediaItem({
+        source: "anilist",
+        sourceId,
+        mediaType: item.mediaType,
+        title: `(AniList ${item.anilistId})`,
+      });
+      const watchedAt = item.watchedAt ? new Date(item.watchedAt) : new Date();
+
+      if (item.mediaType === "anime") {
+        const ep = item.number ?? 1;
+        await prisma.episodeProgress.upsert({
+          where: {
+            userId_mediaItemId_seasonNumber_episodeNumber: {
+              userId: ctx.user.id,
+              mediaItemId: media.id,
+              seasonNumber: 0,
+              episodeNumber: ep,
+            },
+          },
+          create: {
+            userId: ctx.user.id,
+            mediaItemId: media.id,
+            seasonNumber: 0,
+            episodeNumber: ep,
+            watchedAt,
+            plays: 1,
+          },
+          update: { watchedAt, plays: { increment: 1 } },
+        });
+        try {
+          await prisma.watchHistory.create({
+            data: { userId: ctx.user.id, mediaItemId: media.id, watchedAt },
+          });
+        } catch {
+          /* ok */
+        }
+      } else {
+        // manga
+        await prisma.mangaProgress.create({
+          data: {
+            userId: ctx.user.id,
+            mediaItemId: media.id,
+            chapter: item.number ?? 1,
+            readAt: watchedAt,
+          },
+        });
+      }
+      results.push({
+        tmdbId: 0,
+        mediaType: item.mediaType,
+        kind: "anilist",
+        ok: true,
+      });
+    } catch (e) {
+      results.push({
+        tmdbId: 0,
+        mediaType: item.mediaType,
+        kind: "anilist",
+        ok: false,
+        error: String(e),
+      });
+    }
+  }
+
+  // v2: OpenLibrary (books) progress
+  for (const item of body.books ?? []) {
+    try {
+      const media = await upsertMediaItem({
+        source: "openlibrary",
+        sourceId: item.sourceId,
+        mediaType: "book",
+        title: item.title,
+        posterPath: item.posterPath ?? null,
+        year: item.year ?? null,
+        runtime: item.pageCount ?? null,
+        metadata: {
+          authors: item.authors ?? [],
+          isbn: item.isbn ?? null,
+          pageCount: item.pageCount ?? null,
+        },
+      });
+      const at = item.at ? new Date(item.at) : new Date();
+      const existing = await prisma.bookProgress.findUnique({
+        where: { userId_mediaItemId: { userId: ctx.user.id, mediaItemId: media.id } },
+      });
+      const data = {
+        status: item.status,
+        currentPage: item.currentPage ?? existing?.currentPage ?? null,
+        rating: item.rating ?? existing?.rating ?? null,
+        startedAt:
+          item.status === "reading" && !existing?.startedAt
+            ? at
+            : existing?.startedAt ?? null,
+        finishedAt: item.status === "finished" ? at : existing?.finishedAt ?? null,
+      };
+      await prisma.bookProgress.upsert({
+        where: { userId_mediaItemId: { userId: ctx.user.id, mediaItemId: media.id } },
+        create: { userId: ctx.user.id, mediaItemId: media.id, ...data },
+        update: data,
+      });
+      results.push({
+        tmdbId: 0,
+        mediaType: "book",
+        kind: "book",
+        ok: true,
+      });
+    } catch (e) {
+      results.push({
+        tmdbId: 0,
+        mediaType: "book",
+        kind: "book",
+        ok: false,
+        error: String(e),
+      });
+    }
+  }
+
   return NextResponse.json({
     added: {
       movies: results.filter((r) => r.ok && r.kind === "movie").length,
       episodes: results.filter((r) => r.ok && r.kind === "episode").length,
+      anilist: results.filter((r) => r.ok && r.kind === "anilist").length,
+      books: results.filter((r) => r.ok && r.kind === "book").length,
     },
     not_found: results.filter((r) => !r.ok).map((r) => ({ tmdbId: r.tmdbId, mediaType: r.mediaType })),
   });

@@ -20,7 +20,7 @@
 
 import { prisma } from "@/lib/db";
 import { tmdb, type TmdbMovieDetail } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { rateLimit } from "@/lib/sync";
 
 const BASE = "https://api.trakt.tv";
@@ -119,10 +119,7 @@ export async function syncTraktForUser(
     fallbackTitle: string
   ): Promise<string | null> {
     if (!tmdbId) return null;
-    const existing = await prisma.mediaItem.findUnique({
-      where: { tmdbId_mediaType: { tmdbId, mediaType } },
-      select: { id: true },
-    });
+    const existing = await findMediaItemByTmdb(tmdbId, mediaType);
     if (existing) return existing.id;
     try {
       const detail: TmdbMovieDetail =

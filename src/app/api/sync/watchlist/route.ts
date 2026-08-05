@@ -4,7 +4,7 @@ import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 
 const ItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -131,9 +131,7 @@ export async function DELETE(req: Request) {
 
   let removed = 0;
   for (const item of body.items) {
-    const media = await prisma.mediaItem.findUnique({
-      where: { tmdbId_mediaType: { tmdbId: item.tmdbId, mediaType: item.mediaType } },
-    });
+    const media = await findMediaItemByTmdb(item.tmdbId, item.mediaType);
     if (!media) continue;
     const r = await prisma.watchlistItem.deleteMany({
       where: { userId: ctx.user.id, mediaItemId: media.id },

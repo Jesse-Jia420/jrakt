@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Film, ListChecks, History, BarChart3, ImageIcon, Code2, Settings, ListPlus, Sparkles, Play, CalendarDays } from "lucide-react";
+import { Film, ListChecks, History, BarChart3, ImageIcon, Code2, Settings, ListPlus, Sparkles, Play, CalendarDays, Tv, Sparkle, BookOpen, BookText } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
 import { SearchBar } from "@/components/search/search-bar";
@@ -9,10 +9,13 @@ import { getTranslations } from "next-intl/server";
 
 const navItems = [
   { href: "/movies", label: "movies", icon: Film },
+  { href: "/shows", label: "tv", icon: Tv },
+  { href: "/anime", label: "anime", icon: Sparkle },
+  { href: "/manga", label: "manga", icon: BookOpen },
+  { href: "/books", label: "books", icon: BookText },
   { href: "/discover", label: "discover", icon: Sparkles },
   { href: "/up-next", label: "upNext", icon: Play },
   { href: "/calendar", label: "calendar", icon: CalendarDays },
-  { href: "/shows", label: "tv", icon: Film },
   { href: "/watchlist", label: "watchlist", icon: ListChecks },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },
