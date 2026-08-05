@@ -1,0 +1,149 @@
+/**
+ * TMDB client. Uses server-side fetch with Next.js cache directives.
+ * Docs: https://developer.themoviedb.org/reference/intro/getting-started
+ */
+
+const BASE = "https://api.themoviedb.org/3";
+const API_KEY = process.env.TMDB_API_KEY ?? "";
+
+type FetchOpts = { revalidate?: number; tags?: string[] };
+
+async function tmdbFetch<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> = {},
+  opts: FetchOpts = {}
+): Promise<T> {
+  if (!API_KEY) {
+    throw new Error(
+      "TMDB_API_KEY is not configured. Add one to .env (https://www.themoviedb.org/settings/api)."
+    );
+  }
+  const url = new URL(`${BASE}${path}`);
+  url.searchParams.set("api_key", API_KEY);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && `${v}` !== "") {
+      url.searchParams.set(k, String(v));
+    }
+  }
+  const res = await fetch(url, {
+    next: {
+      revalidate: opts.revalidate ?? 3600,
+      tags: opts.tags,
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`TMDB ${path} → ${res.status} ${res.statusText}`);
+  }
+  return (await res.json()) as T;
+}
+
+// --- Types -------------------------------------------------------------------
+
+export interface TmdbPaged<T> {
+  page: number;
+  results: T[];
+  total_pages: number;
+  total_results: number;
+}
+
+export interface TmdbMovie {
+  id: number;
+  title?: string;
+  name?: string;
+  original_title?: string;
+  original_name?: string;
+  overview: string | null;
+  poster_path: string | null;
+  backdrop_path: string | null;
+  release_date?: string;
+  first_air_date?: string;
+  vote_average: number;
+  vote_count: number;
+  popularity: number;
+  genre_ids: number[];
+  runtime?: number;
+  episode_run_time?: number[];
+  media_type?: "movie" | "tv";
+}
+
+export interface TmdbMovieDetail extends TmdbMovie {
+  tagline: string | null;
+  status: string;
+  genres: { id: number; name: string }[];
+  runtime?: number;
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+}
+
+export interface TmdbGenreList {
+  genres: { id: number; name: string }[];
+}
+
+// --- API surface -------------------------------------------------------------
+
+export const tmdb = {
+  // Movies
+  popularMovies: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/popular", { page }, { tags: ["tmdb:movie:popular"] }),
+  topRatedMovies: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/top_rated", { page }, { tags: ["tmdb:movie:top_rated"] }),
+  upcomingMovies: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/upcoming", { page }, { tags: ["tmdb:movie:upcoming"] }),
+  discoverMovies: (params: Record<string, string | number | undefined>) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/discover/movie", params, { tags: ["tmdb:discover:movie"] }),
+
+  // TV
+  popularTv: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/tv/popular", { page }, { tags: ["tmdb:tv:popular"] }),
+  topRatedTv: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/tv/top_rated", { page }, { tags: ["tmdb:tv:top_rated"] }),
+  onTheAirTv: (page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/tv/on_the_air", { page }, { tags: ["tmdb:tv:on_the_air"] }),
+
+  // Detail / search / misc
+  movieDetail: (id: number) =>
+    tmdbFetch<TmdbMovieDetail>(`/movie/${id}`, undefined, {
+      revalidate: 86400,
+      tags: [`tmdb:movie:${id}`],
+    }),
+  tvDetail: (id: number) =>
+    tmdbFetch<TmdbMovieDetail>(`/tv/${id}`, undefined, {
+      revalidate: 86400,
+      tags: [`tmdb:tv:${id}`],
+    }),
+  search: (query: string, page = 1) =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>("/search/multi", { query, page, include_adult: false }),
+  movieGenres: () =>
+    tmdbFetch<TmdbGenreList>("/genre/movie/list", undefined, {
+      revalidate: 86400 * 7,
+      tags: ["tmdb:genres:movie"],
+    }),
+  tvGenres: () =>
+    tmdbFetch<TmdbGenreList>("/genre/tv/list", undefined, {
+      revalidate: 86400 * 7,
+      tags: ["tmdb:genres:tv"],
+    }),
+};
+
+// --- Normalizers ------------------------------------------------------------
+
+export function normalizeTmdbItem(item: TmdbMovie, mediaTypeOverride?: "movie" | "tv") {
+  const mediaType =
+    mediaTypeOverride ??
+    (item.media_type ?? (item.title !== undefined ? "movie" : "tv"));
+  return {
+    tmdbId: item.id,
+    mediaType,
+    title: item.title ?? item.name ?? "Untitled",
+    originalTitle: item.original_title ?? item.original_name ?? null,
+    overview: item.overview,
+    posterPath: item.poster_path,
+    backdropPath: item.backdrop_path,
+    releaseDate: item.release_date ?? item.first_air_date ?? null,
+    year: Number((item.release_date ?? item.first_air_date ?? "").slice(0, 4)) || null,
+    rating: item.vote_average || null,
+    voteCount: item.vote_count || null,
+    popularity: item.popularity || null,
+    runtime: item.runtime ?? (item.episode_run_time?.[0] ?? null),
+  };
+}

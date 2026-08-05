@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 30 5% 96%;
+    --foreground: 30 10% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 30 10% 8%;
+    --border: 30 8% 88%;
+    --muted: 30 6% 92%;
+    --muted-foreground: 30 5% 40%;
+    --primary: 24 100% 50%;
+    --primary-foreground: 0 0% 100%;
+    --radius: 0.5rem;
+  }
+  .dark {
+    --background: 30 8% 6%;
+    --foreground: 30 6% 92%;
+    --card: 30 6% 9%;
+    --card-foreground: 30 6% 92%;
+    --border: 30 5% 16%;
+    --muted: 30 6% 13%;
+    --muted-foreground: 30 5% 60%;
+    --primary: 24 100% 55%;
+    --primary-foreground: 0 0% 100%;
+  }
+}
+
+@layer base {
+  html { color-scheme: dark light; }
+  html.dark { color-scheme: dark; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection { background: hsl(var(--primary) / 0.35); }
+}
+
+@layer components {
+  .poster-aspect { aspect-ratio: 2 / 3; }
+  .card-aspect  { aspect-ratio: 16 / 9; }
+  .scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-ink-700/60 dark:bg-ink-700;
+  }
+}
+
+.poster-shadow {
+  box-shadow: 0 1px 0 rgba(0,0,0,0.4), 0 8px 24px -8px rgba(0,0,0,0.5);
+}

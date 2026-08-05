@@ -1,0 +1,139 @@
+import Image from "next/image";
+import { notFound } from "next/navigation";
+import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { MediaActions } from "@/components/media/media-actions";
+import { cacheMediaItem } from "@/lib/media";
+import { formatYear, tmdbImage } from "@/lib/utils";
+import { Star, Tv } from "lucide-react";
+
+export const revalidate = 86400;
+
+export default async function ShowDetailPage({ params }: { params: { id: string } }) {
+  const id = Number(params.id);
+  if (!Number.isFinite(id)) notFound();
+
+  let detail;
+  try {
+    detail = await tmdb.tvDetail(id);
+  } catch {
+    notFound();
+  }
+  await cacheMediaItem(detail, "tv");
+
+  const session = await auth();
+  const local = await prisma.mediaItem.findUnique({
+    where: { tmdbId_mediaType: { tmdbId: id, mediaType: "tv" } },
+  });
+
+  let inWatchlist = false;
+  let watched = false;
+  let rating: number | null = null;
+  let review: string | null = null;
+  if (session?.user?.id && local) {
+    const [wl, hist, rate, rev] = await Promise.all([
+      prisma.watchlistItem.findFirst({
+        where: { userId: session.user.id, mediaItemId: local.id },
+      }),
+      prisma.watchHistory.findFirst({
+        where: { userId: session.user.id, mediaItemId: local.id },
+      }),
+      prisma.rating.findUnique({
+        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
+      }),
+      prisma.review.findFirst({
+        where: { userId: session.user.id, mediaItemId: local.id },
+      }),
+    ]);
+    inWatchlist = !!wl;
+    watched = !!hist;
+    rating = rate?.score ?? null;
+    review = rev?.body ?? null;
+  }
+
+  const backdrop = tmdbImage(detail.backdrop_path, "w780");
+  const poster = tmdbImage(detail.poster_path, "w500");
+  const genres = detail.genres?.map((g) => g.name) ?? [];
+  const norm = normalizeTmdbItem(detail, "tv");
+
+  return (
+    <article className="space-y-8">
+      <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg">
+        {backdrop && (
+          <div className="absolute inset-0">
+            <Image src={backdrop} alt="" fill sizes="100vw" className="object-cover opacity-40" />
+            <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
+          </div>
+        )}
+        <div className="relative grid gap-6 p-6 md:grid-cols-[200px_1fr] md:p-10">
+          <div className="poster-aspect relative w-40 overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/10 poster-shadow md:w-full">
+            {poster && <Image src={poster} alt={detail.name ?? ""} fill sizes="200px" className="object-cover" />}
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-widest text-muted-foreground">
+              TV · {formatYear(detail.first_air_date)}
+              {detail.number_of_seasons && ` · ${detail.number_of_seasons} season${detail.number_of_seasons === 1 ? "" : "s"}`}
+            </p>
+            <h1 className="mt-2 font-serif text-4xl md:text-5xl">{detail.name}</h1>
+            {detail.tagline && (
+              <p className="mt-2 italic text-muted-foreground">{`"${detail.tagline}"`}</p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+              {detail.vote_average > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Star className="h-4 w-4 fill-accent text-accent" />
+                  {detail.vote_average.toFixed(1)} ({detail.vote_count?.toLocaleString() ?? 0})
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                <Tv className="h-4 w-4" />
+                {detail.number_of_episodes ?? "—"} episodes
+              </span>
+              {genres.length > 0 && (
+                <span className="flex flex-wrap gap-1">
+                  {genres.map((g) => (
+                    <span key={g} className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                      {g}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+
+            {session?.user ? (
+              <div className="mt-6">
+                <MediaActions
+                  tmdbId={id}
+                  mediaType="tv"
+                  inWatchlist={inWatchlist}
+                  watched={watched}
+                  rating={rating}
+                  review={review}
+                />
+              </div>
+            ) : (
+              <p className="mt-6 text-sm text-muted-foreground">
+                <a href="/sign-in" className="text-primary underline">Sign in</a> to track this show.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {detail.overview && (
+        <section>
+          <h2 className="font-serif text-xl">Overview</h2>
+          <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
+        </section>
+      )}
+
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">Debug (TMDB normalized)</summary>
+        <pre className="mt-2 overflow-auto rounded bg-card p-3 text-[10px]">
+          {JSON.stringify(norm, null, 2)}
+        </pre>
+      </details>
+    </article>
+  );
+}

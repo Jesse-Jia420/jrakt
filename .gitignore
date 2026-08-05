@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+dist
+.env
+.env.local
+.env*.local
+*.log
+.DS_Store
+prisma/dev.db
+prisma/dev.db-journal
+.turbo
+coverage
+.vscode
+.ideaprisma/prisma/
