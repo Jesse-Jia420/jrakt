@@ -70,6 +70,18 @@ async function setStatus(igdbId: number, status: GameStatus) {
   revalidatePath(`/games/${igdbId}`);
 }
 
+export async function addGameToWatchlist(input: { igdbId: number }) {
+  const userId = await requireUserId();
+  const media = await ensureGame(input.igdbId);
+  await prisma.watchlistItem.upsert({
+    where: { userId_mediaItemId: { userId, mediaItemId: media.id } },
+    create: { userId, mediaItemId: media.id },
+    update: {},
+  });
+  revalidatePath("/games");
+  revalidatePath(`/games/${input.igdbId}`);
+}
+
 export async function addGameProgress(input: { igdbId: number; status?: GameStatus }) {
   return setStatus(input.igdbId, input.status ?? "want");
 }

@@ -54,11 +54,8 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let status = DEFAULT_STATUS;
 
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev, progress, user, mediaNote, override] = await Promise.all([
+    const [wl, rate, rev, progress, user, mediaNote, override] = await Promise.all([
       prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-      }),
-      prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
       prisma.rating.findUnique({
@@ -83,7 +80,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
       }),
     ]);
     inWatchlist = !!wl;
-    watched = !!hist;
+    watched = progress.length > 0;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;

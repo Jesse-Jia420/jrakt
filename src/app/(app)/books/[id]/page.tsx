@@ -141,6 +141,7 @@ export default async function BookDetailPage({ params }: { params: { id: string 
                 <BookActions
                   sourceId={sourceId}
                   inWatchlist={inWatchlist}
+                  watched={progress?.status === "finished"}
                   status={progress?.status ?? "want"}
                   currentPage={progress?.currentPage ?? null}
                   rating={progress?.rating ?? null}

@@ -60,11 +60,8 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
   let note: string | null = null;
 
   if (session?.user?.id) {
-    const [wl, hist, rate, ss, noteRow] = await Promise.all([
+    const [wl, rate, ss, noteRow] = await Promise.all([
       prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: cached.id },
-      }),
-      prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: cached.id },
       }),
       prisma.rating.findUnique({
@@ -78,10 +75,10 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
       }),
     ]);
     inWatchlist = !!wl;
-    watched = !!hist;
     watchedEpisodes = await prisma.episodeProgress.count({
       where: { userId: session.user.id, mediaItemId: cached.id, seasonNumber: 0 },
     });
+    watched = watchedEpisodes > 0;
     rating = rate?.score ?? null;
     status = ss?.status ?? "planning";
     note = noteRow?.body ?? null;

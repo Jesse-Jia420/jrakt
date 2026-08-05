@@ -53,11 +53,8 @@ export default async function MangaDetailPage({ params }: { params: { id: string
   let progressRows: { id: string; chapter: number; readAt: Date }[] = [];
 
   if (session?.user?.id) {
-    const [wl, hist, rate, rows] = await Promise.all([
+    const [wl, rate, rows] = await Promise.all([
       prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: cached.id },
-      }),
-      prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: cached.id },
       }),
       prisma.rating.findUnique({
@@ -71,7 +68,7 @@ export default async function MangaDetailPage({ params }: { params: { id: string
       }),
     ]);
     inWatchlist = !!wl;
-    watched = !!hist;
+    watched = rows.length > 0;
     rating = rate?.score ?? null;
     progressRows = rows;
   }
