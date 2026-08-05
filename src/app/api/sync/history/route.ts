@@ -20,6 +20,112 @@ const BodySchema = z.object({
   items: z.array(ItemSchema).min(1).max(500),
 });
 
+const GetQuerySchema = z.object({
+  since: z.string().datetime().optional(),
+  until: z.string().datetime().optional(),
+  mediaType: z.enum(["movie", "tv"]).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(100),
+});
+
+/**
+ * GET /api/sync/history
+ *
+ * Query params:
+ *   since       ISO datetime (optional)
+ *   until       ISO datetime (optional)
+ *   mediaType   'movie' | 'tv' (optional)
+ *   limit       1..1000, default 100
+ *
+ * Returns the current user's watch history rows enriched with the cached
+ * TMDB metadata (title, runtime, genres) and the user's rating for each
+ * item. Designed for MCP clients that need to answer natural-language
+ * questions like "what did I watch last month?" in one round-trip.
+ *
+ * Auth: Bearer SyncToken (see src/lib/sync-auth).
+ */
+export async function GET(req: Request) {
+  const ctx = await authenticateSyncRequest();
+  if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!rateLimit(ctx.user.id, 60, 60_000)) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
+
+  const url = new URL(req.url);
+  const parse = GetQuerySchema.safeParse({
+    since: url.searchParams.get("since") ?? undefined,
+    until: url.searchParams.get("until") ?? undefined,
+    mediaType: url.searchParams.get("mediaType") ?? undefined,
+    limit: url.searchParams.get("limit") ?? undefined,
+  });
+  if (!parse.success) {
+    return NextResponse.json(
+      { error: "invalid_query", details: parse.error.flatten() },
+      { status: 400 }
+    );
+  }
+  const { since, until, mediaType, limit } = parse.data;
+
+  const rows = await prisma.watchHistory.findMany({
+    where: {
+      userId: ctx.user.id,
+      ...(since || until
+        ? {
+            watchedAt: {
+              ...(since ? { gte: new Date(since) } : {}),
+              ...(until ? { lte: new Date(until) } : {}),
+            },
+          }
+        : {}),
+      mediaItem: mediaType ? { mediaType } : undefined,
+    },
+    orderBy: { watchedAt: "desc" },
+    take: limit,
+    include: {
+      mediaItem: {
+        select: {
+          tmdbId: true,
+          mediaType: true,
+          title: true,
+          runtime: true,
+          genres: true,
+        },
+      },
+    },
+  });
+
+  const mediaItemIds = Array.from(new Set(rows.map((r) => r.mediaItemId)));
+  const ratings = mediaItemIds.length
+    ? await prisma.rating.findMany({
+        where: { userId: ctx.user.id, mediaItemId: { in: mediaItemIds } },
+        select: { mediaItemId: true, score: true },
+      })
+    : [];
+  const ratingByMediaItem = new Map(ratings.map((r) => [r.mediaItemId, r.score]));
+
+  const items = rows.map((r) => {
+    let genres: string[] | undefined;
+    if (r.mediaItem.genres) {
+      try {
+        const parsed = JSON.parse(r.mediaItem.genres);
+        if (Array.isArray(parsed)) genres = parsed.map(String);
+      } catch {
+        /* ignore */
+      }
+    }
+    return {
+      title: r.mediaItem.title,
+      mediaType: r.mediaItem.mediaType,
+      tmdbId: r.mediaItem.tmdbId,
+      watchedAt: r.watchedAt.toISOString(),
+      rating: ratingByMediaItem.get(r.mediaItemId) ?? undefined,
+      runtime: r.mediaItem.runtime ?? undefined,
+      genres,
+    };
+  });
+
+  return NextResponse.json({ items, count: items.length });
+}
+
 export async function POST(req: Request) {
   const ctx = await authenticateSyncRequest();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

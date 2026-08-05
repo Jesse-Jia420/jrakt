@@ -15,6 +15,78 @@ const BodySchema = z.object({
   items: z.array(ItemSchema).min(1).max(500),
 });
 
+const GetQuerySchema = z.object({
+  mediaType: z.enum(["movie", "tv"]).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(100),
+});
+
+/**
+ * GET /api/sync/watchlist
+ *
+ * Query params:
+ *   mediaType   'movie' | 'tv' (optional)
+ *   limit       1..1000, default 100
+ *
+ * Returns the current user's watchlist. For TV items the response includes
+ * the user's per-show status (ShowStatus) when one exists, so the MCP
+ * client can answer "what's on my watchlist that I've started watching?".
+ *
+ * Auth: Bearer SyncToken (see src/lib/sync-auth).
+ */
+export async function GET(req: Request) {
+  const ctx = await authenticateSyncRequest();
+  if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!rateLimit(ctx.user.id, 60, 60_000)) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
+
+  const url = new URL(req.url);
+  const parse = GetQuerySchema.safeParse({
+    mediaType: url.searchParams.get("mediaType") ?? undefined,
+    limit: url.searchParams.get("limit") ?? undefined,
+  });
+  if (!parse.success) {
+    return NextResponse.json(
+      { error: "invalid_query", details: parse.error.flatten() },
+      { status: 400 }
+    );
+  }
+  const { mediaType, limit } = parse.data;
+
+  const rows = await prisma.watchlistItem.findMany({
+    where: {
+      userId: ctx.user.id,
+      mediaItem: mediaType ? { mediaType } : undefined,
+    },
+    orderBy: { addedAt: "desc" },
+    take: limit,
+    include: {
+      mediaItem: {
+        select: { id: true, tmdbId: true, mediaType: true, title: true },
+      },
+    },
+  });
+
+  const mediaItemIds = rows.map((r) => r.mediaItemId);
+  const showStatuses = mediaItemIds.length
+    ? await prisma.showStatus.findMany({
+        where: { userId: ctx.user.id, mediaItemId: { in: mediaItemIds } },
+        select: { mediaItemId: true, status: true },
+      })
+    : [];
+  const statusByMediaItem = new Map(showStatuses.map((s) => [s.mediaItemId, s.status]));
+
+  const items = rows.map((r) => ({
+    title: r.mediaItem.title,
+    tmdbId: r.mediaItem.tmdbId,
+    mediaType: r.mediaItem.mediaType,
+    addedAt: r.addedAt.toISOString(),
+    status: statusByMediaItem.get(r.mediaItemId) ?? "queued",
+  }));
+
+  return NextResponse.json({ items, count: items.length });
+}
+
 export async function POST(req: Request) {
   const ctx = await authenticateSyncRequest();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
