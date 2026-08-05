@@ -7,7 +7,9 @@ const Ctx = React.createContext<{ push: (t: Omit<Toast, "id">) => void } | null>
 
 export function useToast() {
   const ctx = React.useContext(Ctx);
-  if (!ctx) throw new Error("useToast must be inside <Toaster />");
+  // SSR / pre-hydration safety: return a no-op so client code doesn't crash
+  // when rendered outside the <Toaster /> provider (e.g. RSC pass).
+  if (!ctx) return { push: () => {} };
   return ctx;
 }
 
