@@ -46,6 +46,8 @@ model User {
   notificationChannels NotificationChannel[]
   notificationPrefs    NotificationPreference[]
   jellyfinConnections  JellyfinConnection[]
+  mangaProgress        MangaProgress[]
+  bookProgress         BookProgress[]
 }
 
 model Account {
@@ -85,11 +87,18 @@ model VerificationToken {
 
 // --- Core domain ----------------------------------------------------------------
 
-// Local cache of TMDB media so we don't hammer the upstream API.
+// Local cache of media metadata so we don't hammer the upstream API.
+// v2: now source-agnostic. `source` + `sourceId` are the new polymorphic key.
+// `tmdbId` is kept (still required for movies/tv) for backward compatibility
+// with all existing code. New source-agnostic flows (AniList, OpenLibrary,
+// manual) leave `tmdbId = null` and populate `source` + `sourceId` instead.
 model MediaItem {
   id            String   @id @default(cuid())
-  tmdbId        Int
-  mediaType     String // "movie" | "tv"
+  tmdbId        Int // still required — NULL would break existing typed reads.
+  // v2 items from AniList/OpenLibrary set tmdbId = 0 as a
+  // marker (rare, the existence of the row is gated by
+  // the (source, sourceId) unique).
+  mediaType     String // "movie" | "tv" | "anime" | "manga" | "book" | ...
   title         String
   originalTitle String?
   overview      String?
@@ -97,11 +106,19 @@ model MediaItem {
   backdropPath  String?
   releaseDate   String? // store as ISO date string for sqlite portability
   year          Int?
-  runtime       Int? // minutes
+  runtime       Int? // minutes (movies, tv episodes, games = main+h100%); for books this is page count
   genres        String? // JSON-encoded string[] for sqlite
-  rating        Float? // TMDB vote_average
+  rating        Float? // community average (0-10)
   voteCount     Int?
   popularity    Float?
+  // v2 fields. `source` has a default of "tmdb" for legacy rows.
+  // `sourceId` is nullable so we can add the column without backfilling
+  // every row immediately. Once the backfill migration runs, we set it
+  // non-nullable.
+  source        String   @default("tmdb")
+  sourceId      String?
+  // JSON-encoded source-specific extras (AniList meanScore, OpenLibrary authors, etc.)
+  metadata      String?
   cachedAt      DateTime @default(now())
 
   watchlistItems  WatchlistItem[]
@@ -113,10 +130,14 @@ model MediaItem {
   episodeRatings  EpisodeRating[]
   mediaNotes      MediaItemNote[]
   netflixViewings NetflixViewingSync[]
+  mangaProgress   MangaProgress[]
+  bookProgress    BookProgress[]
 
+  @@unique([source, sourceId])
   @@unique([tmdbId, mediaType])
   @@index([mediaType, popularity])
   @@index([mediaType, year])
+  @@index([source, mediaType, popularity])
 }
 
 model WatchlistItem {
@@ -471,4 +492,50 @@ model NotificationPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, kind])
+}
+
+// --- v2 Universal tracker: Manga progress (AniList) -------------------------
+//
+// One row per (user, manga, readAt). The "current chapter" is the latest
+// readAt row's chapter value. We never collapse multi-read history —
+// `plays` accumulates rewatches the same way EpisodeProgress does.
+
+model MangaProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItemId String
+  mediaItem   MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+  chapter     Int       @default(0)
+  volumes     Int?
+  readAt      DateTime  @default(now())
+  plays       Int       @default(1)
+
+  @@unique([userId, mediaItemId, readAt])
+  @@index([userId, mediaItemId])
+}
+
+// --- v2 Universal tracker: Book progress (OpenLibrary) -----------------------
+//
+// One row per (user, book). The bookStatus enum ("reading" | "finished" |
+// "dnf" | "want") lives in the row; the optional rating is on the same row
+// for simplicity. If a user re-reads, currentPage + startedAt persist while
+// status flips back to "reading".
+
+model BookProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItemId String
+  mediaItem   MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+  status      String    @default("reading") // "reading" | "finished" | "dnf" | "want"
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  currentPage Int?
+  rating      Int? // 1-10
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, mediaItemId])
+  @@index([userId, status])
 }
