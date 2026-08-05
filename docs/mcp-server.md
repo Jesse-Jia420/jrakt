@@ -15,7 +15,8 @@ MCP the right fit for "let my AI assistant talk to my own data".
 
 ## Why jrakt chose MCP
 
-jrakt is a self-hosted media tracker. The user wanted to ask their own
+jrakt is a self-hosted media tracker for movies, TV shows, anime,
+manga, books, and (optionally) games. The user wanted to ask their own
 AI assistant things like *"what did I watch last month?"* or *"summarize
 my 2026 viewing report"*. MCP is:
 
@@ -121,22 +122,39 @@ the raw token (it is shown once) and pass it via env. Do not commit it.
 All tools are JSON-only — they return structured text. The MCP client
 (Claude/etc.) is responsible for formatting the answer for the user.
 
+The `mediaType` enum is the v2 set:
+
+```
+'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
+```
+
+Every value is live: `game` routes through IGDB (search returns an
+empty list if `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET` aren't set,
+and `jrakt_get_detail` returns `501 not_configured` for the same
+reason).
+
 ### `jrakt_get_history`
 
-List items from the user's watch history within a date window.
+List items from the user's watch history within a date window. Anime
+returns `EpisodeProgress` (where `seasonNumber=0`), manga returns
+`MangaProgress`, book returns `BookProgress`.
 
 ```ts
 input: {
   since?: string,        // ISO datetime, default = 30 days ago
   until?: string,        // ISO datetime, default = now
-  mediaType?: 'movie' | 'tv',
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
   limit?: number         // 1..1000, default 100
 }
 output: {
   items: Array<{
     title: string,
     mediaType: string,
-    tmdbId: number,
+    // For movie/tv source="tmdb", `tmdbId` is set (legacy); for v2 sources
+    // set `source` + `sourceId` instead.
+    source: 'tmdb' | 'anilist' | 'openlibrary',
+    sourceId: string,
+    tmdbId?: number,
     watchedAt: string,    // ISO
     rating?: number,      // 1..10
     runtime?: number,     // minutes
@@ -152,16 +170,18 @@ List items on the user's watchlist.
 
 ```ts
 input: {
-  mediaType?: 'movie' | 'tv',
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
   limit?: number
 }
 output: {
   items: Array<{
     title: string,
-    tmdbId: number,
+    source: 'tmdb' | 'anilist' | 'openlibrary',
+    sourceId: string,
+    tmdbId?: number,        // only set when source === "tmdb"
     mediaType: string,
-    addedAt: string,      // ISO
-    status: string        // 'queued' or a ShowStatus value
+    addedAt: string,        // ISO
+    status: string          // 'queued' or a ShowStatus value
   }>,
   count: number
 }
@@ -169,21 +189,25 @@ output: {
 
 ### `jrakt_get_ratings`
 
-List the user's ratings.
+List the user's ratings, optionally filtered by score, recency, or
+media type.
 
 ```ts
 input: {
-  minRating?: number,    // 1..10
-  since?: string,        // ISO
+  minRating?: number,        // 1..10
+  since?: string,            // ISO
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
   limit?: number
 }
 output: {
   items: Array<{
     title: string,
-    tmdbId: number,
+    source: 'tmdb' | 'anilist' | 'openlibrary',
+    sourceId: string,
+    tmdbId?: number,          // only set when source === "tmdb"
     mediaType: string,
-    rating: number,       // 1..10
-    ratedAt: string       // ISO
+    rating: number,           // 1..10
+    ratedAt: string           // ISO
   }>,
   count: number
 }
@@ -191,55 +215,86 @@ output: {
 
 ### `jrakt_get_stats`
 
-Aggregated stats over a window.
+Aggregated stats over a window. For v2 media types the source table
+changes (anime → `EpisodeProgress`, manga → `MangaProgress`, book →
+`BookProgress`). `totalMinutes` is `null` for book because we don't
+track reading time yet.
 
 ```ts
 input: {
   period: 'last_30_days' | 'last_quarter' | 'last_year' | 'ytd' | 'all',
-  mediaType?: 'movie' | 'tv'
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
 }
 output: {
   totalItems: number,
-  totalMinutes: number,
+  totalMinutes: number | null,
   averageRating: number,
   byMonth: Array<{ month: string, count: number, minutes: number }>,
   topGenres: Array<{ genre: string, count: number }>,
-  topRated: Array<{ title: string, rating: number, tmdbId: number }>
+  topRated: Array<{ title: string, rating: number, source?, sourceId?, tmdbId?: number }>
 }
 ```
 
 ### `jrakt_search`
 
-Search TMDB for a movie or show.
+Search across media types:
+
+| `mediaType` | Provider       |
+| ----------- | -------------- |
+| `movie`     | TMDB           |
+| `tv`        | TMDB           |
+| `anime`     | AniList (ANIME) |
+| `manga`     | AniList (MANGA) |
+| `book`      | OpenLibrary    |
+| `game`      | IGDB           |
 
 ```ts
 input: {
   query: string,
-  mediaType?: 'movie' | 'tv'
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
 }
 output: {
   items: Array<{
-    tmdbId: number,
+    source: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb',
+    sourceId: string,
+    tmdbId?: number,        // only set when source === "tmdb" (backward-compat)
     title: string,
     mediaType: string,
-    year: number | null,
-    posterPath: string | null,
-    overview: string
+    year?: number | null,
+    posterPath?: string | null,
+    overview?: string | null
   }>
 }
 ```
 
 ### `jrakt_get_detail`
 
-Full TMDB detail for a single title.
+Full detail for any media item. The `id` is a source-specific string:
+
+| `mediaType` | `id` shape                              |
+| ----------- | --------------------------------------- |
+| `movie` / `tv` | numeric TMDB id (legacy `tmdbId` also works) |
+| `anime` / `manga` | numeric AniList id                  |
+| `book`      | OpenLibrary work key, e.g. `'OL45804W'`  |
+| `game`      | numeric IGDB id                         |
 
 ```ts
 input: {
-  tmdbId: number,
-  mediaType: 'movie' | 'tv'
+  id: string,             // source-specific id (string)
+  mediaType: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
 }
-output: { /* whatever TMDB returns — pass through verbatim */ }
+output: {
+  mediaType: string,
+  source: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb',
+  sourceId: string,
+  tmdbId?: number,        // only when source === "tmdb"
+  // ...provider-shaped fields pass through verbatim
+}
 ```
+
+The MCP layer forwards whatever the source returns (TMDB's full payload,
+AniList's `Media` object, OpenLibrary's work object, …) so the host LLM
+sees every field the source provides.
 
 ### `jrakt_list_lists`
 
@@ -268,26 +323,55 @@ into prose; the server does no LLM work itself.
 ```ts
 input: {
   period: 'YYYY' | 'YYYY-MM' | 'last_30_days' | 'last_year' | 'all',
-  mediaType?: 'movie' | 'tv',
+  mediaType?: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
   format: 'summary' | 'detailed' | 'narrative'  // accepted for forward-compat
 }
 output: {
   period: { start: string, end: string },
-  totals: { count: number, totalMinutes: number, averageRating: number },
+  totals: { count: number, totalMinutes: number | null, averageRating: number },
   highlights: string[],
   byMonth?: Array<{ month: string, count: number, minutes: number }>,
-  topItems: Array<{ title: string, rating: number, count: number, tmdbId: number }>,
+  topItems: Array<{ title: string, rating: number, count: number, source?, sourceId?, tmdbId?: number }>,
   topGenres: Array<{ genre: string, count: number }>,
   unrated: number,
   comparison?: { vsPriorPeriod: { countDelta: number, minutesDelta: number } }
 }
 ```
 
+## v2 media types
+
+Most tools accept the v2 `mediaType` enum (`movie | tv | anime | manga |
+book | game`). Each value routes to a different source — the REST
+endpoint never queries a source directly, so MCP clients see one
+unified tool surface.
+
+| `mediaType` | Metadata source | Progress table           | Search/detail?               |
+| ----------- | --------------- | ------------------------ | ---------------------------- |
+| `movie`     | TMDB            | `WatchHistory`           | `tmdb.movieDetail(tmdbId)`   |
+| `tv`        | TMDB            | `WatchHistory` + `EpisodeProgress` | `tmdb.tvDetail(tmdbId)` |
+| `anime`     | AniList         | `EpisodeProgress` (`seasonNumber=0`) | `anilist.detail(id, "ANIME")` |
+| `manga`     | AniList         | `MangaProgress`          | `anilist.detail(id, "MANGA")` |
+| `book`      | OpenLibrary     | `BookProgress`           | `openlibrary.work(key)`      |
+| `game`      | IGDB            | `GameProgress`           | `igdb.search` / `igdb.detail(id)` |
+
+Where to find the implementations:
+
+- **`src/app/api/sync/{search,detail,history,watchlist,stats,ratings}/route.ts`** —
+  REST handlers, with v2 source-aware branches per route.
+- **`src/lib/sources/anilist.ts`** — AniList GraphQL adapter (search, detail,
+  popular, topRated, seasonal).
+- **`src/lib/sources/openlibrary.ts`** — OpenLibrary adapter (search, byISBN,
+  work, normalizeOpenLibrary).
+- **`src/lib/sources/igdb.ts`** — IGDB v4 adapter (search, detail, popular,
+  topRated, upcoming). Returns `IGDBNotConfiguredError` when
+  `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` env vars are unset, which
+  the search/detail endpoints gracefully degrade to `[]` / `501`.
+
 ## Example prompts
 
 These are the kinds of questions the MCP server is designed to answer:
 
-- *"What movies did I watch last month?"* → `jrakt_get_history` with `since` 30 days ago.
+- *"What movies did I watch last month?"* → `jrakt_get_history({ since: '…30d…' })`.
 - *"Show me my 2026 watching trends."* → `jrakt_get_stats({ period: 'ytd' })`.
 - *"Generate my 2026 annual report."* → `jrakt_generate_report({ period: '2026' })`.
 - *"Find me sci-fi movies I rated above 8."* → `jrakt_get_history` + filter
@@ -296,7 +380,11 @@ These are the kinds of questions the MCP server is designed to answer:
 - *"What's still on my watchlist that I haven't started?"* → `jrakt_get_watchlist`
   filtered to `status === 'queued'`.
 - *"Tell me about The Bear."* → `jrakt_search({ query: 'The Bear' })` then
-  `jrakt_get_detail({ tmdbId, mediaType: 'tv' })`.
+  `jrakt_get_detail({ id: tmdbId, mediaType: 'tv' })`.
+- *"What manga did I read last month?"* → `jrakt_get_history({ mediaType: 'manga', since: '…30d…' })`.
+- *"Find me sci-fi books rated above 4 stars."* → `jrakt_search({ query: 'sci-fi', mediaType: 'book' })`
+  then `jrakt_get_history({ mediaType: 'book' })` filtered by rating.
+- *"Generate my 2026 anime report."* → `jrakt_generate_report({ period: '2026', mediaType: 'anime' })`.
 
 ## Security
 

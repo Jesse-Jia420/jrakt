@@ -19,6 +19,10 @@ const BodySchema = z.object({
 const GetQuerySchema = z.object({
   minRating: z.coerce.number().int().min(1).max(10).optional(),
   since: z.string().datetime().optional(),
+  // v2: filter by media type. `game` is accepted in the enum for
+  // forward-compat, but `rating` rows only attach to MediaItems persisted
+  // from movie/tv/anilist/openlibrary today, so a `game` filter returns [].
+  mediaType: z.enum(["movie", "tv", "anime", "manga", "book", "game"]).optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(100),
 });
 
@@ -28,6 +32,7 @@ const GetQuerySchema = z.object({
  * Query params:
  *   minRating   1..10 (optional) — only return ratings at or above this score
  *   since       ISO datetime (optional) — only ratings made on or after this date
+ *   mediaType   'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game' (optional)
  *   limit       1..1000, default 100
  *
  * Auth: Bearer SyncToken (see src/lib/sync-auth).
@@ -43,6 +48,7 @@ export async function GET(req: Request) {
   const parse = GetQuerySchema.safeParse({
     minRating: url.searchParams.get("minRating") ?? undefined,
     since: url.searchParams.get("since") ?? undefined,
+    mediaType: url.searchParams.get("mediaType") ?? undefined,
     limit: url.searchParams.get("limit") ?? undefined,
   });
   if (!parse.success) {
@@ -51,30 +57,47 @@ export async function GET(req: Request) {
       { status: 400 }
     );
   }
-  const { minRating, since, limit } = parse.data;
+  const { minRating, since, mediaType, limit } = parse.data;
 
   const rows = await prisma.rating.findMany({
     where: {
       userId: ctx.user.id,
       ...(minRating != null ? { score: { gte: minRating } } : {}),
       ...(since ? { ratedAt: { gte: new Date(since) } } : {}),
+      ...(mediaType
+        ? { mediaItem: { mediaType } }
+        : {}),
     },
     orderBy: [{ score: "desc" }, { ratedAt: "desc" }],
     take: limit,
     include: {
       mediaItem: {
-        select: { tmdbId: true, mediaType: true, title: true },
+        select: {
+          tmdbId: true,
+          source: true,
+          sourceId: true,
+          mediaType: true,
+          title: true,
+        },
       },
     },
   });
 
-  const items = rows.map((r) => ({
-    title: r.mediaItem.title,
-    tmdbId: r.mediaItem.tmdbId,
-    mediaType: r.mediaItem.mediaType,
-    rating: r.score,
-    ratedAt: r.ratedAt.toISOString(),
-  }));
+  const items = rows.map((r) => {
+    const isTmdb = r.mediaItem.source === "tmdb";
+    const item: Record<string, unknown> = {
+      title: r.mediaItem.title,
+      mediaType: r.mediaItem.mediaType,
+      source: r.mediaItem.source,
+      sourceId: r.mediaItem.sourceId ?? undefined,
+      rating: r.score,
+      ratedAt: r.ratedAt.toISOString(),
+    };
+    if (isTmdb) {
+      item.tmdbId = r.mediaItem.tmdbId;
+    }
+    return item;
+  });
 
   return NextResponse.json({ items, count: items.length });
 }

@@ -3,18 +3,44 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { tmdb } from "@/lib/tmdb";
+import * as anilist from "@/lib/sources/anilist";
+import * as openlibrary from "@/lib/sources/openlibrary";
+import * as igdb from "@/lib/sources/igdb";
+
+// Unified search-result row. `source` tells the caller which provider the
+// id belongs to (and which `jrakt_get_detail` source to pass through);
+// `sourceId` is always a string so it can hold TMDB numeric ids, AniList
+// numeric ids, OpenLibrary work keys like "OL45804W", or IGDB ids.
+type SearchItem = {
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+  sourceId: string;
+  tmdbId?: number; // only populated for source === "tmdb"; kept for back-compat
+  title: string;
+  mediaType: string;
+  year?: number | null;
+  posterPath?: string | null;
+  overview?: string | null;
+};
 
 const QuerySchema = z.object({
   q: z.string().min(1),
-  mediaType: z.enum(["movie", "tv"]).optional(),
+  mediaType: z.enum(["movie", "tv", "anime", "manga", "book", "game"]).optional(),
 });
 
 /**
  * GET /api/sync/search?q=...&mediaType=...
  *
- * Proxies TMDB's multi-search (or movie/tv search when mediaType is set)
- * and returns a flat list suitable for MCP clients. Title and year are
- * normalized so the response is self-describing.
+ * v2 source-routed search:
+ *   movie/tv → TMDB (/search/movie, /search/tv, or /search/multi)
+ *   anime    → AniList (ANIME)
+ *   manga    → AniList (MANGA)
+ *   book     → OpenLibrary
+ *   game     → IGDB (returns [] when IGDB env vars aren't set)
+ *
+ * Each item carries `source` + `sourceId` so the caller can hand the same
+ * identifier back to `jrakt_get_detail` without re-running the search.
+ * For backwards compatibility, TMDB rows also expose the legacy `tmdbId`
+ * numeric field.
  *
  * Auth: Bearer SyncToken (see src/lib/sync-auth).
  */
@@ -38,18 +64,13 @@ export async function GET(req: Request) {
   }
   const { q, mediaType } = parse.data;
 
-  let results: Array<{
-    tmdbId: number;
-    title: string;
-    mediaType: string;
-    year: number | null;
-    posterPath: string | null;
-    overview: string;
-  }> = [];
+  let items: SearchItem[] = [];
 
   if (mediaType === "movie") {
     const res = await tmdbFetchPage("/search/movie", { query: q });
-    results = res.results.map((r) => ({
+    items = res.results.map((r) => ({
+      source: "tmdb",
+      sourceId: String(r.id),
       tmdbId: r.id,
       title: r.title ?? "Untitled",
       mediaType: "movie",
@@ -59,7 +80,9 @@ export async function GET(req: Request) {
     }));
   } else if (mediaType === "tv") {
     const res = await tmdbFetchPage("/search/tv", { query: q });
-    results = res.results.map((r) => ({
+    items = res.results.map((r) => ({
+      source: "tmdb",
+      sourceId: String(r.id),
       tmdbId: r.id,
       title: r.name ?? "Untitled",
       mediaType: "tv",
@@ -67,9 +90,64 @@ export async function GET(req: Request) {
       posterPath: r.poster_path ?? null,
       overview: r.overview ?? "",
     }));
+  } else if (mediaType === "anime" || mediaType === "manga") {
+    const kind = mediaType === "anime" ? "ANIME" : "MANGA";
+    const rows = await anilist.search(q, kind);
+    items = rows.map((m) => {
+      const title =
+        m.title.english ?? m.title.userPreferred ?? m.title.romaji ?? "Untitled";
+      return {
+        source: "anilist" as const,
+        sourceId: String(m.id),
+        title,
+        mediaType: mediaType,
+        year: m.startDate?.year ?? m.seasonYear ?? null,
+        posterPath: m.coverImage.large ?? m.coverImage.extraLarge ?? null,
+        overview: m.description ? stripHtml(m.description) : null,
+      };
+    });
+  } else if (mediaType === "book") {
+    const rows = await openlibrary.search(q);
+    items = rows.map((d) => ({
+      source: "openlibrary" as const,
+      sourceId: openlibrary.stripWorkPrefix(d.key),
+      title: d.title,
+      mediaType: "book",
+      year: d.first_publish_year ?? null,
+      posterPath: d.cover_i != null ? openlibrary.coverUrl(d.cover_i, "L") : null,
+      overview: null,
+    }));
+  } else if (mediaType === "game") {
+    try {
+      const rows = await igdb.search(q);
+      items = rows.map((g) => ({
+        source: "igdb" as const,
+        sourceId: String(g.id),
+        title: g.name,
+        mediaType: "game",
+        year: g.first_release_date
+          ? new Date(g.first_release_date * 1000).getUTCFullYear()
+          : null,
+        posterPath: igdb.imageUrl(g.cover?.url) ?? null,
+        overview: g.summary ?? null,
+      }));
+    } catch (e) {
+      // IGDBNotConfiguredError or upstream failure — surface as empty
+      // list rather than 500ing the whole endpoint.
+      if (e instanceof igdb.IGDBNotConfiguredError) {
+        items = [];
+      } else {
+        throw e;
+      }
+    }
   } else {
+    // No mediaType — TMDB multi-search returns a mixed list. We forward
+    // the legacy `tmdbId` field for back-compat and add `source` /
+    // `sourceId` so v2 clients can identify the row.
     const res = await tmdb.search(q);
-    results = res.results.map((r) => ({
+    items = res.results.map((r) => ({
+      source: "tmdb",
+      sourceId: String(r.id),
       tmdbId: r.id,
       title: r.title ?? r.name ?? "Untitled",
       mediaType: r.media_type ?? (r.title !== undefined ? "movie" : "tv"),
@@ -79,10 +157,24 @@ export async function GET(req: Request) {
     }));
   }
 
-  return NextResponse.json({ items: results });
+  return NextResponse.json({ items });
 }
 
 // --- helpers --------------------------------------------------------------
+
+function stripHtml(raw: string): string {
+  return raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .trim();
+}
 
 interface TmdbPaged {
   page: number;

@@ -15,8 +15,11 @@ const BodySchema = z.object({
   items: z.array(ItemSchema).min(1).max(500),
 });
 
+// v2 media-type enum. `game` is included for forward compatibility (watchlists
+// for games will be supported once the IGDB-backed path lands).
+// TODO(igdb): add a `game` branch for POST/DELETE once the IGDB adapter ships.
 const GetQuerySchema = z.object({
-  mediaType: z.enum(["movie", "tv"]).optional(),
+  mediaType: z.enum(["movie", "tv", "anime", "manga", "book", "game"]).optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(100),
 });
 
@@ -24,12 +27,15 @@ const GetQuerySchema = z.object({
  * GET /api/sync/watchlist
  *
  * Query params:
- *   mediaType   'movie' | 'tv' (optional)
+ *   mediaType   'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game' (optional)
  *   limit       1..1000, default 100
  *
  * Returns the current user's watchlist. For TV items the response includes
  * the user's per-show status (ShowStatus) when one exists, so the MCP
  * client can answer "what's on my watchlist that I've started watching?".
+ * For v2 media types the response replaces `tmdbId` with `source` +
+ * `sourceId` so MCP clients can hand the same identifier back to
+ * `jrakt_search` or `jrakt_get_detail` without a TMDB lookup.
  *
  * Auth: Bearer SyncToken (see src/lib/sync-auth).
  */
@@ -53,6 +59,13 @@ export async function GET(req: Request) {
   }
   const { mediaType, limit } = parse.data;
 
+  // `game` is accepted in the enum but the backend doesn't yet persist
+  // game rows in WatchlistItem — return an empty list for it.
+  if (mediaType === "game") {
+    // TODO(igdb): join to the IGDB-backed watchlist table once it exists.
+    return NextResponse.json({ items: [], count: 0 });
+  }
+
   const rows = await prisma.watchlistItem.findMany({
     where: {
       userId: ctx.user.id,
@@ -62,7 +75,14 @@ export async function GET(req: Request) {
     take: limit,
     include: {
       mediaItem: {
-        select: { id: true, tmdbId: true, mediaType: true, title: true },
+        select: {
+          id: true,
+          tmdbId: true,
+          source: true,
+          sourceId: true,
+          mediaType: true,
+          title: true,
+        },
       },
     },
   });
@@ -76,13 +96,21 @@ export async function GET(req: Request) {
     : [];
   const statusByMediaItem = new Map(showStatuses.map((s) => [s.mediaItemId, s.status]));
 
-  const items = rows.map((r) => ({
-    title: r.mediaItem.title,
-    tmdbId: r.mediaItem.tmdbId,
-    mediaType: r.mediaItem.mediaType,
-    addedAt: r.addedAt.toISOString(),
-    status: statusByMediaItem.get(r.mediaItemId) ?? "queued",
-  }));
+  const items = rows.map((r) => {
+    const isTmdb = r.mediaItem.source === "tmdb";
+    const item: Record<string, unknown> = {
+      title: r.mediaItem.title,
+      mediaType: r.mediaItem.mediaType,
+      source: r.mediaItem.source,
+      sourceId: r.mediaItem.sourceId ?? undefined,
+      addedAt: r.addedAt.toISOString(),
+      status: statusByMediaItem.get(r.mediaItemId) ?? "queued",
+    };
+    if (isTmdb) {
+      item.tmdbId = r.mediaItem.tmdbId;
+    }
+    return item;
+  });
 
   return NextResponse.json({ items, count: items.length });
 }

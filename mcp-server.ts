@@ -86,6 +86,12 @@ async function jraktGet<T>(path: string, opts: JraktFetchOpts = {}): Promise<T> 
 //   - handler: (args: Record<string, unknown>) => unknown — produces the
 //     response payload (will be wrapped in MCP's `{ content: [{type:"text",
 //     text: JSON.stringify(payload)}] }` envelope).
+//
+// v2 source routing: search/detail/history/watchlist/stats/ratings accept
+// `mediaType` from the v2 enum (movie/tv + anime/manga/book + game if IGDB
+// is wired up). The REST API behind each tool is responsible for routing
+// to the right source — TMDB for movie/tv, AniList for anime/manga,
+// OpenLibrary for books, IGDB for games.
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<unknown>;
 
@@ -104,17 +110,33 @@ function textResult(payload: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(payload) }] };
 }
 
+// v2 media-type enum. `game` is included for forward compatibility with the
+// IGDB-backed game integration. The REST endpoints handle each value;
+// `mediaType=game` paths require IGDB_CLIENT_ID / IGDB_CLIENT_SECRET env
+// vars to return data (otherwise search returns [] and detail returns 501).
+const MEDIA_TYPE_VALUES = ["movie", "tv", "anime", "manga", "book", "game"];
+
 const TOOLS: ToolDef[] = [
   // -----------------------------------------------------------------------
   {
     name: "jrakt_get_history",
-    description: "List items from the user's watch history within a date window.",
+    description:
+      "List items from the user's watch history within a date window. " +
+      "Anime returns EpisodeProgress (seasonNumber=0), manga returns " +
+      "MangaProgress, book returns BookProgress.",
     inputSchema: {
       type: "object",
       properties: {
         since: { type: "string", format: "date-time", description: "ISO datetime; default = 30 days ago." },
         until: { type: "string", format: "date-time", description: "ISO datetime; default = now." },
-        mediaType: { type: "string", enum: ["movie", "tv"], description: "Filter by media type." },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description:
+            "Filter by media type. movie/tv via WatchHistory, anime via " +
+            "EpisodeProgress (seasonNumber=0), manga via MangaProgress, " +
+            "book via BookProgress.",
+        },
         limit: { type: "integer", minimum: 1, maximum: 1000, default: 100, description: "Max rows to return." },
       },
     },
@@ -123,7 +145,7 @@ const TOOLS: ToolDef[] = [
         (args.since as string | undefined) ??
         new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const until = (args.until as string | undefined) ?? new Date().toISOString();
-      const mediaType = args.mediaType as "movie" | "tv" | undefined;
+      const mediaType = args.mediaType as string | undefined;
       const limit = (args.limit as number | undefined) ?? 100;
       return jraktGet("/api/sync/history", {
         query: { since, until, mediaType, limit },
@@ -138,7 +160,11 @@ const TOOLS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: {
-        mediaType: { type: "string", enum: ["movie", "tv"], description: "Filter by media type." },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description: "Filter by media type (movie/tv/anime/manga/book/game).",
+        },
         limit: { type: "integer", minimum: 1, maximum: 1000, default: 100, description: "Max rows to return." },
       },
     },
@@ -152,12 +178,19 @@ const TOOLS: ToolDef[] = [
   // -----------------------------------------------------------------------
   {
     name: "jrakt_get_ratings",
-    description: "List the user's ratings, optionally filtered by minimum score or recency.",
+    description:
+      "List the user's ratings, optionally filtered by minimum score, recency, " +
+      "or media type (movie/tv/anime/manga/book/game).",
     inputSchema: {
       type: "object",
       properties: {
         minRating: { type: "integer", minimum: 1, maximum: 10, description: "Minimum score (1–10)." },
         since: { type: "string", format: "date-time", description: "Only ratings made on or after this date." },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description: "Restrict the listing to one media type (movie/tv/anime/manga/book/game).",
+        },
         limit: { type: "integer", minimum: 1, maximum: 1000, default: 100, description: "Max rows to return." },
       },
     },
@@ -166,6 +199,7 @@ const TOOLS: ToolDef[] = [
         query: {
           minRating: args.minRating as number | undefined,
           since: args.since as string | undefined,
+          mediaType: args.mediaType as string | undefined,
           limit: (args.limit as number | undefined) ?? 100,
         },
       });
@@ -176,7 +210,11 @@ const TOOLS: ToolDef[] = [
   {
     name: "jrakt_get_stats",
     description:
-      "Aggregate watch stats for a time window: total items, total minutes, average rating, breakdown by month, top genres, top rated titles.",
+      "Aggregate watch stats for a time window: total items, total minutes, " +
+      "average rating, breakdown by month, top genres, top rated titles. " +
+      "Aggregated across the user's watch history (movie/tv), episode " +
+      "progress (anime), manga progress, and book progress for the chosen " +
+      "mediaType.",
     inputSchema: {
       type: "object",
       properties: {
@@ -186,7 +224,13 @@ const TOOLS: ToolDef[] = [
           default: "all",
           description: "Time window to compute stats over.",
         },
-        mediaType: { type: "string", enum: ["movie", "tv"], description: "Filter by media type." },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description:
+            "Filter by media type. anime uses EpisodeProgress, manga uses " +
+            "MangaProgress, book uses BookProgress.",
+        },
       },
     },
     handler: async (args) => {
@@ -202,13 +246,23 @@ const TOOLS: ToolDef[] = [
   // -----------------------------------------------------------------------
   {
     name: "jrakt_search",
-    description: "Search TMDB for a movie or show. Returns title, year, and overview.",
+    description:
+      "Search across media types. Movie/tv go through TMDB, anime/manga " +
+      "through AniList, books through OpenLibrary. Returns title, year, and " +
+      "overview for each hit. Each item carries a `source` field (" +
+      "'tmdb' | 'anilist' | 'openlibrary') and a `sourceId` string.",
     inputSchema: {
       type: "object",
       required: ["query"],
       properties: {
         query: { type: "string", minLength: 1, description: "Search text." },
-        mediaType: { type: "string", enum: ["movie", "tv"], description: "Restrict the search to one type." },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description:
+            "Restrict the search to one type (movie/tv via TMDB, " +
+            "anime/manga via AniList, book via OpenLibrary).",
+        },
       },
     },
     handler: async (args) => {
@@ -224,21 +278,43 @@ const TOOLS: ToolDef[] = [
   // -----------------------------------------------------------------------
   {
     name: "jrakt_get_detail",
-    description: "Get full TMDB detail for a movie or show by TMDB id.",
+    description:
+      "Get full detail for any media item. tmdbId for movies/tv, anilistId " +
+      "for anime/manga, openlibraryWorkKey for books (e.g. 'OL45804W'), " +
+      "igdbId for games. Pass the id as the `id` string and pair it with " +
+      "the right mediaType.",
     inputSchema: {
       type: "object",
-      required: ["tmdbId", "mediaType"],
+      required: ["id", "mediaType"],
       properties: {
-        tmdbId: { type: "integer", minimum: 1, description: "TMDB id." },
-        mediaType: { type: "string", enum: ["movie", "tv"], description: "Media type." },
+        id: {
+          type: "string",
+          minLength: 1,
+          description:
+            "Source-specific id. Numeric TMDB id for movie/tv, AniList id " +
+            "for anime/manga, OpenLibrary work key (e.g. 'OL45804W') for " +
+            "books, IGDB id for games.",
+        },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description: "Media type — drives source routing.",
+        },
       },
     },
     handler: async (args) => {
+      const id = args.id as string;
+      const mediaType = args.mediaType as string;
+      // For backward compatibility, the REST endpoint still accepts the
+      // legacy `tmdbId` query param when mediaType is movie/tv. For all
+      // other media types we use the new `id`/`source` shape.
+      if (mediaType === "movie" || mediaType === "tv") {
+        return jraktGet("/api/sync/detail", {
+          query: { tmdbId: id, mediaType },
+        });
+      }
       return jraktGet("/api/sync/detail", {
-        query: {
-          tmdbId: args.tmdbId as number,
-          mediaType: args.mediaType as string,
-        },
+        query: { id, mediaType },
       });
     },
   },
@@ -255,10 +331,11 @@ const TOOLS: ToolDef[] = [
   {
     name: "jrakt_generate_report",
     description:
-      "Produce a structured report for a period (year, month, last_30_days, last_year, all). " +
-      "Returns totals, by-month breakdown, top items, top genres, unrated count, and a " +
-      "comparison vs. the prior period of the same length. The MCP host (Claude/etc.) is " +
-      "responsible for converting the structured output into prose.",
+      "Produce a structured report for a period (year, month, last_30_days, " +
+      "last_year, all). Returns totals, by-month breakdown, top items, top " +
+      "genres, unrated count, and a comparison vs. the prior period of the " +
+      "same length. The MCP host (Claude/etc.) is responsible for " +
+      "converting the structured output into prose.",
     inputSchema: {
       type: "object",
       properties: {
@@ -271,7 +348,11 @@ const TOOLS: ToolDef[] = [
           default: "all",
           description: "'YYYY', 'YYYY-MM', 'last_30_days', 'last_year', or 'all'.",
         },
-        mediaType: { type: "string", enum: ["movie", "tv"], description: "Filter by media type." },
+        mediaType: {
+          type: "string",
+          enum: MEDIA_TYPE_VALUES,
+          description: "Filter by media type.",
+        },
         format: {
           type: "string",
           enum: ["summary", "detailed", "narrative"],
@@ -301,11 +382,16 @@ const server = new Server(
   {
     capabilities: { tools: {} },
     instructions:
-      "jrakt is a self-hosted media tracker. Tools return structured data from your " +
-      "watch history, ratings, watchlist, and lists. Chain tools together for richer answers " +
-      "(e.g. call jrakt_get_history to find a title, then jrakt_get_detail for more context). " +
-      "Use jrakt_generate_report for high-level summaries; the structured output is meant to be " +
-      "narrated by the host LLM, not consumed as-is by the user.",
+      "jrakt is a self-hosted media tracker for movies, TV shows, anime, " +
+      "manga, books, and (optionally) games. Tools return structured data " +
+      "from your watch history, ratings, watchlist, and lists across all " +
+      "media types. Chain tools together for richer answers (e.g. call " +
+      "jrakt_get_history to find a title, then jrakt_get_detail for more " +
+      "context). Use jrakt_generate_report for high-level summaries; the " +
+      "structured output is meant to be narrated by the host LLM, not " +
+      "consumed as-is by the user. When the user mentions anime/manga " +
+      "use mediaType='anime'|'manga'; for books use mediaType='book'; for " +
+      "movies/TV keep mediaType='movie'|'tv'.",
   }
 );
 
