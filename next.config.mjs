@@ -5,6 +5,8 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Required for the production Docker image (copies .next/standalone).
+  output: "standalone",
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "image.tmdb.org" },

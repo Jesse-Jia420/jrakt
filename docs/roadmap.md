@@ -143,13 +143,13 @@ The minimum bar for "Trakt alternative." Each item below is a hard blocker.
 
 ## Phase 4 — Ship it (1 week)
 
-### 4.1 Production deployment
+### 4.1 Production deployment — DONE
 
 - Postgres migration (current SQLite uses JSON-stringified arrays).
 - Dockerfile + docker-compose for self-hosted (Postgres + Next.js standalone build).
 - `DEPLOY.md` with both Docker and one-click deploy options (Vercel + Postgres provider of choice).
 
-### 4.2 Quality
+### 4.2 Quality — DONE
 
 - Playwright E2E: login → mark episode watched → see in history → see on calendar.
 - Sentry for error tracking (server + client).

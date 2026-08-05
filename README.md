@@ -40,15 +40,31 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+## Deploy
+
+See [DEPLOY.md](./DEPLOY.md) for Docker Compose (Postgres) and Vercel + managed Postgres.
+
+```bash
+# Self-hosted
+export TMDB_API_KEY=...
+export AUTH_SECRET=$(openssl rand -base64 32)
+docker compose up --build -d
+```
+
+## Quality
+
+```bash
+npm run typecheck
+npm test
+npm run test:e2e   # needs TMDB_API_KEY + a prior `npm run build`
+```
+
 ## Milestones
 
-- **M1** — Skeleton (Next.js + Prisma + Auth + TMDB proxy + `/movies`)
-- **M2** — Core CRUD (watchlist, history, ratings, reviews, detail page)
-- **M3** — Sync API (REST + access tokens + `/docs/api`)
-- **M4** — Stats + poster wall
-- **M5** — PWA polish + E2E
+- **M1–M4** — Library, lists, sync/scrobble API, stats, calendar, Watch Now
+- **M5** — Privacy export/import, Docker/Postgres deploy, CI + Playwright smoke
 
-See `/Users/jessejia/.cursor/plans/jrakt_全栈_pwa_方案_4029b0b0.plan.md` for the full plan.
+See `docs/roadmap.md` for the full product roadmap.
 
 ## License
 

@@ -9,9 +9,15 @@ dist
 .DS_Store
 prisma/dev.db
 prisma/dev.db-journal
+prisma/ci.db
+prisma/e2e.db
+prisma/e2e.db-journal
 .turbo
 coverage
 .vscode
-.ideaprisma/prisma/
+.idea
 prisma/prisma/
 tsconfig.tsbuildinfo
+playwright-report
+test-results
+blob-report

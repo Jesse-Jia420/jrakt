@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jrakt
+      POSTGRES_PASSWORD: jrakt
+      POSTGRES_DB: jrakt
+    volumes:
+      - jrakt_pg:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jrakt -d jrakt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
+      AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      CRON_SECRET: ${CRON_SECRET:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-${SENTRY_DSN:-}}
+
+volumes:
+  jrakt_pg:
