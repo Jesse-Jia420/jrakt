@@ -37,6 +37,8 @@ model User {
   episodeRatings    EpisodeRating[]
   scrobbleSessions  ScrobbleSession[]
   mediaNotes        MediaItemNote[]
+  netflixConnection NetflixConnection?
+  netflixViewings   NetflixViewingSync[]
 }
 
 model Account {
@@ -103,6 +105,7 @@ model MediaItem {
   episodeProgress  EpisodeProgress[]
   episodeRatings   EpisodeRating[]
   mediaNotes       MediaItemNote[]
+  netflixViewings  NetflixViewingSync[]
 
   @@unique([tmdbId, mediaType])
   @@index([mediaType, popularity])
@@ -308,4 +311,49 @@ model Airing {
   @@unique([tmdbId, mediaType, date, kind, seasonNumber, episodeNumber])
   @@index([date])
   @@index([mediaType, date])
+}
+
+// --- Netflix headless sync (Phase 5 stretch, self-hosted only) -----------------
+//
+// One connection per user (userId @unique). Credentials are AES-256-GCM encrypted
+// using a key derived from AUTH_SECRET; see src/lib/netflix/crypto.ts for the
+// threat model. NetflixViewingSync is the raw ingestion log; rows may be unmapped
+// (tmdbId null) for later retry.
+
+model NetflixConnection {
+  id                  String    @id @default(cuid())
+  userId              String    @unique
+  encryptedEmail      String    // AES-256-GCM of email
+  encryptedPassword   String    // AES-256-GCM of password
+  profileName         String    // selected Netflix profile (server-side only — can't auto-detect reliably)
+  lastSyncedAt        DateTime?
+  lastSyncStatus      String?   // "ok" | "auth_failed" | "scrape_failed" | "ratelimited" | "partial"
+  lastSyncMessage     String?   // human-readable, shown in settings UI
+  lastSyncItemsAdded  Int       @default(0)
+  encryptedCookies    String?   // JSON, AES-256-GCM; allows warm re-login on next sync
+  cookiesUpdatedAt    DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model NetflixViewingSync {
+  id              String   @id @default(cuid())
+  userId          String
+  netflixTitle    String   // raw title from Netflix (e.g., "Breaking Bad: Season 5: Ozymandias")
+  watchedAt       DateTime
+  tmdbId          Int?     // resolved via TMDB search; null = couldn't map
+  mediaType       String?  // "movie" | "tv"
+  seasonNumber    Int?
+  episodeNumber   Int?
+  mediaItemId     String?  // FK to MediaItem once mapped
+  importedAt      DateTime @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem? @relation(fields: [mediaItemId], references: [id])
+
+  @@unique([userId, netflixTitle, watchedAt])
+  @@index([userId, watchedAt])
+  @@index([userId, importedAt])
 }

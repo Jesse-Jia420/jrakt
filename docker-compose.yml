@@ -32,6 +32,25 @@ services:
       CRON_SECRET: ${CRON_SECRET:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-${SENTRY_DSN:-}}
+      DEPLOYMENT_TARGET: ${DEPLOYMENT_TARGET:-}
+
+  # Self-hosted-only: pulls Netflix viewing activity via headless Playwright.
+  # Opt-in via `docker compose --profile netflix up -d`. Requires Playwright
+  # browsers; see docs/netflix-sync.md for setup.
+  netflix-sync:
+    build: .
+    command: ["npx", "tsx", "worker/netflix-sync.ts"]
+    environment:
+      DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
+      DEPLOYMENT_TARGET: self-hosted
+      NETFLIX_SYNC_INTERVAL_MS: ${NETFLIX_SYNC_INTERVAL_MS:-1800000}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["netflix"]
 
 volumes:
   jrakt_pg:

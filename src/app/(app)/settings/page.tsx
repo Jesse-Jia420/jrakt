@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Database, ShieldAlert } from "lucide-react";
+import { Database, ShieldAlert, Tv } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,16 @@ export default async function SettingsPage() {
           <div>
             <h2 className="font-medium">{t("dataLink")}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t("dataLinkBody")}</p>
+          </div>
+        </Link>
+        <Link
+          href="/settings/netflix"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Tv className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">{t("netflix")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t("netflixDescription")}</p>
           </div>
         </Link>
         <Link
