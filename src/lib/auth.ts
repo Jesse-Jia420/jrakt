@@ -4,6 +4,10 @@ import GitHub from "next-auth/providers/github";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db";
 
+export function isEmailSignupEnabled(): boolean {
+  return process.env.DISABLE_EMAIL_SIGNUP !== "1";
+}
+
 declare module "next-auth" {
   interface Session {
     user: {

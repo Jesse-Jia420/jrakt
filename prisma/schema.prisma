@@ -45,6 +45,7 @@ model User {
   externalConnections  ExternalSourceConnection[]
   notificationChannels NotificationChannel[]
   notificationPrefs    NotificationPreference[]
+  jellyfinConnections  JellyfinConnection[]
 }
 
 model Account {
@@ -380,6 +381,34 @@ model NetflixViewingSync {
   @@unique([userId, netflixTitle, watchedAt])
   @@index([userId, watchedAt])
   @@index([userId, importedAt])
+}
+
+// --- Jellyfin pull sync (Phase 5, self-hosted only) --------------------------
+//
+// One connection per (user, serverUrl). The API key is the user's personal
+// Jellyfin API key (X-Emby-Token). Pull sync runs every JELLYFIN_SYNC_INTERVAL_MS
+// and complements the webhook receiver: it backfills any sessions that
+// arrived while jrakt was down or the network was unreachable, and surfaces
+// paused/stopped sessions that the webhook may have missed.
+
+model JellyfinConnection {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serverUrl        String
+  apiKey           String
+  username         String?
+  enabled          Boolean   @default(true)
+  lastSyncedAt     DateTime?
+  lastSyncStatus   String? // "ok" | "auth_failed" | "not_found" | "unreachable" | "partial" | "no_sessions" | "no_user"
+  lastSyncMessage  String?
+  lastSyncSessions Int       @default(0)
+  lastSyncResumes  Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([userId, serverUrl])
+  @@index([enabled])
 }
 
 // --- P0-3: Webhooks (Plex / Jellyfin / Emby) -----------------------------------

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell } from "lucide-react";
+import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell, Radio, Film } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -95,6 +95,16 @@ export default async function SettingsPage() {
           </div>
         </Link>
         <Link
+          href="/settings/jellyfin"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Radio className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">{t("jellyfin")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t("jellyfinDescription")}</p>
+          </div>
+        </Link>
+        <Link
           href="/settings/connections"
           className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
         >
@@ -112,6 +122,16 @@ export default async function SettingsPage() {
           <div>
             <h2 className="font-medium">Notifications</h2>
             <p className="mt-1 text-sm text-muted-foreground">Apprise-powered push to Discord, Slack, email…</p>
+          </div>
+        </Link>
+        <Link
+          href="/settings/radarr"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Film className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">{t("radarr")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t("radarrBody")}</p>
           </div>
         </Link>
         <Link
