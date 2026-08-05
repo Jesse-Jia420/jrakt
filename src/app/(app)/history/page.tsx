@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { Star, Trash2 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -9,12 +10,30 @@ import Image from "next/image";
 import { tmdbImage } from "@/lib/utils";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
+import { STATUSES, isStatus } from "@/lib/status";
 
-export default async function HistoryPage() {
+export const dynamic = "force-dynamic";
+
+async function filterAction(formData: FormData) {
+  "use server";
+  const status = String(formData.get("status") ?? "all");
+  if (status === "all") {
+    redirect("/history");
+  } else {
+    redirect(`/history?status=${encodeURIComponent(status)}`);
+  }
+}
+
+export default async function HistoryPage({
+  searchParams,
+}: {
+  searchParams: { status?: string };
+}) {
   const session = await auth();
   const locale = (await getLocale()) as Locale;
   const t = await getTranslations("history");
   const tc = await getTranslations("common");
+  const ts = await getTranslations("status");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
@@ -23,7 +42,9 @@ export default async function HistoryPage() {
     );
   }
 
-  const [history, reviews] = await Promise.all([
+  const filterStatus = searchParams.status && isStatus(searchParams.status) ? searchParams.status : "all";
+
+  const [history, reviews, overrides] = await Promise.all([
     prisma.watchHistory.findMany({
       where: { userId: session.user.id },
       orderBy: { watchedAt: "desc" },
@@ -36,11 +57,22 @@ export default async function HistoryPage() {
       include: { mediaItem: true },
       take: 50,
     }),
+    prisma.showStatus.findMany({ where: { userId: session.user.id } }),
   ]);
 
+  const overrideMap = new Map(overrides.map((r) => [r.mediaItemId, r.status]));
+
+  const decoratedHistory = history
+    .map((h) => {
+      const override = overrideMap.get(h.mediaItemId);
+      const effective = override ?? h.status;
+      return { ...h, effectiveStatus: isStatus(effective) ? effective : "completed" as const };
+    })
+    .filter((h) => filterStatus === "all" || h.effectiveStatus === filterStatus);
+
   // Group history by date (YYYY-MM-DD)
-  const grouped: Record<string, typeof history> = {};
-  for (const h of history) {
+  const grouped: Record<string, typeof decoratedHistory> = {};
+  for (const h of decoratedHistory) {
     const key = h.watchedAt.toISOString().slice(0, 10);
     grouped[key] ??= [];
     grouped[key].push(h);
@@ -49,11 +81,31 @@ export default async function HistoryPage() {
 
   return (
     <div className="space-y-12">
-      <header>
-        <h1 className="font-serif text-4xl">{t("title")}</h1>
-        <p className="mt-1 text-muted-foreground">
-          {t("watched", { count: history.length })} · {t(history.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-4xl">{t("title")}</h1>
+          <p className="mt-1 text-muted-foreground">
+            {t("watched", { count: decoratedHistory.length })} · {t(reviews.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
+          </p>
+        </div>
+        <form action={filterAction} className="flex flex-wrap items-center gap-2 text-sm">
+          <label className="text-muted-foreground">{t("filterLabel")}:</label>
+          <select
+            name="status"
+            defaultValue={filterStatus}
+            className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+          >
+            <option value="all">{t("filterAll")}</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {ts(s)}
+              </option>
+            ))}
+          </select>
+          <Button type="submit" size="sm" variant="outline">
+            {tc("save")}
+          </Button>
+        </form>
       </header>
 
       {/* Timeline */}

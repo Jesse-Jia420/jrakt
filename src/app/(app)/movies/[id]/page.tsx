@@ -6,8 +6,10 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
+import { StatusPill } from "@/components/media/status-pill";
 import { cacheMediaItem } from "@/lib/media";
 import { formatYear, tmdbImage } from "@/lib/utils";
+import { DEFAULT_STATUS, isStatus } from "@/lib/status";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Star, Clock } from "lucide-react";
@@ -41,14 +43,16 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let review: string | null = null;
   let note: string | null = null;
   let watchCountry = "US";
+  let status = DEFAULT_STATUS;
 
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev, user, mediaNote] = await Promise.all([
+    const [wl, hist, rate, rev, user, mediaNote, override, recentHist] = await Promise.all([
       prisma.watchlistItem.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
       }),
       prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
+        orderBy: { watchedAt: "desc" },
       }),
       prisma.rating.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
@@ -63,6 +67,14 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       prisma.mediaItemNote.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
+      prisma.showStatus.findUnique({
+        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
+      }),
+      prisma.watchHistory.findFirst({
+        where: { userId: session.user.id, mediaItemId: local.id },
+        orderBy: { watchedAt: "desc" },
+        select: { status: true },
+      }),
     ]);
     inWatchlist = !!wl;
     watched = !!hist;
@@ -70,6 +82,11 @@ export default async function MovieDetailPage({ params }: { params: { id: string
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
+    if (override && isStatus(override.status)) {
+      status = override.status;
+    } else if (recentHist && isStatus(recentHist.status)) {
+      status = recentHist.status;
+    }
   }
 
   const backdrop = tmdbImage(detail.backdrop_path, "w780");
@@ -131,7 +148,7 @@ export default async function MovieDetailPage({ params }: { params: { id: string
             </div>
 
             {session?.user ? (
-              <div className="mt-6">
+              <div className="mt-6 space-y-3">
                 <MediaActions
                   tmdbId={id}
                   mediaType="movie"
@@ -140,6 +157,14 @@ export default async function MovieDetailPage({ params }: { params: { id: string
                   rating={rating}
                   review={review}
                 />
+                <div>
+                  <StatusPill
+                    tmdbId={id}
+                    mediaType="movie"
+                    current={status}
+                    scope="movie"
+                  />
+                </div>
               </div>
             ) : (
               <p className="mt-6 text-sm text-muted-foreground">

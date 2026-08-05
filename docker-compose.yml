@@ -52,5 +52,24 @@ services:
     restart: unless-stopped
     profiles: ["netflix"]
 
+  # Opt-in: re-import from Trakt / Simkl / MAL every PERIODIC_SYNC_INTERVAL_MS.
+  # Trakt requires TRAKT_CLIENT_ID env. Simkl/MAL are stubbed — see
+  # docs/periodic-sync.md. Usage:
+  #   docker compose --profile periodic-sync up -d
+  periodic-sync:
+    build: .
+    command: ["npx", "tsx", "worker/periodic-sync.ts"]
+    environment:
+      DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
+      PERIODIC_SYNC_INTERVAL_MS: ${PERIODIC_SYNC_INTERVAL_MS:-21600000}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["periodic-sync"]
+
 volumes:
   jrakt_pg:

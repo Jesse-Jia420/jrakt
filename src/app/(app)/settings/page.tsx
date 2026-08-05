@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Database, ShieldAlert, Tv } from "lucide-react";
+import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -8,10 +8,14 @@ import { dateLocale, type Locale } from "@/i18n/config";
 import { WATCH_COUNTRIES } from "@/lib/countries";
 import { revokeSyncToken, updateWatchCountry } from "./actions";
 import { TokenForm } from "./token-form";
+import { LinkedAccountsForm } from "./linked-accounts-form";
+import { ChangePasswordForm } from "./change-password-form";
+import { ResendVerificationButton } from "./resend-verification-button";
 
 export default async function SettingsPage() {
   const session = await auth();
   const t = await getTranslations("settings");
+  const tAuth = await getTranslations("auth");
   const locale = (await getLocale()) as Locale;
   if (!session?.user?.id) {
     return (
@@ -21,20 +25,36 @@ export default async function SettingsPage() {
     );
   }
 
-  const [tokens, user] = await Promise.all([
+  const [tokens, user, accounts] = await Promise.all([
     prisma.syncToken.findMany({
       where: { userId: session.user.id },
       orderBy: { createdAt: "desc" },
     }),
     prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { watchCountry: true },
+      select: { watchCountry: true, passwordHash: true, emailVerified: true, email: true },
+    }),
+    prisma.account.findMany({
+      where: { userId: session.user.id },
+      select: { provider: true, providerAccountId: true },
     }),
   ]);
   const tokenList = tokens.map((row) => ({
     ...row,
   }));
   const watchCountry = user?.watchCountry || "US";
+  const hasPassword = Boolean(user?.passwordHash);
+  const isVerified = Boolean(user?.emailVerified);
+  const providers = {
+    github: Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET),
+    google: Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET),
+    oidc: Boolean(
+      process.env.OIDC_ISSUER &&
+        process.env.OIDC_CLIENT_ID &&
+        process.env.OIDC_CLIENT_SECRET
+    ),
+    oidcName: process.env.OIDC_DISPLAY_NAME ?? "SSO",
+  };
 
   return (
     <div className="space-y-8">
@@ -65,6 +85,36 @@ export default async function SettingsPage() {
           </div>
         </Link>
         <Link
+          href="/settings/webhooks"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Webhook className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">Webhooks</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Plex / Jellyfin / Emby auto-scrobble.</p>
+          </div>
+        </Link>
+        <Link
+          href="/settings/connections"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Plug className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">Connections</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Trakt / Simkl / MAL periodic sync.</p>
+          </div>
+        </Link>
+        <Link
+          href="/settings/notifications"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Bell className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">Notifications</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Apprise-powered push to Discord, Slack, email…</p>
+          </div>
+        </Link>
+        <Link
           href="/settings/account"
           className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
         >
@@ -74,6 +124,43 @@ export default async function SettingsPage() {
             <p className="mt-1 text-sm text-muted-foreground">{t("accountLinkBody")}</p>
           </div>
         </Link>
+      </section>
+
+      {!isVerified && (
+        <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <p className="font-medium text-foreground">{tAuth("emailNotVerified")}</p>
+          {user?.email && (
+            <p className="mt-1 text-muted-foreground">
+              {user.email}
+            </p>
+          )}
+          <div className="mt-3">
+            <ResendVerificationButton />
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-lg border border-border bg-card p-6">
+        <div className="flex items-center gap-2">
+          <Link2 className="h-4 w-4 text-muted-foreground" />
+          <h2 className="font-serif text-2xl">{tAuth("linkedAccounts")}</h2>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {tAuth("signedInAs", { name: user?.email ?? "" })}
+        </p>
+        <LinkedAccountsForm
+          accounts={accounts}
+          hasPassword={hasPassword}
+          providers={providers}
+        />
+      </section>
+
+      <section className="rounded-lg border border-border bg-card p-6">
+        <div className="flex items-center gap-2">
+          <LockKeyhole className="h-4 w-4 text-muted-foreground" />
+          <h2 className="font-serif text-2xl">{tAuth("changePassword")}</h2>
+        </div>
+        <ChangePasswordForm hasExistingPassword={hasPassword} />
       </section>
 
       <section className="rounded-lg border border-border bg-card p-6">
