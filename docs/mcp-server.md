@@ -408,6 +408,201 @@ output: {
 }
 ```
 
+## Write tools
+
+The server also exposes **eight mutating tools** so an AI assistant can
+maintain your library over MCP — delete stray entries, dedupe a Trakt
+import, mark a title watched, rate it, add it to a watchlist, or create
+a new collection.
+
+**All write tools require a `JRAKT_TOKEN` whose underlying `SyncToken`
+has the `write` scope.** Tokens created today ship with
+`read,write,sync` by default, so no token rotation is required — but if
+you ever rotate to a read-only token the write tools will return 401.
+
+Every write tool covers **all 6 media types** (movie, tv, anime, manga,
+book, game) and their respective data sources (TMDB, AniList,
+OpenLibrary, IGDB). The `source` field is mandatory on every call so
+the server can route the `sourceId` to the right index:
+
+| `source`      | mediaType compatibility         | `sourceId` shape                  |
+| ------------- | ------------------------------- | --------------------------------- |
+| `tmdb`        | `movie`, `tv`                   | numeric TMDB id (string)          |
+| `anilist`     | `anime`, `manga`                | numeric AniList id                |
+| `openlibrary` | `book`                          | work key, e.g. `'OL45804W'`       |
+| `igdb`        | `game`                          | numeric IGDB id                   |
+| `manual`      | any (e.g. user-typed records)   | freeform                          |
+
+When a `MediaItem` isn't cached locally the write routes will upsert
+a placeholder row from the `(source, sourceId, mediaType)` tuple so
+the FK is valid; opening the detail page afterwards fills in the
+real metadata via the existing `cacheMediaItem` / `upsertMediaItem`
+flow.
+
+### `jrakt_delete_history_entry`
+
+Delete a single `WatchHistory` row by id. Returns 404 for ids that
+don't exist or don't belong to the user (we don't distinguish — the
+former leaks existence of someone else's id).
+
+```ts
+input: { id: string }   // WatchHistory row id (from jrakt_get_history)
+output: { ok: true, deleted: 1, id: string }
+```
+
+### `jrakt_dedupe_history`
+
+Deduplicate the user's `WatchHistory` rows.
+
+- Default mode (`fuzzyWindowMinutes: 0`) groups by
+  `(mediaItemId, watchedAt)` — same media, same exact timestamp —
+  and keeps the row with the smallest id (oldest by cuid prefix);
+  deletes the rest.
+- Fuzzy mode (`fuzzyWindowMinutes > 0`) handles Trakt-style imports
+  where the same rewatch arrives with timestamps that differ by a
+  few seconds/minutes: two rows for the same media are considered
+  duplicates when their `watchedAt` is within `±fuzzyWindowMinutes`
+  of a kept anchor.
+
+Always run with `dryRun: true` first to preview, then call again
+with `dryRun: false` to commit. The response shape is identical in
+both modes so the caller can `dryRun → inspect → dryRun: false`.
+
+```ts
+input: {
+  dryRun?: boolean,            // default true — doesn't delete
+  fuzzyWindowMinutes?: number  // default 0; max 1440 (24h)
+}
+output: {
+  removed: number,
+  kept: number,
+  removedIds: string[],
+  keptSample: string[],        // first 25 kept ids
+  dryRun: boolean,
+  fuzzyWindowMinutes: number
+}
+```
+
+#### Example: clear all duplicate Odyssey entries
+
+User: *"Clear those 9 duplicate Odyssey entries."*
+
+```ts
+// 1. Preview
+jrakt_dedupe_history({ dryRun: true })
+// → { removed: 9, kept: 183, removedIds: [...], ... }
+
+// 2. Inspect removedIds — make sure they all look like the same movie.
+
+// 3. Commit
+jrakt_dedupe_history({ dryRun: false })
+```
+
+If the duplicates have slightly different timestamps (e.g. the import
+ran twice with a few seconds between runs), bump the window:
+
+```ts
+jrakt_dedupe_history({ dryRun: true, fuzzyWindowMinutes: 5 })
+```
+
+### `jrakt_upsert_rating`
+
+Upsert a 1–10 rating on `(userId, mediaItemId)`. If the `MediaItem`
+isn't cached, a placeholder row is upserted.
+
+```ts
+input: {
+  source: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb' | 'manual',
+  sourceId: string,
+  mediaType: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
+  score: number,        // 1..10
+  watchedAt?: string    // ISO datetime, default = now()
+}
+output: {
+  ok: true,
+  ratingId: string,
+  mediaItemId: string,
+  score: number,
+  ratedAt: string       // ISO
+}
+```
+
+### `jrakt_mark_watched`
+
+Append a `WatchHistory` row for a movie or tv item. Currently limited
+to `mediaType: 'movie' | 'tv'` (other types have richer progress flows
+— episode, chapter, page — that aren't covered by "mark watched"
+semantics). Source must be `tmdb`.
+
+```ts
+input: {
+  source: 'tmdb',                                // enforced
+  sourceId: string,
+  mediaType: 'movie' | 'tv',                     // enforced
+  watchedAt?: string                             // ISO datetime, default = now()
+}
+output: {
+  ok: true,
+  historyId: string,
+  mediaItemId: string,
+  watchedAt: string                              // ISO
+}
+```
+
+### `jrakt_add_to_watchlist` / `jrakt_remove_from_watchlist`
+
+Add or remove an item from the user's **default watchlist** for the
+given `mediaType`. After the watchlist-unification migration the
+default watchlist is a `CustomList` with `isDefault=true` (e.g.
+*"Movies: Watchlist"*) — adding here creates a `ListEntry` on that
+list.
+
+```ts
+// Add
+input: {
+  source: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb' | 'manual',
+  sourceId: string,
+  mediaType: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
+}
+output: { ok: true, listEntryId: string, mediaItemId: string }
+
+// Remove — idempotent; returns { removed: 0 } if the item wasn't on the list
+output: { ok: true, removed: number, mediaItemId: string }
+```
+
+### `jrakt_create_list`
+
+Create a new custom list. `mediaType` is metadata only (the
+`CustomList` table doesn't carry a media type column) but every
+write tool asks for it for parity. Duplicate names return 409.
+
+```ts
+input: {
+  name: string,                                  // 1..80 chars, unique per user
+  description?: string,
+  mediaType: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game',
+  isPublic?: boolean                             // default false
+}
+output: { ok: true, listId: string, name: string, mediaType: string }
+```
+
+### `jrakt_add_to_list`
+
+Add a media item to a specific `CustomList` by id. The list must
+belong to the authenticated user — calling with another user's
+`listId` returns 404. Idempotent (the `(customListId, mediaItemId)`
+unique constraint covers re-adds).
+
+```ts
+input: {
+  listId: string,                                // CustomList id (from jrakt_create_list)
+  source: 'tmdb' | 'anilist' | 'openlibrary' | 'igdb' | 'manual',
+  sourceId: string,
+  mediaType: 'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game'
+}
+output: { ok: true, listId: string, listEntryId: string, mediaItemId: string }
+```
+
 ## v2 media types
 
 Most tools accept the v2 `mediaType` enum (`movie | tv | anime | manga |
@@ -493,6 +688,14 @@ each tool:
 | `jrakt_get_detail`    | `GET /api/sync/detail`                      |
 | `jrakt_list_lists`    | `GET /api/sync/lists`                       |
 | `jrakt_generate_report` | `GET /api/sync/report`                    |
+| `jrakt_delete_history_entry` | `POST /api/sync/history/delete`       |
+| `jrakt_dedupe_history` | `POST /api/sync/history/dedupe`            |
+| `jrakt_upsert_rating` | `POST /api/sync/ratings/upsert`              |
+| `jrakt_mark_watched`  | `POST /api/sync/history/mark-watched`       |
+| `jrakt_add_to_watchlist` | `POST /api/sync/watchlist/add`            |
+| `jrakt_remove_from_watchlist` | `POST /api/sync/watchlist/remove`  |
+| `jrakt_create_list`   | `POST /api/sync/lists/create`                |
+| `jrakt_add_to_list`   | `POST /api/sync/lists/{listId}/add`         |
 
 All endpoints require `Authorization: Bearer <JRAKT_TOKEN>` and are
 rate-limited to 60 requests/min/user.

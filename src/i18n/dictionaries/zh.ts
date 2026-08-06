@@ -222,7 +222,20 @@ const zh = {
     getDetail: { label: "获取详情", description: "拉取某部作品的 TMDB 元数据。" },
     listLists: { label: "列出片单", description: "查看用户的自定义片单。" },
     generateReport: { label: "生成报告", description: "输出某段时间的结构化观影总结。" },
-    installHint: "安装命令：pnpm dlx tsx /path/to/jrakt/mcp-server.ts"
+    installHint: "安装命令：pnpm dlx tsx /path/to/jrakt/mcp-server.ts",
+    writeTools: {
+      sectionTitle: "写入工具",
+      intro: "变更类工具 — 破坏性操作前请先预览。",
+      tokenRequired: "需要具备写入权限的 JRAKT_TOKEN。",
+      deleteHistoryEntry: { label: "删除历史条目", description: "按 id 删除单条 WatchHistory 记录。" },
+      dedupeHistory: { label: "历史去重", description: "删除重复的 WatchHistory 记录（Trakt 导入时常见）。支持模糊窗口。" },
+      upsertRating: { label: "写入评分", description: "为任意媒体设置 1–10 分。" },
+      markWatched: { label: "标记已看", description: "为电影/电视剧追加一条 WatchHistory 记录。" },
+      addToWatchlist: { label: "加入默认想看", description: "将一个项目添加到该类型对应的默认想看列表。" },
+      removeFromWatchlist: { label: "移出默认想看", description: "从默认想看列表中移除一个项目。" },
+      createList: { label: "创建片单", description: "创建一个新的自定义片单。" },
+      addToList: { label: "加入片单", description: "将媒体项加入指定的自定义片单。" },
+    },
   },
   anime: {
     title: "动画",
