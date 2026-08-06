@@ -1,0 +1,420 @@
+"use client";
+
+import * as React from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Search,
+  X,
+  Loader2,
+  Film,
+  Tv,
+  Sparkles,
+  BookOpen,
+  BookText,
+  Gamepad2,
+  ChevronRight,
+} from "lucide-react";
+import { useTranslations } from "next-intl";
+import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
+import { cn } from "@/lib/utils";
+import type { MediaKind } from "@/lib/media";
+
+type SearchKind = MediaKind;
+type ActiveType = TypeTabsActive;
+
+interface SearchItem {
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb" | "itunes";
+  sourceId: string;
+  title: string;
+  year?: number | null;
+  posterPath?: string | null;
+  subtitle?: string | null;
+  href: string;
+}
+
+interface SearchGroup {
+  mediaType: SearchKind;
+  label: string;
+  items: SearchItem[];
+}
+
+interface SearchResponse {
+  query: string;
+  groups: SearchGroup[];
+  tookMs: number;
+}
+
+const KIND_ICONS: Record<SearchKind, React.ComponentType<{ className?: string }>> = {
+  movie: Film,
+  tv: Tv,
+  anime: Sparkles,
+  manga: BookOpen,
+  book: BookText,
+  game: Gamepad2,
+};
+
+const KIND_ORDER: ReadonlyArray<SearchKind> = [
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+];
+
+const KIND_HREF: Record<SearchKind, (q: string) => string> = {
+  movie: (q) => `/library?type=movie&q=${encodeURIComponent(q)}`,
+  tv: (q) => `/library?type=tv&q=${encodeURIComponent(q)}`,
+  anime: (q) => `/library?type=anime&q=${encodeURIComponent(q)}`,
+  manga: (q) => `/library?type=manga&q=${encodeURIComponent(q)}`,
+  book: (q) => `/library?type=book&q=${encodeURIComponent(q)}`,
+  game: (q) => `/library?type=game&q=${encodeURIComponent(q)}`,
+};
+
+interface SearchPageClientProps {
+  initialQ: string;
+  initialType: ActiveType;
+}
+
+/**
+ * Client-side search experience. Owns:
+ *
+ * - The visible input value (`q`)
+ * - The selected type tab (`activeType`)
+ * - Debounced fetch from `/api/search/top` (default) or
+ *   `/api/search/global?q=…` (when `q` is non-empty)
+ *
+ * URL params are the source of truth for the *initial* state — when the
+ * user changes a tab or types, we update the URL via `router.replace`
+ * so the back/forward buttons work and the shareable URL reflects what
+ * the user is looking at. The actual results fetch is keyed off the
+ * committed URL params so debouncing doesn't fight navigation.
+ */
+export function SearchPageClient({ initialQ, initialType }: SearchPageClientProps) {
+  const t = useTranslations("search");
+  const tCommon = useTranslations("common");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // ---- Mirror URL → local state --------------------------------------------
+  const urlQ = searchParams?.get("q")?.trim() ?? "";
+  const urlType = parseType(searchParams?.get("type"));
+
+  // The input field stays controlled by its own state so typing doesn't
+  // trigger a re-render of the whole results region. We only sync it from
+  // the URL on initial mount.
+  const [q, setQ] = React.useState(urlQ || initialQ);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const [activeType, setActiveType] = React.useState<ActiveType>(
+    urlType !== "all" ? urlType : initialType
+  );
+  const [data, setData] = React.useState<SearchResponse | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  // ---- Sync activeType from URL when the user navigates (back/forward,
+  //      external link with ?type=…) so the tab highlight stays correct.
+  React.useEffect(() => {
+    setActiveType(urlType !== "all" ? urlType : initialType);
+  }, [urlType, initialType]);
+
+  // Auto-focus the input on mount. Use queueMicrotask so it runs after the
+  // browser has had a chance to paint the layout — autofocusing in the
+  // initial render frame is a no-op in Safari.
+  React.useEffect(() => {
+    queueMicrotask(() => inputRef.current?.focus());
+  }, []);
+
+  // ---- Debounced fetch, keyed off the *trimmed* q and the active tab.
+  //      We re-fetch on tab change too, because for "all" the response
+  //      already contains every kind — but if the user picks a specific
+  //      kind, the request gets a higher limit on that kind in the future.
+  React.useEffect(() => {
+    let cancelled = false;
+    const trimmed = q.trim();
+    setLoading(true);
+    setError(null);
+    const handle = setTimeout(async () => {
+      try {
+        const url = trimmed
+          ? `/api/search/global?q=${encodeURIComponent(trimmed)}&limit=20`
+          : `/api/search/top?limit=12`;
+        const res = await fetch(url, { credentials: "same-origin" });
+        if (cancelled) return;
+        if (!res.ok) {
+          setData(null);
+          setError(res.status === 401 ? "unauthorized" : "search_failed");
+          return;
+        }
+        const json = (await res.json()) as SearchResponse;
+        if (cancelled) return;
+        setData(json);
+      } catch {
+        if (!cancelled) {
+          setData(null);
+          setError("search_failed");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [q, activeType]);
+
+  // ---- Debounced URL sync. We commit `?q=…&type=…` ~200ms after typing
+  //      stops so back/forward buttons reflect the user's current view
+  //      without thrashing the history on every keystroke.
+  React.useEffect(() => {
+    const handle = setTimeout(() => {
+      const params = new URLSearchParams(searchParams?.toString() ?? "");
+      const trimmed = q.trim();
+      if (trimmed) params.set("q", trimmed);
+      else params.delete("q");
+      if (activeType !== "all") params.set("type", activeType);
+      else params.delete("type");
+      const qs = params.toString();
+      router.replace(qs ? `/search?${qs}` : "/search", { scroll: false });
+    }, 200);
+    return () => clearTimeout(handle);
+    // intentionally omit `router` and `searchParams` from deps — they're
+    // stable refs; re-running the effect on every keystroke defeats the
+    // debounce.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, activeType]);
+
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    // Force-flush any pending debounced URL update so the Enter key
+    // immediately navigates with the latest value.
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    const trimmed = q.trim();
+    if (trimmed) params.set("q", trimmed);
+    else params.delete("q");
+    if (activeType !== "all") params.set("type", activeType);
+    else params.delete("type");
+    const qs = params.toString();
+    router.replace(qs ? `/search?${qs}` : "/search", { scroll: false });
+  };
+
+  const onClose = () => {
+    router.push("/library");
+  };
+
+  const onTypeChange = (next: ActiveType) => {
+    setActiveType(next);
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    if (next !== "all") params.set("type", next);
+    else params.delete("type");
+    const qs = params.toString();
+    router.replace(qs ? `/search?${qs}` : "/search", { scroll: false });
+  };
+
+  const trimmedQ = q.trim();
+  const showAllGroups = activeType === "all";
+  const visibleGroups = data?.groups.filter((g) =>
+    showAllGroups ? KIND_ORDER.includes(g.mediaType) : g.mediaType === activeType
+  ) ?? [];
+  const totalItems = data?.groups.reduce((acc, g) => acc + g.items.length, 0) ?? 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Header: search input + close X */}
+      <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-card/80 px-3 py-2 backdrop-blur-xl shadow-lg">
+        <Search className="h-4 w-4 flex-none text-muted-foreground" />
+        <form onSubmit={onSubmit} className="min-w-0 flex-1">
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("placeholder")}
+            aria-label={t("placeholder")}
+            className="w-full bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
+            enterKeyHint="search"
+          />
+        </form>
+        {q.length > 0 && (
+          <button
+            type="button"
+            aria-label={tCommon("cancel")}
+            onClick={() => setQ("")}
+            className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={t("close")}
+          onClick={onClose}
+          className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <X className="h-4 w-4" />
+          <span className="sr-only">{t("close")}</span>
+        </button>
+      </div>
+
+      {/* Type tabs */}
+      <TypeTabs basePath="/search" active={activeType} onChange={onTypeChange} />
+
+      {/* Results */}
+      <div className="space-y-8">
+        {error === "unauthorized" ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
+            {t("signInRequired")}
+          </div>
+        ) : loading && !data ? (
+          <div className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {tCommon("loading")}
+          </div>
+        ) : error ? (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+            {t("error")}
+          </div>
+        ) : !trimmedQ && totalItems === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
+            {t("topEmpty")}
+          </div>
+        ) : trimmedQ && totalItems === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
+            {t("empty", { q: trimmedQ })}
+          </div>
+        ) : (
+          <ResultsBody
+            groups={visibleGroups}
+            query={trimmedQ}
+            showAllGroups={showAllGroups}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface ResultsBodyProps {
+  groups: SearchGroup[];
+  query: string;
+  showAllGroups: boolean;
+}
+
+function ResultsBody({ groups, query, showAllGroups }: ResultsBodyProps) {
+  const t = useTranslations("search");
+  return (
+    <div className="space-y-8">
+      {!query && (
+        <header>
+          <h2 className="font-serif text-2xl">{t("topTitle")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("topBody")}
+          </p>
+        </header>
+      )}
+      {groups.map((group) => (
+        <ResultGroup
+          key={group.mediaType}
+          group={group}
+          query={query}
+          showShowAll={showAllGroups}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ResultGroup({
+  group,
+  query,
+  showShowAll,
+}: {
+  group: SearchGroup;
+  query: string;
+  showShowAll: boolean;
+}) {
+  const t = useTranslations("search");
+  const Icon = KIND_ICONS[group.mediaType];
+  const showAllHref = KIND_HREF[group.mediaType](query);
+  return (
+    <section className="space-y-3">
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <Icon className="h-3.5 w-3.5" />
+          {t(`section.${group.mediaType}`)}
+        </div>
+        {showShowAll && query && (
+          <Link
+            href={showAllHref}
+            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+          >
+            {t("showAll", { kind: t(`section.${group.mediaType}`) })}
+            <ChevronRight className="h-3 w-3" />
+          </Link>
+        )}
+      </header>
+      {group.items.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-xs text-muted-foreground">
+          {t("emptyForKind")}
+        </div>
+      ) : (
+        <ul
+          className={cn(
+            "grid gap-3",
+            "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+          )}
+        >
+          {group.items.map((it) => (
+            <li key={`${it.source}-${it.sourceId}`}>
+              <ResultItemCard item={it} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ResultItemCard({ item }: { item: SearchItem }) {
+  const isExternal = /^https?:\/\//.test(item.href);
+  return (
+    <Link
+      href={item.href}
+      target={isExternal ? "_blank" : undefined}
+      rel={isExternal ? "noopener noreferrer" : undefined}
+      className="group flex flex-col gap-2 rounded-md p-1 transition-colors hover:bg-muted/60"
+    >
+      <div className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5">
+        {item.posterPath ? (
+          <Image
+            src={item.posterPath}
+            alt={item.title}
+            fill
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 16vw"
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+            unoptimized
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-4 text-center text-xs text-muted-foreground">
+            {item.title.slice(0, 8)}
+          </div>
+        )}
+      </div>
+      <div className="min-w-0 px-1">
+        <p className="truncate text-sm font-medium">{item.title}</p>
+        <p className="truncate text-[11px] text-muted-foreground">
+          {[item.year, item.subtitle].filter(Boolean).join(" · ") || "—"}
+        </p>
+      </div>
+    </Link>
+  );
+}
+
+function parseType(value: string | null | undefined): ActiveType {
+  if (!value) return "all";
+  return (KIND_ORDER as ReadonlyArray<string>).includes(value)
+    ? (value as SearchKind)
+    : "all";
+}
