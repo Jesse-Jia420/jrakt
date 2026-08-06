@@ -68,11 +68,17 @@ export function FeedRow({
   locale,
   tKind,
   tType,
+  actions,
 }: {
   item: FeedItem;
   locale: keyof typeof DATE_FNS_LOCALES;
   tKind: (k: string) => string;
   tType: (k: string) => string;
+  /**
+   * Optional trailing element rendered after the timestamp column.
+   * Used by `/history` to expose row-level actions like delete.
+   */
+  actions?: React.ReactNode;
 }) {
   const Icon = TYPE_ICON[item.mediaType];
   const posterUrl =
@@ -119,6 +125,7 @@ export function FeedRow({
           })}
         </span>
       </div>
+      {actions && <div className="flex-none">{actions}</div>}
     </li>
   );
 }

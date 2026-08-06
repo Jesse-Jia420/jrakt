@@ -2,9 +2,9 @@ import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { deleteReview } from "../actions";
+import { deleteHistoryEntry, deleteReview } from "../actions";
 import { FeedRow } from "@/components/feed/feed-row";
-import { getUnifiedFeed } from "@/lib/feed";
+import { getUnifiedFeed, type FeedItem } from "@/lib/feed";
 import type { MediaKind } from "@/lib/media";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
@@ -75,6 +75,16 @@ export default async function HistoryPage({
 
   const tType = (key: string) => tc(`kind.${key}`);
 
+  // Map feed-kind → delete strategy. Only `movie_watched` rows live in
+  // `prisma.watchHistory` and can be removed via `deleteHistoryEntry`.
+  // TV / anime / manga / book / game progress live in their own tables and
+  // are intentionally not deletable from this surface.
+  const canDeleteFromHistory = (item: FeedItem): item is FeedItem & { kind: "movie_watched" } =>
+    item.kind === "movie_watched";
+  // The unified feed prefixes the underlying WatchHistory id with "movie-".
+  const unwrapWatchHistoryId = (item: FeedItem): string =>
+    item.id.startsWith("movie-") ? item.id.slice("movie-".length) : item.id;
+
   return (
     <div className="space-y-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -115,6 +125,36 @@ export default async function HistoryPage({
                     locale={locale === "zh" ? "zh" : "en"}
                     tKind={(k) => tFeedKind(k)}
                     tType={tType}
+                    actions={
+                      canDeleteFromHistory(item) ? (
+                        <form
+                          action={async () => {
+                            "use server";
+                            try {
+                              await deleteHistoryEntry({
+                                id: unwrapWatchHistoryId(item),
+                              });
+                            } catch (err) {
+                              const message =
+                                err instanceof Error ? err.message : "unknown";
+                              throw new Error(
+                                t("deleteFailed", { error: message }),
+                              );
+                            }
+                          }}
+                        >
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            type="submit"
+                            aria-label={t("deleteEntry")}
+                            title={t("deleteEntry")}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </form>
+                      ) : null
+                    }
                   />
                 ))}
               </ul>

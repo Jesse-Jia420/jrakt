@@ -108,3 +108,16 @@ export async function deleteReview(input: { reviewId: string }) {
   await prisma.review.deleteMany({ where: { id: input.reviewId, userId } });
   revalidatePath("/history");
 }
+
+export async function deleteHistoryEntry(input: { id: string }) {
+  const userId = await requireUserId();
+  const existing = await prisma.watchHistory.findUnique({
+    where: { id: input.id },
+    select: { userId: true },
+  });
+  if (!existing || existing.userId !== userId) {
+    throw new Error("not_found");
+  }
+  await prisma.watchHistory.delete({ where: { id: input.id } });
+  revalidatePath("/history");
+}
