@@ -363,7 +363,7 @@ function ResultGroup({
         <ul
           className={cn(
             "grid gap-3",
-            "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+            "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
           )}
         >
           {group.items.map((it) => (
@@ -384,7 +384,7 @@ function ResultItemCard({ item }: { item: SearchItem }) {
       href={item.href}
       target={isExternal ? "_blank" : undefined}
       rel={isExternal ? "noopener noreferrer" : undefined}
-      className="group flex flex-col gap-2 rounded-md p-1 transition-colors hover:bg-muted/60"
+      className="group mx-auto flex w-full max-w-[160px] flex-col gap-2 rounded-md p-1 transition-colors hover:bg-muted/60"
     >
       <div className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5">
         {item.posterPath ? (
