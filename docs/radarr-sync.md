@@ -47,49 +47,41 @@ to hammer the endpoint).
 
 ## Response format
 
-The endpoint returns a JSON array. This is the format Radarr's "Custom
-Lists" import understands (it's the same shape MDBList / StevenLu use, which
-Radarr has supported since v3).
+> **Important:** In Radarr, pick **Lists → Add → Custom Lists** (implementation
+> `RadarrListImport`). That parser requires a numeric TMDB `id` on each object.
+> "StevenLu Custom" is a different list type that reads `imdb_id` instead.
+> jrakt emits both fields so either works.
+
+The endpoint returns a JSON array matching Radarr's **StevenLu Custom**
+schema (`StevenLuResponse`). Radarr's parser only reads `title` + `imdb_id`
+— without a non-empty `imdb_id` every entry is dropped and Radarr reports
+"No results were returned from your import list".
 
 ```json
 [
   {
     "title": "Fight Club",
-    "tmdb": 550,
-    "releaseDate": "1999-10-15",
-    "year": 1999,
-    "imdb": null,
-    "poster_path": "https://image.tmdb.org/t/p/original/87hTDiatyGmiViyjBsJZ4RVCFr7.jpg"
+    "imdb_id": "tt0137523",
+    "poster_url": "https://image.tmdb.org/t/p/original/87hTDiatyGmiViyjBsJZ4RVCFr7.jpg",
+    "tmdb": "550"
   },
   {
     "title": "Past Lives",
-    "tmdb": 850350,
-    "releaseDate": "2023-06-02",
-    "year": 2023,
-    "imdb": null,
-    "poster_path": "https://image.tmdb.org/t/p/original/k3waqVXSnvCZWfJYNtdamTgTtTA.jpg"
-  },
-  {
-    "title": "Dune: Part Two",
-    "tmdb": 693134,
-    "releaseDate": "2024-03-01",
-    "year": 2024,
-    "imdb": null,
-    "poster_path": "https://image.tmdb.org/t/p/original/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg"
+    "imdb_id": "tt13223398",
+    "poster_url": "https://image.tmdb.org/t/p/original/k3waqVXSnvCZWfJYNtdamTgTtTA.jpg",
+    "tmdb": "850350"
   }
 ]
 ```
 
 Field reference:
 
-| Field         | Type           | Notes                                                                                                  |
-| ------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
-| `title`       | string         | jrakt's stored TMDB title. Used as a display hint.                                                     |
-| `tmdb`        | number         | **Required.** TMDB id. Radarr uses this as the primary match key.                                       |
-| `releaseDate` | string \| null | ISO date `YYYY-MM-DD`. jrakt stores release dates exactly like this (SQLite portability).              |
-| `year`        | number \| null | Derived from `releaseDate` when available.                                                              |
-| `imdb`        | null           | jrakt does not store IMDb ids today. Always `null`. Radarr falls back to TMDB lookup, which works.    |
-| `poster_path` | string \| null | Absolute TMDB image URL. Optional — Radarr ignores it, but it helps when debugging via `Test` button. |
+| Field        | Type           | Notes |
+| ------------ | -------------- | ----- |
+| `title`      | string         | jrakt's stored TMDB title. Display hint. |
+| `imdb_id`    | string         | **Required by Radarr.** Resolved live from TMDB `/movie/{id}`. Entries without one are skipped. |
+| `poster_url` | string \| null | Absolute TMDB image URL (StevenLu field name). Optional. |
+| `tmdb`       | string         | Extra TMDB id as a string. Ignored by StevenLu parser; kept for other tools. |
 
 ### TV entries
 

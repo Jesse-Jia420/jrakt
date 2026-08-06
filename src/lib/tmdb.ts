@@ -73,6 +73,8 @@ export interface TmdbMovieDetail extends TmdbMovie {
   runtime?: number;
   number_of_seasons?: number;
   number_of_episodes?: number;
+  /** Present on /movie/{id}; absent on TV detail. */
+  imdb_id?: string | null;
 }
 
 export interface TmdbGenreList {
