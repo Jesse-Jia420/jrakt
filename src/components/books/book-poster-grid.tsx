@@ -44,7 +44,7 @@ export function BookPosterGrid({
   );
 }
 
-function BookPosterCard({
+export function BookPosterCard({
   item,
   status,
 }: {

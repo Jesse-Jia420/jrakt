@@ -3,16 +3,19 @@ import { prisma } from "@/lib/db";
 import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { FilterPill } from "@/components/library/filter-pill";
+import { TrendingRow } from "@/components/library/trending-row";
 import {
   currentSeason,
   popular,
   seasonal,
   topRated,
+  trending,
   search,
   type AniListMedia,
 } from "@/lib/sources/anilist";
-import { AnimePosterGrid, type AniCard } from "@/components/anime/anime-poster-grid";
+import { AnimePosterGrid, AnimePosterCard, type AniCard } from "@/components/anime/anime-poster-grid";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -66,12 +69,14 @@ export default async function AnimeBrowseView({
 }) {
   const t = await getTranslations("anime");
   const tc = await getTranslations("common");
+  const tLib = await getTranslations("library");
   const session = await auth();
   const query = searchParams?.q?.trim() || "";
 
   let popularItems: AniCard[] = [];
   let topItems: AniCard[] = [];
   let seasonalItems: AniCard[] = [];
+  let trendingItems: AniCard[] = [];
   let searchResults: AniCard[] = [];
   let error: string | null = null;
 
@@ -81,14 +86,16 @@ export default async function AnimeBrowseView({
       searchResults = r.map(toCard);
     } else {
       const { season, year } = currentSeason();
-      const [p, tr, se] = await Promise.all([
+      const [p, tr, se, trd] = await Promise.all([
         popular("ANIME", 1).catch(() => [] as AniListMedia[]),
         topRated("ANIME", 1).catch(() => [] as AniListMedia[]),
         seasonal("ANIME", season, year, 1).catch(() => [] as AniListMedia[]),
+        trending("ANIME", 1).catch(() => [] as AniListMedia[]),
       ]);
       popularItems = p.map(toCard);
       topItems = tr.map(toCard);
       seasonalItems = se.map(toCard);
+      trendingItems = trd.slice(0, 10).map(toCard);
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -98,6 +105,7 @@ export default async function AnimeBrowseView({
     ...popularItems,
     ...topItems,
     ...seasonalItems,
+    ...trendingItems,
     ...searchResults,
   ].map((c) => c.anilistId);
   const status = await loadPersonalStatus(session?.user?.id, allIds);
@@ -110,6 +118,29 @@ export default async function AnimeBrowseView({
       </header>
 
       <FilterPill q={query} clearHref="/library?type=anime" />
+
+      {!query && (
+        <TrendingRow
+          title={tLib("trendingTitle")}
+          subtitle={tLib("trendingSubtitle", { source: "AniList" })}
+          emptyHint={tLib("trendingEmpty")}
+          items={trendingItems}
+          action={
+            <Link
+              href="/library?type=anime"
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {tLib("browseAll", { kind: t("title") })}
+            </Link>
+          }
+          renderItem={(item) => (
+            <AnimePosterCard
+              item={item}
+              status={status.get(item.anilistId)}
+            />
+          )}
+        />
+      )}
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">

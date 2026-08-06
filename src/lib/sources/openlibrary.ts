@@ -75,6 +75,50 @@ export interface OpenLibraryWork {
 
 // --- Public API ---------------------------------------------------------------
 
+/**
+ * Curated subject list used when we need a "what's popular" feed for books.
+ *
+ * OpenLibrary has no native trending endpoint — their `search.json` is a
+ * relevance-ranked text search. To produce a "Trending now"-style preview
+ * we fan out across a handful of popular subjects, dedupe the results, and
+ * take the first `limit` survivors. This is the same strategy used by
+ * `safePopularBooks()` in `/api/search/top` and by `books-browse.tsx`.
+ */
+const TRENDING_SUBJECTS = [
+  "fiction",
+  "science_fiction",
+  "fantasy",
+  "mystery",
+  "romance",
+  "history",
+  "biography",
+  "philosophy",
+] as const;
+
+/**
+ * "Trending" books — fan out across a curated subject list and dedupe.
+ *
+ * The output is a best-effort, curated preview — not a real trending feed.
+ * Used by the Media hub's "Trending now" preview row for the Books section.
+ */
+export async function trending(limit = 10): Promise<OpenLibraryDoc[]> {
+  const wanted = Math.max(1, Math.min(50, Math.trunc(limit)));
+  const seen = new Set<string>();
+  const out: OpenLibraryDoc[] = [];
+  for (const subj of TRENDING_SUBJECTS) {
+    if (out.length >= wanted) break;
+    const docs = await search(`subject:${subj}`, 10).catch(() => []);
+    for (const d of docs) {
+      const id = stripWorkPrefix(d.key);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(d);
+      if (out.length >= wanted) break;
+    }
+  }
+  return out;
+}
+
 /** Search by free text (title, author, etc.). */
 export async function search(
   query: string,

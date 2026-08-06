@@ -188,6 +188,25 @@ export async function popular(type: AniListType, page = 1): Promise<AniListMedia
   return data.Page.media;
 }
 
+/**
+ * AniList's TRENDING_DESC sort — AniList's own "what's hot right now"
+ * ranking (different from POPULARITY_DESC, which is all-time favourite).
+ * Used by the Media hub's "Trending now" preview row.
+ */
+export async function trending(type: AniListType, page = 1): Promise<AniListMedia[]> {
+  const data = await gql<{ Page: { media: AniListMedia[] } }>(
+    `query ($page: Int, $type: MediaType) {
+      Page(perPage: ${PAGE_PER}, page: $page) {
+        media(type: $type, sort: TRENDING_DESC) {
+          ${MEDIA_FIELDS}
+        }
+      }
+    }`,
+    { page, type }
+  );
+  return data.Page.media;
+}
+
 /** Top-rated (highest mean score). */
 export async function topRated(type: AniListType, page = 1): Promise<AniListMedia[]> {
   const data = await gql<{ Page: { media: AniListMedia[] } }>(

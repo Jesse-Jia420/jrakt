@@ -139,6 +139,12 @@ export const tmdb = {
     tmdbFetch<TmdbPaged<TmdbMovie>>("/movie/now_playing", { page }, { tags: ["tmdb:movie:now_playing"] }),
   discoverMovies: (params: Record<string, string | number | undefined>) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/discover/movie", params, { tags: ["tmdb:discover:movie"] }),
+  /** TMDB /trending/movie/{period} — short-lived "trending now" feed (default: week). */
+  trendingMovies: (period: "day" | "week" = "week") =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>(`/trending/movie/${period}`, undefined, {
+      revalidate: 3600,
+      tags: [`tmdb:trending:movie:${period}`],
+    }),
 
   // TV
   popularTv: (page = 1) =>
@@ -147,6 +153,12 @@ export const tmdb = {
     tmdbFetch<TmdbPaged<TmdbMovie>>("/tv/top_rated", { page }, { tags: ["tmdb:tv:top_rated"] }),
   onTheAirTv: (page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/tv/on_the_air", { page }, { tags: ["tmdb:tv:on_the_air"] }),
+  /** TMDB /trending/tv/{period} — short-lived "trending now" feed (default: week). */
+  trendingTv: (period: "day" | "week" = "week") =>
+    tmdbFetch<TmdbPaged<TmdbMovie>>(`/trending/tv/${period}`, undefined, {
+      revalidate: 3600,
+      tags: [`tmdb:trending:tv:${period}`],
+    }),
 
   // Detail / search / misc
   movieDetail: (id: number) =>

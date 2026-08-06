@@ -1,11 +1,13 @@
 import { tmdb } from "@/lib/tmdb";
-import { PosterRow, type PosterCardData } from "@/components/poster/poster-card";
+import { PosterRow, PosterCard, type PosterCardData } from "@/components/poster/poster-card";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterPill } from "@/components/library/filter-pill";
+import { TrendingRow } from "@/components/library/trending-row";
+import Link from "next/link";
 
 export const revalidate = 3600;
 
@@ -44,8 +46,9 @@ export default async function MoviesBrowseView({
 }) {
   const session = await auth();
   const t = await getTranslations("movies");
+  const tLib = await getTranslations("library");
   const query = searchParams?.q?.trim() ?? "";
-  const [popular, top, upcoming, classics] = await Promise.all([
+  const [popular, top, upcoming, classics, trending] = await Promise.all([
     tmdb.popularMovies(1).catch(() => ({ results: [] } as any)),
     tmdb.topRatedMovies(1).catch(() => ({ results: [] } as any)),
     tmdb.upcomingMovies(1).catch(() => ({ results: [] } as any)),
@@ -58,6 +61,7 @@ export default async function MoviesBrowseView({
         page: 1,
       })
       .catch(() => ({ results: [] } as any)),
+    tmdb.trendingMovies("week").catch(() => ({ results: [] } as any)),
   ]);
 
   const popularItems: PosterCardData[] = popular.results.map((m: any) => ({
@@ -98,12 +102,22 @@ export default async function MoviesBrowseView({
     rating: m.vote_average,
   }));
 
+  const trendingItems: PosterCardData[] = (trending.results ?? []).slice(0, 10).map((m: any) => ({
+    tmdbId: m.id,
+    mediaType: "movie",
+    title: m.title ?? m.name,
+    posterPath: m.poster_path,
+    releaseDate: m.release_date ?? m.first_air_date,
+    rating: m.vote_average,
+  }));
+
   // Personal status (watchlist/watched flags) — decorate posters
   const status = await loadPersonalStatus(session?.user?.id, [
     ...popularItems,
     ...topItems,
     ...upcomingItems,
     ...classicsItems,
+    ...trendingItems,
   ]);
   const decorate = (arr: PosterCardData[]) =>
     arr.map((i) => {
@@ -126,6 +140,24 @@ export default async function MoviesBrowseView({
       </header>
 
       <FilterPill q={query} clearHref="/library?type=movie" />
+
+      <TrendingRow
+        title={tLib("trendingTitle")}
+        subtitle={tLib("trendingSubtitle", { source: "TMDB" })}
+        emptyHint={tLib("trendingEmpty")}
+        items={decorate(trendingItems)}
+        action={
+          <Link
+            href="/library?type=movie"
+            className="text-sm text-muted-foreground hover:text-foreground"
+          >
+            {tLib("browseAll", { kind: t("title") })}
+          </Link>
+        }
+        renderItem={(item) => (
+          <PosterCard item={item} showStatus />
+        )}
+      />
 
       <Tabs defaultValue="popular">
         <TabsList>

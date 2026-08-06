@@ -190,6 +190,19 @@ export async function popular(limit = 20): Promise<IGDBGame[]> {
   return igdbRequest(`fields ${LIST_FIELDS}; sort total_rating_count desc; limit ${safeLimit(limit)}; where total_rating_count > 100;`);
 }
 
+/**
+ * IGDB's "trending" feed — backed by the `popularity_primitives` numeric
+ * field, which IGDB computes from external signals (X/Twitter mentions,
+ * follower activity, etc.). Different from `popular()` (which sorts by
+ * `total_rating_count`, an all-time cumulative measure). Used by the Media
+ * hub's "Trending now" preview row.
+ */
+export async function trending(limit = 20): Promise<IGDBGame[]> {
+  return igdbRequest(
+    `fields ${LIST_FIELDS}; sort popularity_primitives desc; limit ${safeLimit(limit)}; where popularity_primitives != null;`
+  );
+}
+
 export async function topRated(limit = 20): Promise<IGDBGame[]> {
   return igdbRequest(`fields ${LIST_FIELDS}; sort total_rating desc; limit ${safeLimit(limit)}; where total_rating > 80;`);
 }
