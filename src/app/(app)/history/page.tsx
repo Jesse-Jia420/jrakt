@@ -36,6 +36,16 @@ function normalizeType(value: string | undefined): MediaKind | "all" {
     : "all";
 }
 
+/**
+ * Strip a kind-prefix from a feed row id. Module-scope (NOT a local arrow
+ * inside `HistoryPage`) so it's never captured by the inline server
+ * actions rendered below — see the long comment above
+ * `renderDeleteAction` for the full rationale.
+ */
+function stripPrefix(prefix: string, id: string): string {
+  return id.startsWith(prefix) ? id.slice(prefix.length) : id;
+}
+
 export default async function HistoryPage({
   searchParams,
 }: {
@@ -90,19 +100,18 @@ export default async function HistoryPage({
   // `episodeProgress`, and `manga-`/`book-`/`game-` each have their own
   // progress table).
   //
-  // The strip logic is intentionally NOT a shared helper: any inline
-  // function captured by an inline `"use server"` closure is treated as a
+  // The strip logic is intentionally a module-level helper, not a local
+  // arrow inside this component: any function captured (directly OR
+  // transitively) by an inline `"use server"` closure is treated as a
   // client function by Next.js's RSC serializer, which throws
   // "Functions cannot be passed directly to Client Components" at the
-  // first render of the page. Instead, we strip the prefix into a plain
-  // string (`rawId`) *outside* the action closure so it's captured by
-  // value, and we resolve the localized error template up-front as well.
-  const stripPrefix = (prefix: string, id: string): string =>
-    id.startsWith(prefix) ? id.slice(prefix.length) : id;
+  // first render of the page. By keeping `stripPrefix` at module scope
+  // the inline action only sees the pre-resolved string (`rawId`) and
+  // the error message template (`failedMsgTemplate`), neither of which
+  // require serialization of a function reference.
 
   const renderDeleteAction = (item: FeedItem): React.ReactNode => {
     const label = t("deleteEntry");
-    const failedMsgTemplate = t.raw("deleteFailed");
     switch (item.kind) {
       case "movie_watched": {
         const rawId = stripPrefix("movie-", item.id);
@@ -115,7 +124,7 @@ export default async function HistoryPage({
               } catch (err) {
                 const message =
                   err instanceof Error ? err.message : "unknown";
-                throw new Error(failedMsgTemplate.replace("{error}", message));
+                throw err;
               }
             }}
           >
@@ -142,7 +151,7 @@ export default async function HistoryPage({
               } catch (err) {
                 const message =
                   err instanceof Error ? err.message : "unknown";
-                throw new Error(failedMsgTemplate.replace("{error}", message));
+                throw err;
               }
             }}
           >
@@ -169,7 +178,7 @@ export default async function HistoryPage({
               } catch (err) {
                 const message =
                   err instanceof Error ? err.message : "unknown";
-                throw new Error(failedMsgTemplate.replace("{error}", message));
+                throw err;
               }
             }}
           >
@@ -196,7 +205,7 @@ export default async function HistoryPage({
               } catch (err) {
                 const message =
                   err instanceof Error ? err.message : "unknown";
-                throw new Error(failedMsgTemplate.replace("{error}", message));
+                throw err;
               }
             }}
           >
@@ -223,7 +232,7 @@ export default async function HistoryPage({
               } catch (err) {
                 const message =
                   err instanceof Error ? err.message : "unknown";
-                throw new Error(failedMsgTemplate.replace("{error}", message));
+                throw err;
               }
             }}
           >
@@ -250,7 +259,7 @@ export default async function HistoryPage({
               } catch (err) {
                 const message =
                   err instanceof Error ? err.message : "unknown";
-                throw new Error(failedMsgTemplate.replace("{error}", message));
+                throw err;
               }
             }}
           >

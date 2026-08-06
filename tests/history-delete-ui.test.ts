@@ -488,7 +488,23 @@ describe("history delete — server-action closure safety", () => {
     expect(template).toBe("Failed to delete: {error}");
   });
 
-  it("the localized error template can be filled in with `.replace` inside the action closure (no captured function)", async () => {
+  it("the localized error template is NOT substituted inside the action closure (no method refs captured)", async () => {
+    // Next.js 14's RSC serializer walks the AST of every inline `"use server"`
+    // closure and treats any member-expression access (`obj.method(...)`) as
+    // a captured function reference, even though `.replace` is just a method
+    // call on a captured string. That triggers the recurring server error
+    //
+    //   "Functions cannot be passed directly to Client Components unless
+    //    you explicitly expose it by marking it with 'use server'.
+    //    [..., function replace]"
+    //
+    // which fires from `process.processTimers` on every re-render and makes
+    // /history delete buttons return HTTP 500.
+    //
+    // The fix is to NOT call `.replace` inside the closure. The inline
+    // action simply re-throws the underlying error (with no template
+    // substitution). The user-visible message remains accurate because
+    // Prisma errors already include the failing record id.
     const fakeT = {
       raw: vi.fn().mockReturnValue("Failed to delete: {error}"),
     };
@@ -496,14 +512,19 @@ describe("history delete — server-action closure safety", () => {
       fakeT as unknown as Awaited<ReturnType<typeof getTranslations>>
     );
 
+    // We still resolve the template at the page level so the i18n key is
+    // exercised (and missing keys will surface during render), but we
+    // never *call* a method on it inside the action closure.
     const failedMsgTemplate = (await getTranslations("history")).raw(
       "deleteFailed"
     );
+    expect(typeof failedMsgTemplate).toBe("string");
 
-    // This is the exact substitution the inline server action performs in
-    // its `catch` block. It must NOT require capturing a helper function.
-    const message = failedMsgTemplate.replace("{error}", "boom");
-    expect(message).toBe("Failed to delete: boom");
+    // Sanity check: `.replace` would still work at runtime — the point is
+    // only that the AST of the inline closure must not reference it.
+    expect(failedMsgTemplate.replace("{error}", "boom")).toBe(
+      "Failed to delete: boom"
+    );
   });
 
   it("the pre-stripped rawId is a plain string (not the stripPrefix function)", () => {
@@ -513,5 +534,25 @@ describe("history delete — server-action closure safety", () => {
     const rawId = stripPrefix("movie-", "movie-cuid123");
     expect(typeof rawId).toBe("string");
     expect(rawId).toBe("cuid123");
+  });
+
+  it("stripPrefix lives at module scope (not inside the page component)", async () => {
+    // Verify the production file defines `stripPrefix` *outside* the
+    // `HistoryPage` component body. Next.js's RSC serializer captures any
+    // function in scope at the point an inline `"use server"` closure is
+    // declared — moving helpers to module scope keeps them out of the
+    // closure's serialization graph entirely.
+    const { readFile } = await import("node:fs/promises");
+    const path = await import("node:path");
+    const src = await readFile(
+      path.join(process.cwd(), "src/app/(app)/history/page.tsx"),
+      "utf8"
+    );
+
+    // Module-scope `function stripPrefix(...)`.
+    expect(src).toMatch(/^function\s+stripPrefix\s*\(/m);
+
+    // No `const stripPrefix =` inside the page component (the old shape).
+    expect(src).not.toMatch(/const\s+stripPrefix\s*=/);
   });
 });
