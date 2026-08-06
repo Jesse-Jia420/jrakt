@@ -55,6 +55,15 @@ async function safe<T>(
   }
 }
 
+/** Defensive array coercion. `safe()` types `data` as `T`, but if the upstream
+ *  API returns null, undefined, or a wrapped object instead of an array, we
+ *  used to crash when calling `.map(...)`. This returns [] for anything that
+ *  isn't actually an array, so the page stays renderable. The explicit type
+ *  parameter at the call site preserves element typing. */
+function asArray<T>(value: T | unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 function posterUrl(item: JellyfinBaseItem): string | null {
   const tag = item.ImageTags?.Primary;
   if (!tag) return null;
@@ -209,7 +218,7 @@ export default async function JellyfinDebugPage() {
       {/* Users */}
       <Section title={t("users")}>
         {users.ok ? (
-          users.data.length === 0 ? (
+          asArray<JellyfinAdminUser>(users.data).length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("noUsers")}</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-border">
@@ -223,7 +232,7 @@ export default async function JellyfinDebugPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.data.map((u) => (
+                  {asArray<JellyfinAdminUser>(users.data).map((u) => (
                     <tr key={u.Id} className="border-t border-border align-top">
                       <td className="px-2 py-1.5">{u.Name}</td>
                       <td className="px-2 py-1.5">
@@ -255,7 +264,7 @@ export default async function JellyfinDebugPage() {
       {/* Sessions */}
       <Section title={t("sessions")}>
         {sessions.ok ? (
-          sessions.data.length === 0 ? (
+          asArray<JellyfinSession>(sessions.data).length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("noSessions")}</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-border">
@@ -273,7 +282,7 @@ export default async function JellyfinDebugPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.data.map((s) => {
+                  {asArray<JellyfinSession>(sessions.data).map((s) => {
                     const item = s.NowPlayingItem;
                     const pos = ticksToHms(s.PlayState?.PositionTicks);
                     const total = ticksToHms(item?.RunTimeTicks ?? null);
@@ -348,9 +357,9 @@ export default async function JellyfinDebugPage() {
         {!users.ok ? (
           <p className="text-xs text-danger">{t("resumeUser")}: {users.error}</p>
         ) : (
-          users.data.map((u) => {
+          asArray<JellyfinAdminUser>(users.data).map((u) => {
             const r = resumeByUser[u.Id];
-            const count = r?.ok ? r.data.length : 0;
+            const count = r?.ok ? asArray<JellyfinResumeItem>(r.data).length : 0;
             return (
               <div key={u.Id} className="space-y-2">
                 <h3 className="font-serif text-lg">
@@ -376,8 +385,8 @@ export default async function JellyfinDebugPage() {
                           {tableHeader(t("resumePct"))}
                         </tr>
                       </thead>
-                      <tbody>
-                        {r.data.map((item) => {
+<tbody>
+                      {asArray<JellyfinResumeItem>(r.data).map((item) => {
                           const title =
                             item.Type === "Episode" && item.SeriesName
                               ? `${item.SeriesName} — S${item.ParentIndexNumber ?? "?"}E${item.IndexNumber ?? "?"} · ${item.Name}`
@@ -411,17 +420,17 @@ export default async function JellyfinDebugPage() {
       {/* Latest items */}
       <Section title={t("latest")}>
         {latest.ok ? (
-          latest.data.length === 0 ? (
+          asArray<JellyfinBaseItem>(latest.data).length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("noLatest")}</p>
           ) : (
             <>
               <p className="text-xs text-muted-foreground">
-                {latest.data.length === 1
-                  ? t("latestCount", { count: latest.data.length })
-                  : t("latestCountPlural", { count: latest.data.length })}
+                {asArray<JellyfinBaseItem>(latest.data).length === 1
+                  ? t("latestCount", { count: asArray<JellyfinBaseItem>(latest.data).length })
+                  : t("latestCountPlural", { count: asArray<JellyfinBaseItem>(latest.data).length })}
               </p>
               <ul className="space-y-1 text-sm">
-                {latest.data.map((item) => (
+                {asArray<JellyfinBaseItem>(latest.data).map((item) => (
                   <li key={item.Id} className="flex items-baseline gap-3 border-b border-border/40 py-1">
                     <span className="font-mono text-xs text-muted-foreground">
                       {item.Type ?? "—"}

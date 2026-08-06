@@ -4,14 +4,80 @@ import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Unplug, RefreshCw, Plug } from "lucide-react";
+import { Unplug, RefreshCw, Plug, Zap, Check, X } from "lucide-react";
 import {
   connectJellyfin,
   disconnectJellyfin,
   syncJellyfinNow,
   testJellyfin,
+  type TestEndpointResult,
   type TestJellyfinResult,
 } from "./actions";
+
+function EndpointRow({
+  label,
+  result,
+}: {
+  label: string;
+  result: TestEndpointResult;
+}) {
+  return (
+    <li className="flex items-start gap-2 text-xs">
+      {result.ok ? (
+        <Check className="mt-0.5 h-3.5 w-3.5 flex-none text-leaf" />
+      ) : (
+        <X className="mt-0.5 h-3.5 w-3.5 flex-none text-danger" />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="font-medium text-foreground">{label}</span>
+          {result.status != null && (
+            <span className="text-muted-foreground/70">HTTP {result.status}</span>
+          )}
+        </div>
+        {result.ok && result.summary && (
+          <p className="text-muted-foreground">{result.summary}</p>
+        )}
+        {!result.ok && result.error && (
+          <p className="text-danger/90">{result.error}</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function TestResultPanel({ result }: { result: TestJellyfinResult }) {
+  const t = useTranslations("settings");
+  return (
+    <div
+      className={
+        "rounded-md border p-3 text-sm " +
+        (result.ok
+          ? "border-leaf/40 bg-leaf/5"
+          : "border-danger/40 bg-danger/5")
+      }
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className={result.ok ? "text-leaf" : "text-danger"}>
+          {result.ok ? t("jellyfinTestOk") : t("jellyfinTestFailed")}
+        </span>
+        {result.elapsedMs != null && (
+          <span className="text-xs text-muted-foreground">
+            {result.elapsedMs} ms
+          </span>
+        )}
+      </div>
+      <ul className="mt-2 space-y-1.5">
+        <EndpointRow label={t("jellyfinTestEndpointPublic")} result={result.public} />
+        <EndpointRow label={t("jellyfinTestEndpointSystem")} result={result.system} />
+        <EndpointRow
+          label={t("jellyfinTestEndpointUsers")}
+          result={result.usersEndpoint}
+        />
+      </ul>
+    </div>
+  );
+}
 
 export function ConnectJellyfinForm() {
   const t = useTranslations("settings");
@@ -91,17 +157,16 @@ export function ConnectJellyfinForm() {
                 String(fd.get("apiKey") ?? "")
               );
               setTestResult(r);
-              if (!r.ok) setError(r.error ?? t("jellyfinTestFailed"));
+              if (!r.ok && r.error) setError(r.error);
             });
           }}
         >
+          <Zap className="h-4 w-4" />
           {t("jellyfinTest")}
         </Button>
         {pending && <span className="text-sm text-muted-foreground">{t("loading")}</span>}
       </div>
-      {testResult && testResult.ok && (
-        <p className="text-xs text-leaf">{t("jellyfinTestOk", { count: testResult.sessions ?? 0 })}</p>
-      )}
+      {testResult && <TestResultPanel result={testResult} />}
       {error && <p className="text-sm text-danger">{error}</p>}
       {success && <p className="text-sm text-leaf">{success}</p>}
     </form>
