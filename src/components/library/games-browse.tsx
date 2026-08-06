@@ -1,10 +1,13 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
-import { popular, search, topRated, upcoming, type IGDBGame } from "@/lib/sources/igdb";
+import { popular, search, topRated, trending, upcoming, type IGDBGame } from "@/lib/sources/igdb";
 import { FilterPill } from "@/components/library/filter-pill";
+import { TrendingRow } from "@/components/library/trending-row";
 import { GamePosterGrid, type GameCard } from "@/components/games/game-poster-grid";
+import { GamePosterCard } from "@/components/games/game-poster-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -29,25 +32,28 @@ export default async function GamesBrowseView({
 }) {
   const t = await getTranslations("games");
   const tc = await getTranslations("common");
+  const tLib = await getTranslations("library");
   const session = await auth();
   const query = searchParams?.q?.trim() ?? "";
   let popularGames: IGDBGame[] = [];
   let topGames: IGDBGame[] = [];
   let upcomingGames: IGDBGame[] = [];
+  let trendingGames: IGDBGame[] = [];
   let results: IGDBGame[] = [];
   let error: string | null = null;
   try {
     if (query) results = await search(query);
     else
-      [popularGames, topGames, upcomingGames] = await Promise.all([
+      [popularGames, topGames, upcomingGames, trendingGames] = await Promise.all([
         popular().catch(() => []),
         topRated().catch(() => []),
         upcoming().catch(() => []),
+        trending(10).catch(() => []),
       ]);
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
   }
-  const ids = [...popularGames, ...topGames, ...upcomingGames, ...results].map((game) =>
+  const ids = [...popularGames, ...topGames, ...upcomingGames, ...trendingGames, ...results].map((game) =>
     String(game.id)
   );
   const statuses = new Map<number, string>();
@@ -68,6 +74,28 @@ export default async function GamesBrowseView({
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
       <FilterPill q={query} clearHref="/library?type=game" />
+      {!query && (
+        <TrendingRow
+          title={tLib("trendingTitle")}
+          subtitle={tLib("trendingSubtitle", { source: "IGDB" })}
+          emptyHint={tLib("trendingEmpty")}
+          items={trendingGames.map(card)}
+          action={
+            <Link
+              href="/library?type=game"
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {tLib("browseAll", { kind: t("title") })}
+            </Link>
+          }
+          renderItem={(item) => (
+            <GamePosterCard
+              item={item}
+              status={statuses.get(item.igdbId)}
+            />
+          )}
+        />
+      )}
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
           {t("error", { message: error })}

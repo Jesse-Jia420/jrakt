@@ -1,11 +1,13 @@
 import { tmdb } from "@/lib/tmdb";
-import { PosterRow, type PosterCardData } from "@/components/poster/poster-card";
+import { PosterRow, PosterCard, type PosterCardData } from "@/components/poster/poster-card";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterPill } from "@/components/library/filter-pill";
+import { TrendingRow } from "@/components/library/trending-row";
+import Link from "next/link";
 
 export const revalidate = 3600;
 
@@ -44,11 +46,13 @@ export default async function ShowsBrowseView({
 }) {
   const session = await auth();
   const t = await getTranslations("shows");
+  const tLib = await getTranslations("library");
   const query = searchParams?.q?.trim() ?? "";
-  const [popular, top, onAir] = await Promise.all([
+  const [popular, top, onAir, trending] = await Promise.all([
     tmdb.popularTv(1).catch(() => ({ results: [] } as any)),
     tmdb.topRatedTv(1).catch(() => ({ results: [] } as any)),
     tmdb.onTheAirTv(1).catch(() => ({ results: [] } as any)),
+    tmdb.trendingTv("week").catch(() => ({ results: [] } as any)),
   ]);
 
   const map = (m: any, mediaType: "tv"): PosterCardData => ({
@@ -63,11 +67,15 @@ export default async function ShowsBrowseView({
   const popularItems = popular.results.map((m: any) => map(m, "tv"));
   const topItems = top.results.map((m: any) => map(m, "tv"));
   const onAirItems = onAir.results.map((m: any) => map(m, "tv"));
+  const trendingItems: PosterCardData[] = (trending.results ?? [])
+    .slice(0, 10)
+    .map((m: any) => map(m, "tv"));
 
   const status = await loadPersonalStatus(session?.user?.id, [
     ...popularItems,
     ...topItems,
     ...onAirItems,
+    ...trendingItems,
   ]);
   const decorate = (arr: PosterCardData[]) =>
     arr.map((i) => {
@@ -86,6 +94,24 @@ export default async function ShowsBrowseView({
       </header>
 
       <FilterPill q={query} clearHref="/library?type=tv" />
+
+      <TrendingRow
+        title={tLib("trendingTitle")}
+        subtitle={tLib("trendingSubtitle", { source: "TMDB" })}
+        emptyHint={tLib("trendingEmpty")}
+        items={decorate(trendingItems)}
+        action={
+          <Link
+            href="/library?type=tv"
+            className="text-sm text-muted-foreground hover:text-foreground"
+          >
+            {tLib("browseAll", { kind: t("title") })}
+          </Link>
+        }
+        renderItem={(item) => (
+          <PosterCard item={item} showStatus />
+        )}
+      />
 
       <Tabs defaultValue="popular">
         <TabsList>

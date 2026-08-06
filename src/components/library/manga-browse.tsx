@@ -4,13 +4,16 @@ import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterPill } from "@/components/library/filter-pill";
-import { MangaPosterGrid, type MangaCard } from "@/components/manga/manga-poster-grid";
+import { TrendingRow } from "@/components/library/trending-row";
+import { MangaPosterGrid, MangaPosterCard, type MangaCard } from "@/components/manga/manga-poster-grid";
 import {
   popular,
   topRated,
+  trending,
   search,
   type AniListMedia,
 } from "@/lib/sources/anilist";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -64,11 +67,13 @@ export default async function MangaBrowseView({
 }) {
   const t = await getTranslations("manga");
   const tc = await getTranslations("common");
+  const tLib = await getTranslations("library");
   const session = await auth();
   const query = searchParams?.q?.trim() || "";
 
   let popularItems: MangaCard[] = [];
   let topItems: MangaCard[] = [];
+  let trendingItems: MangaCard[] = [];
   let searchResults: MangaCard[] = [];
   let error: string | null = null;
 
@@ -77,18 +82,20 @@ export default async function MangaBrowseView({
       const r = await search(query, "MANGA");
       searchResults = r.map(toCard);
     } else {
-      const [p, tr] = await Promise.all([
+      const [p, tr, trd] = await Promise.all([
         popular("MANGA", 1).catch(() => [] as AniListMedia[]),
         topRated("MANGA", 1).catch(() => [] as AniListMedia[]),
+        trending("MANGA", 1).catch(() => [] as AniListMedia[]),
       ]);
       popularItems = p.map(toCard);
       topItems = tr.map(toCard);
+      trendingItems = trd.slice(0, 10).map(toCard);
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
 
-  const allIds = [...popularItems, ...topItems, ...searchResults].map((c) => c.anilistId);
+  const allIds = [...popularItems, ...topItems, ...trendingItems, ...searchResults].map((c) => c.anilistId);
   const status = await loadPersonalStatus(session?.user?.id, allIds);
 
   return (
@@ -99,6 +106,29 @@ export default async function MangaBrowseView({
       </header>
 
       <FilterPill q={query} clearHref="/library?type=manga" />
+
+      {!query && (
+        <TrendingRow
+          title={tLib("trendingTitle")}
+          subtitle={tLib("trendingSubtitle", { source: "AniList" })}
+          emptyHint={tLib("trendingEmpty")}
+          items={trendingItems}
+          action={
+            <Link
+              href="/library?type=manga"
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {tLib("browseAll", { kind: t("title") })}
+            </Link>
+          }
+          renderItem={(item) => (
+            <MangaPosterCard
+              item={item}
+              status={status.get(item.anilistId)}
+            />
+          )}
+        />
+      )}
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">

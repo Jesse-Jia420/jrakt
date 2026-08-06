@@ -44,7 +44,7 @@ export function AnimePosterGrid({
   );
 }
 
-function AnimePosterCard({
+export function AnimePosterCard({
   item,
   status,
 }: {

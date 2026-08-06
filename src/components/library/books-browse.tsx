@@ -3,29 +3,20 @@ import { prisma } from "@/lib/db";
 import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { FilterPill } from "@/components/library/filter-pill";
-import { BookPosterGrid, type BookCard } from "@/components/books/book-poster-grid";
+import { TrendingRow } from "@/components/library/trending-row";
+import { BookPosterGrid, BookPosterCard, type BookCard } from "@/components/books/book-poster-grid";
 import {
   byISBN,
   normalizeOpenLibrary,
   search as olSearch,
-  stripWorkPrefix,
+  trending as olTrending,
   type OpenLibraryDoc,
 } from "@/lib/sources/openlibrary";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
 export type { BookCard };
-
-const POPULAR_SUBJECTS = [
-  "fiction",
-  "science_fiction",
-  "fantasy",
-  "mystery",
-  "romance",
-  "history",
-  "biography",
-  "philosophy",
-];
 
 function toCardFromDoc(doc: OpenLibraryDoc): BookCard {
   const norm = normalizeOpenLibrary(doc, null);
@@ -75,11 +66,13 @@ export default async function BooksBrowseView({
 }) {
   const t = await getTranslations("books");
   const tc = await getTranslations("common");
+  const tLib = await getTranslations("library");
   const session = await auth();
   const query = searchParams?.q?.trim() || "";
   const isbn = searchParams?.isbn?.trim() || "";
 
   let popularItems: BookCard[] = [];
+  let trendingItems: BookCard[] = [];
   let searchResults: BookCard[] = [];
   let error: string | null = null;
 
@@ -93,28 +86,20 @@ export default async function BooksBrowseView({
       const r = await olSearch(query);
       searchResults = r.map(toCardFromDoc);
     } else {
-      // Popular: fetch by a few "popular" subjects. We dedupe across all
-      // queries to produce a single merged popular list.
-      const seen = new Set<string>();
-      const merged: BookCard[] = [];
-      for (const subj of POPULAR_SUBJECTS) {
-        const docs = await olSearch(`subject:${subj}`, 10).catch(() => [] as OpenLibraryDoc[]);
-        for (const d of docs) {
-          const id = stripWorkPrefix(d.key);
-          if (seen.has(id)) continue;
-          seen.add(id);
-          merged.push(toCardFromDoc(d));
-          if (merged.length >= 30) break;
-        }
-        if (merged.length >= 30) break;
-      }
-      popularItems = merged;
+      // OpenLibrary has no native trending endpoint, so "popular" and
+      // "trending" are both produced from the same curated-subject fan-out.
+      const [popDocs, trendDocs] = await Promise.all([
+        olTrending(30).catch(() => [] as OpenLibraryDoc[]),
+        olTrending(10).catch(() => [] as OpenLibraryDoc[]),
+      ]);
+      popularItems = popDocs.map(toCardFromDoc);
+      trendingItems = trendDocs.map(toCardFromDoc);
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
 
-  const allIds = [...popularItems, ...searchResults].map((c) => c.sourceId);
+  const allIds = [...popularItems, ...trendingItems, ...searchResults].map((c) => c.sourceId);
   const status = await loadPersonalStatus(session?.user?.id, allIds);
 
   return (
@@ -125,6 +110,29 @@ export default async function BooksBrowseView({
       </header>
 
       <FilterPill q={query || isbn} clearHref="/library?type=book" />
+
+      {!query && !isbn && (
+        <TrendingRow
+          title={tLib("trendingTitle")}
+          subtitle={tLib("trendingSubtitle", { source: "OpenLibrary" })}
+          emptyHint={tLib("trendingEmpty")}
+          items={trendingItems}
+          action={
+            <Link
+              href="/library?type=book"
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {tLib("browseAll", { kind: t("title") })}
+            </Link>
+          }
+          renderItem={(item) => (
+            <BookPosterCard
+              item={item}
+              status={status.get(item.sourceId)}
+            />
+          )}
+        />
+      )}
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">

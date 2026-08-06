@@ -44,7 +44,7 @@ export function MangaPosterGrid({
   );
 }
 
-function MangaPosterCard({
+export function MangaPosterCard({
   item,
   status,
 }: {
