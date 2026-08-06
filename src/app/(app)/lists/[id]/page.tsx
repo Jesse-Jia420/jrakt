@@ -8,6 +8,11 @@ import { ArrowLeft, Globe, Lock, Pencil, Trash2 } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { deleteList } from "../actions";
 import { updateListEntryNote } from "@/app/(app)/notes/actions";
+import { getBaseUrl } from "@/lib/base-url";
+import {
+  CopyRadarrUrlButton,
+  type SyncTokenOption,
+} from "./copy-radarr-url-button";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +43,25 @@ export default async function ListDetailPage({
   }
 
   const isOwner = session?.user?.id === list.userId;
+
+  // The Copy Radarr URL button needs the user's tokens (id + label + prefix
+  // for display). The actual raw token lives only in the user's browser
+  // localStorage — never on the server, since jrakt only stores hashes.
+  const [syncTokensForOwner, baseUrl] = isOwner
+    ? await Promise.all([
+        prisma.syncToken.findMany({
+          where: { userId: list.userId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, name: true, prefix: true },
+        }),
+        getBaseUrl(),
+      ])
+    : [[], "http://localhost:3000"];
+  const syncTokenOptions: SyncTokenOption[] = syncTokensForOwner.map((row) => ({
+    id: row.id,
+    name: row.name,
+    prefix: row.prefix,
+  }));
 
   return (
     <div className="space-y-6">
@@ -86,7 +110,7 @@ export default async function ListDetailPage({
           </div>
 
           {isOwner && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {list.isPublic && (
                 <Button asChild variant="outline" size="sm">
                   <a
@@ -98,6 +122,11 @@ export default async function ListDetailPage({
                   </a>
                 </Button>
               )}
+              <CopyRadarrUrlButton
+                listId={list.id}
+                baseUrl={baseUrl}
+                tokens={syncTokenOptions}
+              />
               <Button asChild variant="outline" size="sm">
                 <Link href={`/lists/${list.id}/edit`} className="inline-flex items-center gap-1.5">
                   <Pencil className="h-3.5 w-3.5" /> {tc("edit")}
