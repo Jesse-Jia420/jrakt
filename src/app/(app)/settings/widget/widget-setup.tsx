@@ -186,39 +186,32 @@ export function WidgetSetup({
         </div>
       </section>
 
-      {/* Live preview */}
+      {/* Live preview — matches the small (square) Scriptable layout */}
       <section className="space-y-3 rounded-lg border border-border bg-card p-5">
         <h2 className="font-serif text-xl">{t("previewTitle")}</h2>
         <p className="text-xs text-muted-foreground">{t("previewBody")}</p>
-        <div className="mx-auto w-fit rounded-2xl border border-white/10 bg-gradient-to-br from-[#0b0b0f] to-[#1a1a23] p-3 shadow-xl">
-          <div className="flex w-[310px] items-stretch gap-3 rounded-xl bg-black/40 p-2">
-            <div className="relative h-[100px] w-[68px] flex-none overflow-hidden rounded-md bg-ink-800">
-              {preview?.posterUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={preview.posterUrl}
-                  alt={preview.title ?? ""}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-[10px] text-muted-foreground">
-                  —
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1 py-1">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+        <div className="mx-auto w-fit rounded-[22px] border border-white/10 bg-[#0b0b0f] p-2 shadow-xl">
+          <div className="relative h-[155px] w-[155px] overflow-hidden rounded-[18px] bg-[#1c1c22]">
+            {preview?.posterUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={preview.posterUrl}
+                alt={preview.title ?? ""}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : null}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/5" />
+            <div className="absolute inset-x-0 bottom-0 space-y-0.5 p-2.5">
+              <p className="text-[9px] font-medium uppercase tracking-wide text-zinc-300">
                 {preview?.kind ? tWidgetKind(preview.kind) : t("widget.kind.empty")}
+                {preview?.year ? ` · ${preview.year}` : ""}
               </p>
-              <p className="truncate text-sm font-semibold text-white">
+              <p className="line-clamp-2 text-[13px] font-semibold leading-tight text-white">
                 {preview?.title ?? t("widget.empty")}
               </p>
-              <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground">
-                {preview?.year ? <span>{preview.year}</span> : null}
-                {preview?.score ? (
-                  <span className="text-amber-400">★ {preview.score}/10</span>
-                ) : null}
-              </div>
+              {preview?.score ? (
+                <p className="text-[9px] font-medium text-amber-400">★ {preview.score}</p>
+              ) : null}
             </div>
           </div>
         </div>
