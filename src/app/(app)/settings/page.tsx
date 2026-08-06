@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell, Radio, Film, Settings2 } from "lucide-react";
+import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell, Radio, Film, Settings2, Smartphone } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ export default async function SettingsPage() {
   const session = await auth();
   const t = await getTranslations("settings");
   const tAuth = await getTranslations("auth");
+  const tW = await getTranslations("settingsWidget");
   const tl = await getTranslations("library");
   const locale = (await getLocale()) as Locale;
   if (!session?.user?.id) {
@@ -144,6 +145,16 @@ export default async function SettingsPage() {
           <div>
             <h2 className="font-medium">{t("radarr")}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t("radarrBody")}</p>
+          </div>
+        </Link>
+        <Link
+          href="/settings/widget"
+          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+        >
+          <Smartphone className="mt-0.5 h-4 w-4 text-muted-foreground" />
+          <div>
+            <h2 className="font-medium">{tW("title")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{tW("description")}</p>
           </div>
         </Link>
         <Link
