@@ -89,27 +89,33 @@ export default async function HistoryPage({
   // differ (`movie-` is `watchHistory`, `tv-`/`anime-` share
   // `episodeProgress`, and `manga-`/`book-`/`game-` each have their own
   // progress table).
+  //
+  // The strip logic is intentionally NOT a shared helper: any inline
+  // function captured by an inline `"use server"` closure is treated as a
+  // client function by Next.js's RSC serializer, which throws
+  // "Functions cannot be passed directly to Client Components" at the
+  // first render of the page. Instead, we strip the prefix into a plain
+  // string (`rawId`) *outside* the action closure so it's captured by
+  // value, and we resolve the localized error template up-front as well.
   const stripPrefix = (prefix: string, id: string): string =>
     id.startsWith(prefix) ? id.slice(prefix.length) : id;
 
   const renderDeleteAction = (item: FeedItem): React.ReactNode => {
     const label = t("deleteEntry");
-    const failedMsg = (err: unknown) =>
-      t("deleteFailed", {
-        error: err instanceof Error ? err.message : "unknown",
-      });
+    const failedMsgTemplate = t.raw("deleteFailed");
     switch (item.kind) {
-      case "movie_watched":
+      case "movie_watched": {
+        const rawId = stripPrefix("movie-", item.id);
         return (
           <form
             action={async () => {
               "use server";
               try {
-                await deleteHistoryEntry({
-                  id: stripPrefix("movie-", item.id),
-                });
+                await deleteHistoryEntry({ id: rawId });
               } catch (err) {
-                throw new Error(failedMsg(err));
+                const message =
+                  err instanceof Error ? err.message : "unknown";
+                throw new Error(failedMsgTemplate.replace("{error}", message));
               }
             }}
           >
@@ -124,17 +130,19 @@ export default async function HistoryPage({
             </Button>
           </form>
         );
-      case "tv_episode":
+      }
+      case "tv_episode": {
+        const rawId = stripPrefix("tv-", item.id);
         return (
           <form
             action={async () => {
               "use server";
               try {
-                await deleteEpisodeProgress({
-                  id: stripPrefix("tv-", item.id),
-                });
+                await deleteEpisodeProgress({ id: rawId });
               } catch (err) {
-                throw new Error(failedMsg(err));
+                const message =
+                  err instanceof Error ? err.message : "unknown";
+                throw new Error(failedMsgTemplate.replace("{error}", message));
               }
             }}
           >
@@ -149,17 +157,19 @@ export default async function HistoryPage({
             </Button>
           </form>
         );
-      case "anime_episode":
+      }
+      case "anime_episode": {
+        const rawId = stripPrefix("anime-", item.id);
         return (
           <form
             action={async () => {
               "use server";
               try {
-                await deleteEpisodeProgress({
-                  id: stripPrefix("anime-", item.id),
-                });
+                await deleteEpisodeProgress({ id: rawId });
               } catch (err) {
-                throw new Error(failedMsg(err));
+                const message =
+                  err instanceof Error ? err.message : "unknown";
+                throw new Error(failedMsgTemplate.replace("{error}", message));
               }
             }}
           >
@@ -174,17 +184,19 @@ export default async function HistoryPage({
             </Button>
           </form>
         );
-      case "manga_chapter":
+      }
+      case "manga_chapter": {
+        const rawId = stripPrefix("manga-", item.id);
         return (
           <form
             action={async () => {
               "use server";
               try {
-                await deleteMangaProgress({
-                  id: stripPrefix("manga-", item.id),
-                });
+                await deleteMangaProgress({ id: rawId });
               } catch (err) {
-                throw new Error(failedMsg(err));
+                const message =
+                  err instanceof Error ? err.message : "unknown";
+                throw new Error(failedMsgTemplate.replace("{error}", message));
               }
             }}
           >
@@ -199,17 +211,19 @@ export default async function HistoryPage({
             </Button>
           </form>
         );
-      case "book_progress":
+      }
+      case "book_progress": {
+        const rawId = stripPrefix("book-", item.id);
         return (
           <form
             action={async () => {
               "use server";
               try {
-                await deleteBookProgress({
-                  id: stripPrefix("book-", item.id),
-                });
+                await deleteBookProgress({ id: rawId });
               } catch (err) {
-                throw new Error(failedMsg(err));
+                const message =
+                  err instanceof Error ? err.message : "unknown";
+                throw new Error(failedMsgTemplate.replace("{error}", message));
               }
             }}
           >
@@ -224,17 +238,19 @@ export default async function HistoryPage({
             </Button>
           </form>
         );
-      case "game_progress":
+      }
+      case "game_progress": {
+        const rawId = stripPrefix("game-", item.id);
         return (
           <form
             action={async () => {
               "use server";
               try {
-                await deleteGameProgress({
-                  id: stripPrefix("game-", item.id),
-                });
+                await deleteGameProgress({ id: rawId });
               } catch (err) {
-                throw new Error(failedMsg(err));
+                const message =
+                  err instanceof Error ? err.message : "unknown";
+                throw new Error(failedMsgTemplate.replace("{error}", message));
               }
             }}
           >
@@ -249,6 +265,7 @@ export default async function HistoryPage({
             </Button>
           </form>
         );
+      }
       case "rating":
         // Ratings live on the `Rating` table and aren't part of the
         // "delete this progress row" surface. Surfacing a delete here
