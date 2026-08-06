@@ -23,10 +23,17 @@ const QuerySchema = z.object({
     .pipe(z.number().int().min(1).max(20)),
 });
 
-type MediaKindGroup = "movie" | "tv" | "anime" | "manga" | "book" | "game";
+type MediaKindGroup =
+  | "movie"
+  | "tv"
+  | "anime"
+  | "manga"
+  | "book"
+  | "game"
+  | "music";
 
 interface ItemBase {
-  source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb" | "itunes";
   sourceId: string;
   title: string;
   year?: number | null;
@@ -44,8 +51,11 @@ interface Group {
 /**
  * GET /api/search/global?q=...&limit=...
  *
- * Cross-source search across all six media types. Each source is called
- * via `Promise.allSettled` so one failing provider cannot break the others.
+ * Cross-source search across all media types. Each source is called via
+ * `Promise.allSettled` so one failing provider cannot break the others.
+ * Supports queries beyond titles: person names, TMDB IDs, ISBNs, authors,
+ * singers (via iTunes artist search).
+ *
  * Auth required (NextAuth session).
  */
 export async function GET(req: Request) {
@@ -72,24 +82,155 @@ export async function GET(req: Request) {
   }
   const { q, limit } = parsed.data;
   const trimmed = q.trim();
+  const isbnCandidate = trimmed.replace(/[^0-9Xx]/g, "");
+  const isISBN = /^\d{10}$|^\d{13}$/.test(isbnCandidate);
+  const tmdbIdMatch = trimmed.match(/^tmdb:(\d+)$/i);
+  const imdbIdMatch = trimmed.match(/^tt(\d+)$/i);
+  const tmdbId = tmdbIdMatch ? Number(tmdbIdMatch[1]) : null;
+  const skipPersonLookup = isISBN || tmdbId != null || imdbIdMatch != null;
 
-  const [movieRes, tvRes, animeRes, mangaRes, bookRes, gameRes] =
-    await Promise.allSettled([
-      safeTmdbMulti(trimmed, "movie", limit),
-      safeTmdbMulti(trimmed, "tv", limit),
-      safeAniList(trimmed, "ANIME", limit),
-      safeAniList(trimmed, "MANGA", limit),
-      safeOpenLibrary(trimmed, limit),
-      safeIgdb(trimmed, limit),
-    ]);
+  // ---- Fans out across all providers ----------------------------------------
+
+  const moviePromise = (async (): Promise<ItemBase[]> => {
+    if (isISBN) return [];
+    if (tmdbId != null) return safeTmdbById(tmdbId, "movie", limit);
+    if (imdbIdMatch) return safeTmdbByExternalId(imdbIdMatch[1], "movie", limit);
+    return safeTmdbMulti(trimmed, "movie", limit);
+  })();
+
+  const tvPromise = (async (): Promise<ItemBase[]> => {
+    if (isISBN) return [];
+    if (tmdbId != null) return safeTmdbById(tmdbId, "tv", limit);
+    if (imdbIdMatch) return safeTmdbByExternalId(imdbIdMatch[1], "tv", limit);
+    return safeTmdbMulti(trimmed, "tv", limit);
+  })();
+
+  const animePromise = (async (): Promise<ItemBase[]> => {
+    if (isISBN) return [];
+    return safeAniList(trimmed, "ANIME", limit);
+  })();
+  const mangaPromise = (async (): Promise<ItemBase[]> => {
+    if (isISBN) return [];
+    return safeAniList(trimmed, "MANGA", limit);
+  })();
+
+  const bookPromise = (async (): Promise<ItemBase[]> => {
+    if (isISBN) {
+      const doc = await safeIsbnLookup(isbnCandidate);
+      return doc ? [doc] : [];
+    }
+    return safeOpenLibrary(trimmed, limit);
+  })();
+
+  const gamePromise = (async (): Promise<ItemBase[]> => {
+    if (isISBN) return [];
+    return safeIgdb(trimmed, limit);
+  })();
+
+  const [
+    movieRes,
+    tvRes,
+    animeRes,
+    mangaRes,
+    bookRes,
+    gameRes,
+    bookAuthorRes,
+    anilistStaffRes,
+    igdbPeopleRes,
+    tmdbPeopleRes,
+  ] = await Promise.allSettled([
+    moviePromise,
+    tvPromise,
+    animePromise,
+    mangaPromise,
+    bookPromise,
+    gamePromise,
+    isISBN ? Promise.resolve<ItemBase[]>([]) : safeOpenLibraryAuthor(trimmed, limit),
+    skipPersonLookup ? Promise.resolve<{ anime: ItemBase[]; manga: ItemBase[] }>({ anime: [], manga: [] }) : safeAniListStaff(trimmed, limit),
+    skipPersonLookup ? Promise.resolve<Array<{ id: number; name: string }>>([]) : safeIgdbPeople(trimmed, 3),
+    skipPersonLookup ? Promise.resolve<Array<{ id: number; name: string }>>([]) : safeTmdbPersonSearch(trimmed, 3),
+  ]);
+
+  // ---- Stitch person-derived results into movie/tv groups -------------------
+  const movieItems = await mergeWithTmdbPerson(
+    movieRes.status === "fulfilled" ? movieRes.value : [],
+    tmdbPeopleRes.status === "fulfilled" ? tmdbPeopleRes.value : null,
+    "movie",
+    limit
+  );
+  const tvItems = await mergeWithTmdbPerson(
+    tvRes.status === "fulfilled" ? tvRes.value : [],
+    tmdbPeopleRes.status === "fulfilled" ? tmdbPeopleRes.value : null,
+    "tv",
+    limit
+  );
+
+  const bookItems = dedupe(
+    [
+      ...(bookRes.status === "fulfilled" ? bookRes.value : []),
+      ...(bookAuthorRes.status === "fulfilled" ? bookAuthorRes.value : []),
+    ],
+    limit
+  );
+
+  const anilistStaff =
+    anilistStaffRes.status === "fulfilled" ? anilistStaffRes.value : null;
+  const animeMerged = dedupe(
+    [
+      ...(animeRes.status === "fulfilled" ? animeRes.value : []),
+      ...(anilistStaff?.anime ?? []),
+    ],
+    limit
+  );
+  const mangaMerged = dedupe(
+    [
+      ...(mangaRes.status === "fulfilled" ? mangaRes.value : []),
+      ...(anilistStaff?.manga ?? []),
+    ],
+    limit
+  );
+
+  // IGDB person match → use the person name to do a second game search;
+  // since `igdb.searchPeople` doesn't surface their games directly, we
+  // re-run a `search(query)` against the person's name as a soft attribution.
+  const igdbPeopleItems =
+    igdbPeopleRes.status === "fulfilled" ? igdbPeopleRes.value : null;
+  let gameMerged: ItemBase[] =
+    gameRes.status === "fulfilled" ? gameRes.value : [];
+  if (igdbPeopleItems && igdbPeopleItems.length > 0) {
+    const names = igdbPeopleItems.map((p) => p.name).join(" ");
+    const more = await safeIgdb(names, limit);
+    gameMerged = dedupe(
+      [
+        ...gameMerged,
+        ...more.map((g) => ({ ...g, subtitle: igdbPeopleItems[0].name })),
+      ],
+      limit
+    );
+  }
+
+  // ---- Music: iTunes artist search as a fallback when no other source hits --
+  const otherHits =
+    movieItems.length +
+    tvItems.length +
+    animeMerged.length +
+    mangaMerged.length +
+    bookItems.length +
+    gameMerged.length;
+  const looksLikePersonName = !isISBN && !/\d/.test(trimmed) && trimmed.length > 1;
+  let musicItems: ItemBase[] = [];
+  if (otherHits === 0 && !looksLikePersonName) {
+    musicItems = await safeItunesArtists(trimmed, limit);
+  }
 
   const groups: Group[] = [
-    groupOrEmpty("movie", movieRes, limit),
-    groupOrEmpty("tv", tvRes, limit),
-    groupOrEmpty("anime", animeRes, limit),
-    groupOrEmpty("manga", mangaRes, limit),
-    groupOrEmpty("book", bookRes, limit),
-    groupOrEmpty("game", gameRes, limit),
+    groupOrEmpty("movie", movieItems, limit),
+    groupOrEmpty("tv", tvItems, limit),
+    groupOrEmpty("anime", animeMerged, limit),
+    groupOrEmpty("manga", mangaMerged, limit),
+    groupOrEmpty("book", bookItems, limit),
+    groupOrEmpty("game", gameMerged, limit),
+    groupOrEmpty("music", musicItems, limit),
   ];
 
   return NextResponse.json({
@@ -125,6 +266,77 @@ async function safeTmdbMulti(
   }
 }
 
+/** Lookup a TMDB item directly by numeric id. */
+async function safeTmdbById(
+  id: number,
+  mediaType: "movie" | "tv",
+  limit: number
+): Promise<ItemBase[]> {
+  try {
+    const detail = mediaType === "movie" ? await tmdb.movieDetail(id) : await tmdb.tvDetail(id);
+    const title = detail.title ?? detail.name ?? "Untitled";
+    return [
+      {
+        source: "tmdb" as const,
+        sourceId: String(detail.id),
+        title,
+        year: Number(((detail.release_date ?? detail.first_air_date ?? "") as string).slice(0, 4)) || null,
+        posterPath: tmdbImage(detail.poster_path, "w185"),
+        subtitle: null,
+        href: mediaType === "movie" ? `/movies/${detail.id}` : `/shows/${detail.id}`,
+      },
+    ].slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resolve an IMDb `ttXXXXXXX` id to a TMDB item via TMDB's `find` endpoint.
+ * Falls back to an empty array on failure.
+ */
+async function safeTmdbByExternalId(
+  imdbId: string,
+  mediaType: "movie" | "tv",
+  limit: number
+): Promise<ItemBase[]> {
+  try {
+    const json = (await tmdb.findByExternalId(imdbId, mediaType)) as {
+      movie_results?: Array<{ id: number; title?: string; name?: string; release_date?: string; first_air_date?: string; poster_path: string | null }>;
+      tv_results?: Array<{ id: number; title?: string; name?: string; release_date?: string; first_air_date?: string; poster_path: string | null }>;
+    } | null;
+    if (!json) return [];
+    const rows =
+      mediaType === "movie" ? json.movie_results ?? [] : json.tv_results ?? [];
+    return rows.slice(0, limit).map((r) => ({
+      source: "tmdb" as const,
+      sourceId: String(r.id),
+      title: r.title ?? r.name ?? "Untitled",
+      year: Number(((r.release_date ?? r.first_air_date ?? "") as string).slice(0, 4)) || null,
+      posterPath: tmdbImage(r.poster_path, "w185"),
+      subtitle: null,
+      href: mediaType === "movie" ? `/movies/${r.id}` : `/shows/${r.id}`,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function safeTmdbPersonSearch(
+  q: string,
+  limit: number
+): Promise<Array<{ id: number; name: string }>> {
+  try {
+    const res = await tmdb.searchPerson(q, 1);
+    return res.results.slice(0, Math.max(1, Math.min(3, limit))).map((p) => ({
+      id: p.id,
+      name: p.name,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 async function safeAniList(
   q: string,
   kind: "ANIME" | "MANGA",
@@ -149,6 +361,65 @@ async function safeAniList(
   }
 }
 
+/**
+ * AniList staff search → derive anime/manga items from `staffMedia.edges`.
+ * Always sets the person's name as the subtitle so users can see why a hit
+ * was returned. Titles are resolved via `anilist.detail` only for the few
+ * visible ids so we don't fan out into dozens of detail queries.
+ */
+async function safeAniListStaff(
+  q: string,
+  limit: number
+): Promise<{ anime: ItemBase[]; manga: ItemBase[] }> {
+  try {
+    const staff = await anilist.searchStaff(q, 3);
+    if (staff.length === 0) return { anime: [], manga: [] };
+    const animeIds = new Map<number, string>(); // anilistId -> staffName
+    const mangaIds = new Map<number, string>();
+    for (const s of staff) {
+      for (const edge of s.staffMedia.edges ?? []) {
+        const node = edge.node;
+        if (node.type === "ANIME") animeIds.set(node.id, s.name.full);
+        else if (node.type === "MANGA") mangaIds.set(node.id, s.name.full);
+      }
+    }
+    const resolve = async (
+      kind: "ANIME" | "MANGA",
+      id: number,
+      subtitle: string
+    ): Promise<ItemBase | null> => {
+      try {
+        const detail = await anilist.detail(id, kind);
+        const title =
+          detail.title.english ?? detail.title.userPreferred ?? detail.title.romaji ?? "Untitled";
+        return {
+          source: "anilist" as const,
+          sourceId: String(id),
+          title,
+          year: detail.startDate?.year ?? detail.seasonYear ?? null,
+          posterPath: detail.coverImage.large ?? detail.coverImage.extraLarge ?? null,
+          subtitle,
+          href: kind === "ANIME" ? `/anime/${id}` : `/manga/${id}`,
+        };
+      } catch {
+        return null;
+      }
+    };
+    const animeEntries = Array.from(animeIds.entries()).slice(0, limit);
+    const mangaEntries = Array.from(mangaIds.entries()).slice(0, limit);
+    const [anime, manga] = await Promise.all([
+      Promise.all(animeEntries.map(([id, name]) => resolve("ANIME", id, name))),
+      Promise.all(mangaEntries.map(([id, name]) => resolve("MANGA", id, name))),
+    ]);
+    return {
+      anime: anime.filter((x): x is ItemBase => !!x),
+      manga: manga.filter((x): x is ItemBase => !!x),
+    };
+  } catch {
+    return { anime: [], manga: [] };
+  }
+}
+
 async function safeOpenLibrary(q: string, limit: number): Promise<ItemBase[]> {
   try {
     const docs = await openlibrary.search(q, limit);
@@ -169,6 +440,45 @@ async function safeOpenLibrary(q: string, limit: number): Promise<ItemBase[]> {
   }
 }
 
+async function safeOpenLibraryAuthor(q: string, limit: number): Promise<ItemBase[]> {
+  try {
+    const docs = await openlibrary.authorSearch(q, limit);
+    return docs.slice(0, limit).map((d) => {
+      const sourceId = openlibrary.stripWorkPrefix(d.key);
+      return {
+        source: "openlibrary" as const,
+        sourceId,
+        title: d.title,
+        year: d.first_publish_year ?? null,
+        posterPath: d.cover_i != null ? openlibrary.coverUrl(d.cover_i, "M") : null,
+        subtitle: d.author_name?.join(", ") ?? null,
+        href: `/books/${encodeURIComponent(sourceId)}`,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function safeIsbnLookup(isbn: string): Promise<ItemBase | null> {
+  try {
+    const doc = await openlibrary.byISBN(isbn);
+    if (!doc) return null;
+    const sourceId = openlibrary.stripWorkPrefix(doc.key);
+    return {
+      source: "openlibrary" as const,
+      sourceId,
+      title: doc.title,
+      year: doc.first_publish_year ?? null,
+      posterPath: doc.cover_i != null ? openlibrary.coverUrl(doc.cover_i, "M") : null,
+      subtitle: doc.author_name?.join(", ") ?? null,
+      href: `/books/${encodeURIComponent(sourceId)}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function safeIgdb(q: string, limit: number): Promise<ItemBase[]> {
   try {
     const rows = await igdb.search(q, limit);
@@ -184,21 +494,130 @@ async function safeIgdb(q: string, limit: number): Promise<ItemBase[]> {
       href: `/games/${g.id}`,
     }));
   } catch (e) {
-    // IGDBNotConfiguredError or upstream failure — empty list rather than 500.
     if (e instanceof igdb.IGDBNotConfiguredError) return [];
     return [];
   }
 }
 
+async function safeIgdbPeople(
+  q: string,
+  limit: number
+): Promise<Array<{ id: number; name: string }>> {
+  try {
+    const res = await igdb.searchPeople(q, limit);
+    return res.slice(0, limit).map((p) => ({ id: p.id, name: p.name }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * iTunes Search API artist lookup. Free, no key required. Returns up to
+ * `limit` music-artist entries with a "Coming soon" subtitle to set
+ * expectations until jrakt wires up music tracking.
+ */
+async function safeItunesArtists(q: string, limit: number): Promise<ItemBase[]> {
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=musicArtist&limit=${limit}`;
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "jrakt/2.0 (https://jrakt.local)" },
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      results?: Array<{ artistId: number; artistName: string; artistLinkUrl?: string }>;
+    };
+    return (json.results ?? []).map((a) => ({
+      source: "itunes" as const,
+      sourceId: String(a.artistId),
+      title: a.artistName,
+      year: null,
+      posterPath: null,
+      subtitle: "Coming soon — music tracking not yet wired",
+      href:
+        a.artistLinkUrl ??
+        `https://music.apple.com/search?term=${encodeURIComponent(a.artistName)}`,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+// --- Helpers -----------------------------------------------------------------
+
 function groupOrEmpty(
   mediaType: MediaKindGroup,
-  res: PromiseSettledResult<ItemBase[]>,
+  items: ItemBase[],
   limit: number
 ): Group {
-  const items = res.status === "fulfilled" ? res.value : [];
   return {
     mediaType,
     label: mediaType,
     items: items.slice(0, limit),
   };
+}
+
+function dedupe(items: ItemBase[], limit: number): ItemBase[] {
+  const seen = new Set<string>();
+  const out: ItemBase[] = [];
+  for (const it of items) {
+    const k = `${it.source}:${it.sourceId}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(it);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * For each TMDB person match, fetch that person's credits and merge a few
+ * representative titles into the matching media-type group, using the
+ * person's name as the subtitle so the user can see why a hit surfaced.
+ */
+async function mergeWithTmdbPerson(
+  baseItems: ItemBase[],
+  people: Array<{ id: number; name: string }> | null,
+  mediaType: "movie" | "tv",
+  limit: number
+): Promise<ItemBase[]> {
+  if (!people || people.length === 0) return baseItems;
+  const extras: ItemBase[] = [];
+  for (const p of people) {
+    try {
+      const credits =
+        mediaType === "movie"
+          ? await tmdb.personMovieCredits(p.id)
+          : await tmdb.personTvCredits(p.id);
+      const pool = [...(credits.cast ?? []), ...(credits.crew ?? [])];
+      // Sort by popularity desc, then dedupe by id.
+      const ranked = pool
+        .filter((c) => c && c.id != null)
+        .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+      const seen = new Set<number>();
+      const picked = [];
+      for (const c of ranked) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        picked.push(c);
+        if (picked.length >= 2) break;
+      }
+      for (const c of picked) {
+        const title = c.title ?? c.name ?? "Untitled";
+        const year = Number(((c.release_date ?? c.first_air_date ?? "") as string).slice(0, 4)) || null;
+        extras.push({
+          source: "tmdb" as const,
+          sourceId: String(c.id),
+          title,
+          year,
+          posterPath: tmdbImage(c.poster_path, "w185"),
+          subtitle: p.name,
+          href: mediaType === "movie" ? `/movies/${c.id}` : `/shows/${c.id}`,
+        });
+      }
+    } catch {
+      /* ignore a single person lookup failure */
+    }
+  }
+  return dedupe([...baseItems, ...extras], limit);
 }

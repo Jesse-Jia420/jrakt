@@ -87,6 +87,18 @@ export async function search(
   return json.docs ?? [];
 }
 
+/**
+ * Search by author. Uses OpenLibrary's `author:` field scoping so the
+ * global search can resolve a query like "Octavia Butler" to her books.
+ */
+export async function authorSearch(author: string, limit = 20): Promise<OpenLibraryDoc[]> {
+  const trimmed = author.trim();
+  if (!trimmed) return [];
+  const url = `${BASE}/search.json?q=${encodeURIComponent(`author:${trimmed}`)}&limit=${limit}`;
+  const json = await olFetch<OpenLibrarySearchResponse>(url, 3600);
+  return json.docs ?? [];
+}
+
 /** Lookup by ISBN. Returns the first matching doc, or null. */
 export async function byISBN(isbn: string): Promise<OpenLibraryDoc | null> {
   const cleaned = isbn.replace(/[^0-9Xx]/g, "");

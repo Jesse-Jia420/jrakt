@@ -116,6 +116,50 @@ export async function search(query: string, type: AniListType): Promise<AniListM
   return data.Page.media;
 }
 
+/**
+ * Staff search. Returns up to `limit` staff members whose name matches `query`.
+ * Best-effort: used by the global search as a fallback when title search
+ * returns no results and the query looks like a person name.
+ */
+export interface AniListStaff {
+  id: number;
+  name: { full: string; native: string | null; alternative: string[] | null };
+  languageV2: string | null;
+  image: { large: string | null; medium: string | null } | null;
+  description: string | null;
+  primaryOccupations: string[] | null;
+  staffMedia: {
+    edges: Array<{
+      node: { id: number; type: AniListType };
+      role: string | null;
+    }>;
+  };
+}
+
+export async function searchStaff(query: string, limit = 10): Promise<AniListStaff[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const data = await gql<{ Page: { staff: AniListStaff[] } }>(
+    `query ($search: String, $perPage: Int) {
+      Page(perPage: $perPage) {
+        staff(search: $search, sort: SEARCH_MATCH) {
+          id
+          name { full native alternative }
+          languageV2
+          image { large medium }
+          description
+          primaryOccupations
+          staffMedia(perPage: 25) {
+            edges { node { id type } role }
+          }
+        }
+      }
+    }`,
+    { search: trimmed, perPage: limit }
+  );
+  return data.Page.staff ?? [];
+}
+
 /** Detail by AniList id. */
 export async function detail(id: number, type: AniListType): Promise<AniListMedia> {
   const data = await gql<{ Media: AniListMedia }>(

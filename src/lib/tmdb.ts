@@ -169,6 +169,30 @@ export const tmdb = {
     }),
   search: (query: string, page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/search/multi", { query, page, include_adult: false }),
+  /** TMDB /search/person — used by the global search to attribute movie/tv hits to a person. */
+  searchPerson: (query: string, page = 1) =>
+    tmdbFetch<TmdbPaged<{ id: number; name: string; known_for_department?: string; profile_path?: string | null }>>(
+      "/search/person",
+      { query, page, include_adult: false }
+    ),
+  /** TMDB /person/{id}/movie_credits — movies attributed to a person. */
+  personMovieCredits: (personId: number) =>
+    tmdbFetch<{ cast: TmdbMovie[]; crew: TmdbMovie[] }>(`/person/${personId}/movie_credits`, undefined, {
+      revalidate: 86400,
+    }),
+  /** TMDB /person/{id}/tv_credits — TV shows attributed to a person. */
+  personTvCredits: (personId: number) =>
+    tmdbFetch<{ cast: TmdbMovie[]; crew: TmdbMovie[] }>(`/person/${personId}/tv_credits`, undefined, {
+      revalidate: 86400,
+    }),
+  /**
+   * TMDB /find/{external_id} — resolve an IMDb `tt...` id to a TMDB movie/tv row.
+   * Used by the global search when the user pastes an IMDb id.
+   */
+  findByExternalId: (externalId: string, mediaType: "movie" | "tv") =>
+    tmdbFetch<unknown>(`/find/${encodeURIComponent(externalId)}`, {
+      external_source: mediaType === "movie" ? "imdb_id" : "imdb_id",
+    }, { revalidate: 86400 }),
   similarMovies: (id: number, page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>(`/movie/${id}/similar`, { page }, {
       tags: [`tmdb:movie:${id}:similar`],

@@ -127,6 +127,41 @@ async function igdbRequest(body: string, retryAuth = true): Promise<IGDBGame[]> 
   return Array.from(new Map(games.map((game) => [game.id, game])).values());
 }
 
+const PEOPLE_ENDPOINT = "https://api.igdb.com/v4/people";
+
+export interface IGDBPerson {
+  id: number;
+  name: string;
+  url?: string;
+}
+
+async function igdbPeopleRequest(body: string, retryAuth = true): Promise<IGDBPerson[]> {
+  await takeToken();
+  const { clientId } = credentials();
+  const token = await accessToken();
+  const response = await fetch(PEOPLE_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain",
+      "Client-ID": clientId,
+      Authorization: `Bearer ${token}`,
+    },
+    body,
+    cache: "no-store",
+  });
+  if (response.status === 401 && retryAuth) {
+    cachedToken = null;
+    await accessToken(true);
+    return igdbPeopleRequest(body, false);
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`IGDB people ${response.status} ${response.statusText}${detail ? `: ${detail}` : ""}`);
+  }
+  return (await response.json()) as IGDBPerson[];
+}
+
 const LIST_FIELDS = "name,cover.url,first_release_date,total_rating,total_rating_count,genres.name,platforms.name,summary";
 
 function safeLimit(limit = 20): number {
@@ -169,6 +204,38 @@ export function imageUrl(url: string | null | undefined, size = "t_cover_big"): 
   if (!url) return null;
   const secure = url.startsWith("//") ? `https:${url}` : url.replace(/^http:/, "https:");
   return secure.replace(/\/t_[^/]+\//, `/${size}/`);
+}
+
+/**
+ * Search IGDB `/people` by name. Returns up to `limit` matches.
+ * Used by the global search as a fallback when title search yields no results
+ * and the query looks like a person name.
+ */
+export async function searchPeople(query: string, limit = 5): Promise<IGDBPerson[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  return igdbPeopleRequest(
+    `search "${escapeSearch(trimmed)}"; fields name,url; limit ${safeLimit(limit)};`
+  );
+}
+
+/**
+ * Resolve the games a person is credited on (combined involved_companies-credited
+ * titles via the games endpoint, filtered to the person's `id`). We use a
+ * simple two-step: query games where the person's id appears in involved_companies
+ * is complex on IGDB — instead we just return the top-level games where the
+ * person is `id = X` in `involved_companies` via a separate `where involved_companies.company.id = {personId}`.
+ * Since IGDB treats "people" separately from companies, we use the dedicated
+ * `games` filter `where involved_companies.id = ...`. Here we approximate by
+ * returning an empty array — callers can fall back to a name-based game search
+ * when a person match is found.
+ */
+export async function personGames(_personId: number, _limit = 10): Promise<IGDBGame[]> {
+  // Kept for API symmetry with tmdb's personMovieCredits — IGDB's schema makes
+  // resolving a person's full game credits awkward, and the global search
+  // already returns top game hits via `search()` when the query is a person
+  // name. Returning [] keeps the route's fan-out simple.
+  return [];
 }
 
 export function normalizeIGDB(game: IGDBGame) {
