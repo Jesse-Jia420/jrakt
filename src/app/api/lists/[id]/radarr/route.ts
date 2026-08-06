@@ -3,13 +3,15 @@ import { hashToken } from "@/lib/sync";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
 import { tmdbImage } from "@/lib/utils";
+import { tmdb } from "@/lib/tmdb";
 
 /**
  * GET /api/lists/[id]/radarr
  *
  * Passive endpoint that exposes a jrakt custom list in a Radarr-compatible
  * shape so Radarr can poll it as an import list (Settings → Lists →
- * Add List → Custom Lists). jrakt never calls Radarr — Radarr polls jrakt.
+ * Add List → StevenLu Custom / Custom Lists). jrakt never calls Radarr —
+ * Radarr polls jrakt.
  *
  * Auth: one of the user's existing SyncTokens, supplied as either
  *   ?token=jkt_xxx    (URL query param, easiest to paste into Radarr)
@@ -17,23 +19,27 @@ import { tmdbImage } from "@/lib/utils";
  *
  * Ownership: the resolved token's user MUST own the list — otherwise 403.
  *
- * Response format (array of objects, sorted by position):
+ * Response format — MUST match Radarr's StevenLuResponse schema
+ * (src/NzbDrone.Core/ImportLists/StevenLu/StevenLuAPI.cs):
  *   [
  *     { "title": "Movie Title",
- *       "tmdb": 550,
- *       "releaseDate": "1999-10-15",
- *       "year": 1999,
- *       "imdb": null,
- *       "poster_path": "https://image.tmdb.org/t/p/original/xxx.jpg" },
+ *       "imdb_id": "tt0137523",
+ *       "poster_url": "https://image.tmdb.org/t/p/original/xxx.jpg",
+ *       "tmdb": "550" },
  *     ...
  *   ]
  *
+ * Radarr's StevenLuParser only reads `title` + `imdb_id`. Without a
+ * non-empty `imdb_id` every entry is dropped and Radarr reports
+ * "No results were returned from your import list".
+ *
  * Only mediaType === "movie" entries are included (Radarr only handles movies).
- * TV entries in mixed lists are silently skipped.
+ * TV entries in mixed lists are silently skipped. Movies whose IMDb id
+ * cannot be resolved from TMDB are also skipped (logged via response
+ * header X-Jrakt-Skipped).
  *
  * Rate limited: 60 req/min/user (same bucket as /api/sync/*).
  *
- * Radarr consumption: Settings → Lists → Add List → Custom Lists → paste URL.
  * Docs: docs/radarr-sync.md
  */
 
@@ -46,6 +52,17 @@ async function resolveToken(raw: string) {
     where: { tokenHash: hash },
     select: { id: true, userId: true },
   });
+}
+
+/** Resolve IMDb id for a TMDB movie. Cached by Next fetch revalidate. */
+async function resolveImdbId(tmdbId: number): Promise<string | null> {
+  try {
+    const detail = await tmdb.movieDetail(tmdbId);
+    const id = detail.imdb_id?.trim();
+    return id && id.startsWith("tt") ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function GET(
@@ -96,8 +113,6 @@ export async function GET(
               tmdbId: true,
               mediaType: true,
               title: true,
-              releaseDate: true,
-              year: true,
               posterPath: true,
             },
           },
@@ -113,34 +128,51 @@ export async function GET(
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
+  // Shape required by Radarr StevenLuParser / StevenLuResponse.
   type RadarrItem = {
     title: string;
-    tmdb: number;
-    releaseDate: string | null;
-    year: number | null;
-    imdb: string | null;
-    poster_path: string | null;
+    imdb_id: string;
+    poster_url: string | null;
+    /** Extra: string TMDB id for tools that read it (ignored by StevenLu). */
+    tmdb: string;
   };
 
+  const movieEntries = list.entries.filter((e) => e.mediaItem.mediaType === "movie");
+
+  // Resolve IMDb ids with bounded concurrency so a 200-item list doesn't
+  // stampede TMDB. Next fetch cache (revalidate: 86400 on movieDetail)
+  // makes repeat Radarr polls cheap.
+  const CONCURRENCY = 8;
   const items: RadarrItem[] = [];
-  for (const entry of list.entries) {
-    const m = entry.mediaItem;
-    // Radarr only handles movies. Silently skip TV entries.
-    if (m.mediaType !== "movie") continue;
-    items.push({
-      title: m.title,
-      tmdb: m.tmdbId,
-      releaseDate: m.releaseDate ?? null,
-      year: m.year ?? null,
-      imdb: null, // jrakt doesn't store IMDb ids; Radarr falls back to TMDB lookup.
-      poster_path: tmdbImage(m.posterPath, "original"),
-    });
+  let skippedNoImdb = 0;
+
+  for (let i = 0; i < movieEntries.length; i += CONCURRENCY) {
+    const chunk = movieEntries.slice(i, i + CONCURRENCY);
+    const resolved = await Promise.all(
+      chunk.map(async (entry) => {
+        const m = entry.mediaItem;
+        const imdbId = await resolveImdbId(m.tmdbId);
+        if (!imdbId) return null;
+        return {
+          title: m.title,
+          imdb_id: imdbId,
+          poster_url: tmdbImage(m.posterPath, "original"),
+          tmdb: String(m.tmdbId),
+        } satisfies RadarrItem;
+      }),
+    );
+    for (const item of resolved) {
+      if (item) items.push(item);
+      else skippedNoImdb += 1;
+    }
   }
 
   return NextResponse.json(items, {
     headers: {
-      // Tell Radarr (and any intermediate cache) this is fresh per-request.
       "Cache-Control": "no-store",
+      "X-Jrakt-Movies": String(movieEntries.length),
+      "X-Jrakt-Returned": String(items.length),
+      "X-Jrakt-Skipped-No-Imdb": String(skippedNoImdb),
     },
   });
 }
