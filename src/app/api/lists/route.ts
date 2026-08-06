@@ -11,6 +11,12 @@ import { findMediaItem, findMediaItemByTmdb, type MediaSource } from "@/lib/medi
  * MediaActions "Add to list" popover so we can show a disabled "✓ In list"
  * state and a "+ Add" button otherwise.
  *
+ * Also returns a `systemDefault` row when the requested media type has an
+ * implicit "default watchlist" (currently `movie` and `tv`). The system
+ * default is just the user's `WatchlistItem` rows for that mediaType — but
+ * in the popover it surfaces as the first toggleable row, so users can
+ * add/remove the current item without having to open `/watchlist`.
+ *
  * Auth: session-based via auth().
  * 401 if unauthenticated.
  */
@@ -35,22 +41,37 @@ export async function GET(req: Request) {
     mediaItemId = media?.id ?? null;
   }
 
-  const lists = await prisma.customList.findMany({
-    where: { userId: session.user.id },
-    orderBy: { createdAt: "desc" },
-    include: {
-      _count: { select: { entries: true } },
-      ...(mediaItemId
-        ? {
-            entries: {
-              where: { mediaItemId },
-              select: { id: true },
-              take: 1,
-            },
-          }
-        : {}),
-    },
-  });
+  const [lists, defaultCount, inDefault] = await Promise.all([
+    prisma.customList.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "desc" },
+      include: {
+        _count: { select: { entries: true } },
+        ...(mediaItemId
+          ? {
+              entries: {
+                where: { mediaItemId },
+                select: { id: true },
+                take: 1,
+              },
+            }
+          : {}),
+      },
+    }),
+    // Only movie + tv have a system default watchlist today.
+    mediaType === "movie" || mediaType === "tv"
+      ? prisma.watchlistItem.count({
+          where: { userId: session.user.id, mediaItem: { mediaType } },
+        })
+      : Promise.resolve(null),
+    // Is the current item already on the implicit default watchlist?
+    mediaItemId && (mediaType === "movie" || mediaType === "tv")
+      ? prisma.watchlistItem.findFirst({
+          where: { userId: session.user.id, mediaItemId },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
 
   type EntryWithId = { id: string };
   type ListRow = {
@@ -60,6 +81,7 @@ export async function GET(req: Request) {
     isPublic: boolean;
     itemCount: number;
     containsCurrent: boolean;
+    isSystem?: boolean;
   };
 
   const result: ListRow[] = lists.map((l) => {
@@ -77,5 +99,22 @@ export async function GET(req: Request) {
     };
   });
 
-  return NextResponse.json({ lists: result });
+  // System default watchlist row (movie / tv only). The popover treats this
+  // as a first-class toggleable list — the only difference from a custom
+  // list is the visual badge + the dedicated toggle path (addToWatchlist /
+  // removeFromWatchlist).
+  let systemDefault: ListRow | null = null;
+  if (mediaType === "movie" || mediaType === "tv") {
+    systemDefault = {
+      id: "__default__",
+      name: mediaType === "movie" ? "Movies: Watchlist" : "TV: Watchlist",
+      description: null,
+      isPublic: false,
+      itemCount: defaultCount ?? 0,
+      containsCurrent: Boolean(inDefault),
+      isSystem: true,
+    };
+  }
+
+  return NextResponse.json({ lists: result, systemDefault });
 }

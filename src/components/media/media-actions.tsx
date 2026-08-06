@@ -11,6 +11,7 @@ import {
   addToWatchlist,
   markWatched,
   rateMedia,
+  removeFromWatchlist,
   upsertReview,
 } from "@/app/(app)/actions";
 import { addMediaToList, createListWithMedia } from "@/app/(app)/lists/actions";
@@ -31,6 +32,7 @@ interface UserList {
   isPublic: boolean;
   itemCount: number;
   containsCurrent: boolean;
+  isSystem?: boolean;
 }
 
 export function MediaActions(props: MediaActionsProps) {
@@ -173,6 +175,8 @@ export function AddToListPopover({
   const [open, setOpen] = useState(false);
   const [inList, setInList] = useState(inWatchlist);
   const [lists, setLists] = useState<UserList[] | null>(null);
+  const [systemDefault, setSystemDefault] = useState<UserList | null>(null);
+  const [togglingDefault, setTogglingDefault] = useState(false);
   const [loading, setLoading] = useState(false);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [creatingMode, setCreatingMode] = useState(false);
@@ -190,14 +194,18 @@ export function AddToListPopover({
     fetch(`/api/lists?tmdbId=${encodeURIComponent(sourceId ?? String(tmdbId))}&mediaType=${mediaType}`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as { lists: UserList[] };
+        return (await res.json()) as { lists: UserList[]; systemDefault: UserList | null };
       })
       .then((data) => {
-        if (!cancelled) setLists(data.lists);
+        if (!cancelled) {
+          setLists(data.lists);
+          setSystemDefault(data.systemDefault);
+        }
       })
       .catch((e) => {
         if (!cancelled) {
           setLists([]);
+          setSystemDefault(null);
           push({ title: tt("couldNotLoadLists"), description: String(e), variant: "danger" });
         }
       })
@@ -208,6 +216,42 @@ export function AddToListPopover({
       cancelled = true;
     };
   }, [open, tmdbId, sourceId, mediaType, push]);
+
+  // Toggle the system default watchlist (movie/tv only). Reuses
+  // addToWatchlist / removeFromWatchlist — the same actions the main
+  // "Add to Watchlist" button uses — so optimistic state stays consistent.
+  function handleToggleDefault() {
+    if (!systemDefault || togglingDefault) return;
+    const isIn = systemDefault.containsCurrent;
+    setTogglingDefault(true);
+    if (isIn) {
+      setSystemDefault((cur) => (cur ? { ...cur, containsCurrent: false } : cur));
+      removeFromWatchlist({ tmdbId, mediaType: mediaType as "movie" | "tv" })
+        .then(() => {
+          push({ title: tt("removedFromWatchlist"), variant: "leaf" });
+        })
+        .catch((e) => {
+          setSystemDefault((cur) => (cur ? { ...cur, containsCurrent: true } : cur));
+          push({ title: tt("failed"), description: String(e), variant: "danger" });
+        })
+        .finally(() => setTogglingDefault(false));
+    } else {
+      setSystemDefault((cur) =>
+        cur ? { ...cur, containsCurrent: true, itemCount: cur.itemCount + 1 } : cur
+      );
+      addToWatchlist({ tmdbId, mediaType: mediaType as "movie" | "tv" })
+        .then(() => {
+          push({ title: tt("addedToWatchlist"), variant: "leaf" });
+        })
+        .catch((e) => {
+          setSystemDefault((cur) =>
+            cur ? { ...cur, containsCurrent: false, itemCount: Math.max(0, cur.itemCount - 1) } : cur
+          );
+          push({ title: tt("failed"), description: String(e), variant: "danger" });
+        })
+        .finally(() => setTogglingDefault(false));
+    }
+  }
 
   function handleAdd(listId: string) {
     if (addingId) return;
@@ -334,12 +378,80 @@ export function AddToListPopover({
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {tc("loading")}
               </div>
-            ) : lists && lists.length === 0 ? (
+            ) : lists && lists.length === 0 && !systemDefault ? (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">
                 {tl("empty")}
               </div>
             ) : (
               <ul className="space-y-1">
+                {systemDefault && (
+                  <li
+                    className="group flex items-start gap-3 rounded-md border border-dashed border-border/60 bg-muted/30 px-2 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <Eye className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <p
+                          className="truncate text-sm font-medium"
+                          title={systemDefault.name}
+                        >
+                          {systemDefault.name}
+                        </p>
+                        <span
+                          className="shrink-0 rounded-full bg-background px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground ring-1 ring-border"
+                          title={tl("systemBadge")}
+                        >
+                          {tl("systemBadge")}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                          {systemDefault.itemCount}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="shrink-0 self-center">
+                      {systemDefault.containsCurrent ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={togglingDefault}
+                          onClick={handleToggleDefault}
+                          className="h-7 px-2 text-xs"
+                          aria-label={`Remove from ${systemDefault.name}`}
+                        >
+                          {togglingDefault ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-leaf" />
+                              {ta("inWatchlist")}
+                            </>
+                          )}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={togglingDefault}
+                          onClick={handleToggleDefault}
+                          className="h-7 px-2 text-xs"
+                          aria-label={`Add to ${systemDefault.name}`}
+                        >
+                          {togglingDefault ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5" />
+                              {ta("addToWatchlist")}
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                )}
+                {systemDefault && lists && lists.length > 0 && (
+                  <li aria-hidden className="my-1 ml-2 mr-2 border-t border-border" />
+                )}
                 {(lists ?? []).map((list) => (
                   <li
                     key={list.id}
