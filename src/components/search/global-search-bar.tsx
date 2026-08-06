@@ -66,10 +66,12 @@ export function GlobalSearchBar() {
 
   const [expanded, setExpanded] = React.useState(false);
   const [q, setQ] = React.useState("");
-  const [focused, setFocused] = React.useState(false);
   const [data, setData] = React.useState<GlobalSearchResponse | null>(null);
   const [loading, setLoading] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
+
+  const hasQuery = q.trim().length > 0;
+  const dropdownOpen = expanded && hasQuery;
 
   // Hide entirely on `/me`.
   const hidden = pathname === "/me" || pathname?.startsWith("/me/");
@@ -90,7 +92,7 @@ export function GlobalSearchBar() {
   // Debounced fetch.
   React.useEffect(() => {
     const trimmed = q.trim();
-    if (!trimmed || !expanded || !focused) {
+    if (!trimmed || !expanded) {
       setData(null);
       setLoading(false);
       return;
@@ -118,11 +120,39 @@ export function GlobalSearchBar() {
       clearTimeout(handle);
       setLoading(false);
     };
-  }, [q, expanded, focused]);
+  }, [q, expanded]);
+
+  // While the dropdown is open, freeze the underlying page scroll so the
+  // search overlay behaves like a modal — only the dropdown panel itself
+  // scrolls. Uses the iOS-friendly `position: fixed; top: -scrollYpx` trick
+  // so mobile Safari doesn't bounce-scroll the body.
+  React.useEffect(() => {
+    if (!dropdownOpen) return;
+    const scrollY = window.scrollY;
+    const prev = {
+      position: document.body.style.position,
+      top: document.body.style.top,
+      left: document.body.style.left,
+      right: document.body.style.right,
+      overflow: document.body.style.overflow,
+    };
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.left = "0";
+    document.body.style.right = "0";
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.position = prev.position;
+      document.body.style.top = prev.top;
+      document.body.style.left = prev.left;
+      document.body.style.right = prev.right;
+      document.body.style.overflow = prev.overflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, [dropdownOpen]);
 
   const close = React.useCallback(() => {
     setExpanded(false);
-    setFocused(false);
     setQ("");
     setData(null);
     // If the user landed on a browse view via "Show all" (carrying `q` in
@@ -144,7 +174,6 @@ export function GlobalSearchBar() {
 
   if (hidden) return null;
 
-  const showDropdown = expanded && focused && q.trim().length > 0;
   const totalItems = data?.groups.reduce((acc, g) => acc + g.items.length, 0) ?? 0;
 
   return (
@@ -173,8 +202,6 @@ export function GlobalSearchBar() {
                 ref={inputRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setTimeout(() => setFocused(false), 150)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.preventDefault();
@@ -212,7 +239,7 @@ export function GlobalSearchBar() {
         </div>
 
         {/* Dropdown panel */}
-        {showDropdown && (
+        {dropdownOpen && (
           <div
             className={cn(
               "border-t border-border/60 bg-card/95 backdrop-blur-xl",
