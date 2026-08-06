@@ -120,6 +120,12 @@ export default async function HomePage({
       <section>
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("recentlyWatched")}</h2>
+          <Link
+            href="/history"
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            {t("viewAll")} →
+          </Link>
         </header>
         {feedFiltered.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">

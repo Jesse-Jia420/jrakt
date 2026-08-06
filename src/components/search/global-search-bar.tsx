@@ -5,10 +5,9 @@ import {
   Search,
   X,
   Home,
-  LayoutGrid,
-  History,
-  ListPlus,
   User,
+  Sparkles,
+  Star,
   type LucideIcon,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -168,11 +167,9 @@ function ActiveTabFlank({ href }: { href: string }) {
 function tabFor(href: string): { Icon: LucideIcon; label: string } {
   switch (href) {
     case "/library":
-      return { Icon: LayoutGrid, label: "media" };
+      return { Icon: Sparkles, label: "discover" };
     case "/lists":
-      return { Icon: ListPlus, label: "lists" };
-    case "/history":
-      return { Icon: History, label: "history" };
+      return { Icon: Star, label: "favorites" };
     case "/me":
       return { Icon: User, label: "my" };
     case "/home":
@@ -183,11 +180,13 @@ function tabFor(href: string): { Icon: LucideIcon; label: string } {
 
 /**
  * Maps the current pathname to one of the top-level hub tabs so the
- * bottom-tabs "memory" stays consistent with the active link.
+ * bottom-tabs "memory" stays consistent with the active link. /history
+ * is intentionally NOT in the list — it's accessible via Home →
+ * Watch history, not as a top-level tab.
  */
 function topLevelHref(pathname: string | null): string {
   if (!pathname) return "/home";
-  const hubs = ["/home", "/library", "/lists", "/history", "/me"];
+  const hubs = ["/home", "/library", "/lists", "/me"];
   for (const h of hubs) {
     if (pathname === h || pathname.startsWith(h + "/")) return h;
   }
