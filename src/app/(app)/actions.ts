@@ -121,3 +121,76 @@ export async function deleteHistoryEntry(input: { id: string }) {
   await prisma.watchHistory.delete({ where: { id: input.id } });
   revalidatePath("/history");
 }
+
+/**
+ * Delete a single EpisodeProgress row (TV or anime feed item).
+ *
+ * The feed prefixes the underlying progress id with "tv-" or "anime-" so
+ * we strip that before resolving the row.
+ *
+ * Trade-off: if the user removes the last remaining EpisodeProgress row
+ * for the show, we also remove the parent WatchHistory row(s) so /history
+ * stays in sync. This mirrors the behavior of `markSeasonUnwatched` in
+ * `src/app/(app)/shows/actions.ts`. The user can always re-mark an
+ * episode watched from the show detail page.
+ */
+export async function deleteEpisodeProgress(input: { id: string }) {
+  const userId = await requireUserId();
+  const existing = await prisma.episodeProgress.findUnique({
+    where: { id: input.id },
+    select: { userId: true, mediaItemId: true },
+  });
+  if (!existing || existing.userId !== userId) {
+    throw new Error("not_found");
+  }
+  await prisma.episodeProgress.delete({ where: { id: input.id } });
+
+  const remaining = await prisma.episodeProgress.count({
+    where: { userId, mediaItemId: existing.mediaItemId },
+  });
+  if (remaining === 0) {
+    await prisma.watchHistory.deleteMany({
+      where: { userId, mediaItemId: existing.mediaItemId },
+    });
+  }
+  revalidatePath("/history");
+}
+
+export async function deleteMangaProgress(input: { id: string }) {
+  const userId = await requireUserId();
+  const existing = await prisma.mangaProgress.findUnique({
+    where: { id: input.id },
+    select: { userId: true },
+  });
+  if (!existing || existing.userId !== userId) {
+    throw new Error("not_found");
+  }
+  await prisma.mangaProgress.delete({ where: { id: input.id } });
+  revalidatePath("/history");
+}
+
+export async function deleteBookProgress(input: { id: string }) {
+  const userId = await requireUserId();
+  const existing = await prisma.bookProgress.findUnique({
+    where: { id: input.id },
+    select: { userId: true },
+  });
+  if (!existing || existing.userId !== userId) {
+    throw new Error("not_found");
+  }
+  await prisma.bookProgress.delete({ where: { id: input.id } });
+  revalidatePath("/history");
+}
+
+export async function deleteGameProgress(input: { id: string }) {
+  const userId = await requireUserId();
+  const existing = await prisma.gameProgress.findUnique({
+    where: { id: input.id },
+    select: { userId: true },
+  });
+  if (!existing || existing.userId !== userId) {
+    throw new Error("not_found");
+  }
+  await prisma.gameProgress.delete({ where: { id: input.id } });
+  revalidatePath("/history");
+}

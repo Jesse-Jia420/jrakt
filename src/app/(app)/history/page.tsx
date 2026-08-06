@@ -2,7 +2,14 @@ import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { deleteHistoryEntry, deleteReview } from "../actions";
+import {
+  deleteHistoryEntry,
+  deleteReview,
+  deleteEpisodeProgress,
+  deleteMangaProgress,
+  deleteBookProgress,
+  deleteGameProgress,
+} from "../actions";
 import { FeedRow } from "@/components/feed/feed-row";
 import { getUnifiedFeed, type FeedItem } from "@/lib/feed";
 import type { MediaKind } from "@/lib/media";
@@ -75,15 +82,180 @@ export default async function HistoryPage({
 
   const tType = (key: string) => tc(`kind.${key}`);
 
-  // Map feed-kind → delete strategy. Only `movie_watched` rows live in
-  // `prisma.watchHistory` and can be removed via `deleteHistoryEntry`.
-  // TV / anime / manga / book / game progress live in their own tables and
-  // are intentionally not deletable from this surface.
-  const canDeleteFromHistory = (item: FeedItem): item is FeedItem & { kind: "movie_watched" } =>
-    item.kind === "movie_watched";
-  // The unified feed prefixes the underlying WatchHistory id with "movie-".
-  const unwrapWatchHistoryId = (item: FeedItem): string =>
-    item.id.startsWith("movie-") ? item.id.slice("movie-".length) : item.id;
+  // Per-kind delete wiring. The unified feed prefixes every row id with a
+  // kind tag ("movie-", "tv-", "anime-", "manga-", "book-", "game-"); we
+  // strip that here so each server action receives the raw row id. Each
+  // kind maps to a different delete action because the underlying tables
+  // differ (`movie-` is `watchHistory`, `tv-`/`anime-` share
+  // `episodeProgress`, and `manga-`/`book-`/`game-` each have their own
+  // progress table).
+  const stripPrefix = (prefix: string, id: string): string =>
+    id.startsWith(prefix) ? id.slice(prefix.length) : id;
+
+  const renderDeleteAction = (item: FeedItem): React.ReactNode => {
+    const label = t("deleteEntry");
+    const failedMsg = (err: unknown) =>
+      t("deleteFailed", {
+        error: err instanceof Error ? err.message : "unknown",
+      });
+    switch (item.kind) {
+      case "movie_watched":
+        return (
+          <form
+            action={async () => {
+              "use server";
+              try {
+                await deleteHistoryEntry({
+                  id: stripPrefix("movie-", item.id),
+                });
+              } catch (err) {
+                throw new Error(failedMsg(err));
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              type="submit"
+              aria-label={label}
+              title={label}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </form>
+        );
+      case "tv_episode":
+        return (
+          <form
+            action={async () => {
+              "use server";
+              try {
+                await deleteEpisodeProgress({
+                  id: stripPrefix("tv-", item.id),
+                });
+              } catch (err) {
+                throw new Error(failedMsg(err));
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              type="submit"
+              aria-label={label}
+              title={label}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </form>
+        );
+      case "anime_episode":
+        return (
+          <form
+            action={async () => {
+              "use server";
+              try {
+                await deleteEpisodeProgress({
+                  id: stripPrefix("anime-", item.id),
+                });
+              } catch (err) {
+                throw new Error(failedMsg(err));
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              type="submit"
+              aria-label={label}
+              title={label}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </form>
+        );
+      case "manga_chapter":
+        return (
+          <form
+            action={async () => {
+              "use server";
+              try {
+                await deleteMangaProgress({
+                  id: stripPrefix("manga-", item.id),
+                });
+              } catch (err) {
+                throw new Error(failedMsg(err));
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              type="submit"
+              aria-label={label}
+              title={label}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </form>
+        );
+      case "book_progress":
+        return (
+          <form
+            action={async () => {
+              "use server";
+              try {
+                await deleteBookProgress({
+                  id: stripPrefix("book-", item.id),
+                });
+              } catch (err) {
+                throw new Error(failedMsg(err));
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              type="submit"
+              aria-label={label}
+              title={label}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </form>
+        );
+      case "game_progress":
+        return (
+          <form
+            action={async () => {
+              "use server";
+              try {
+                await deleteGameProgress({
+                  id: stripPrefix("game-", item.id),
+                });
+              } catch (err) {
+                throw new Error(failedMsg(err));
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              type="submit"
+              aria-label={label}
+              title={label}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </form>
+        );
+      case "rating":
+        // Ratings live on the `Rating` table and aren't part of the
+        // "delete this progress row" surface. Surfacing a delete here
+        // would conflict with `deleteRating` (a separate flow).
+        return null;
+    }
+  };
 
   return (
     <div className="space-y-12">
@@ -125,36 +297,7 @@ export default async function HistoryPage({
                     locale={locale === "zh" ? "zh" : "en"}
                     tKind={(k) => tFeedKind(k)}
                     tType={tType}
-                    actions={
-                      canDeleteFromHistory(item) ? (
-                        <form
-                          action={async () => {
-                            "use server";
-                            try {
-                              await deleteHistoryEntry({
-                                id: unwrapWatchHistoryId(item),
-                              });
-                            } catch (err) {
-                              const message =
-                                err instanceof Error ? err.message : "unknown";
-                              throw new Error(
-                                t("deleteFailed", { error: message }),
-                              );
-                            }
-                          }}
-                        >
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            type="submit"
-                            aria-label={t("deleteEntry")}
-                            title={t("deleteEntry")}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </form>
-                      ) : null
-                    }
+                    actions={renderDeleteAction(item)}
                   />
                 ))}
               </ul>
