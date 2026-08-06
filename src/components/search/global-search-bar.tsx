@@ -3,15 +3,15 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Search, X, Loader2, Film, Tv, Sparkles, BookOpen, BookText, Gamepad2 } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Search, X, Loader2, Film, Tv, Sparkles, BookOpen, BookText, Gamepad2, Music } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
-type MediaKindGroup = "movie" | "tv" | "anime" | "manga" | "book" | "game";
+type MediaKindGroup = "movie" | "tv" | "anime" | "manga" | "book" | "game" | "music";
 
 interface SearchItem {
-  source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb" | "itunes";
   sourceId: string;
   title: string;
   year?: number | null;
@@ -39,14 +39,30 @@ const KIND_ICONS: Record<MediaKindGroup, React.ComponentType<{ className?: strin
   manga: BookOpen,
   book: BookText,
   game: Gamepad2,
+  music: Music,
 };
 
-const KIND_ORDER: ReadonlyArray<MediaKindGroup> = ["movie", "tv", "anime", "manga", "book", "game"];
+const KIND_ORDER: ReadonlyArray<MediaKindGroup> = [
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+  "music",
+];
+
+// Music items link out to external URLs; everything else navigates within the app.
+// We render them in the dropdown but skip the "Show all music" pill since it has
+// no in-app browse page yet.
+const MUSIC_KINDS: ReadonlySet<MediaKindGroup> = new Set<MediaKindGroup>(["music"]);
 
 export function GlobalSearchBar() {
   const t = useTranslations("search.global");
   const tCommon = useTranslations("common");
   const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [expanded, setExpanded] = React.useState(false);
   const [q, setQ] = React.useState("");
@@ -109,7 +125,18 @@ export function GlobalSearchBar() {
     setFocused(false);
     setQ("");
     setData(null);
-  }, []);
+    // If the user landed on a browse view via "Show all" (carrying `q` in
+    // the URL), closing the search should drop `q` so the page re-renders
+    // unfiltered. We rewrite the URL to the same path without `q` (and
+    // without `isbn`, which is the books browse's counterpart).
+    if (searchParams?.has("q") || searchParams?.has("isbn")) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("q");
+      params.delete("isbn");
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : (pathname ?? "/"), { scroll: false });
+    }
+  }, [pathname, router, searchParams]);
 
   const onItemClick = React.useCallback(() => {
     close();
@@ -158,19 +185,6 @@ export function GlobalSearchBar() {
                 className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
                 aria-label={t("placeholder")}
               />
-              {q && (
-                <button
-                  type="button"
-                  aria-label="Clear"
-                  onClick={() => {
-                    setQ("");
-                    inputRef.current?.focus();
-                  }}
-                  className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
               <button
                 type="button"
                 aria-label={t("close")}
@@ -271,6 +285,8 @@ function DropdownContent({
         const group = data.groups.find((g) => g.mediaType === kind);
         if (!group || group.items.length === 0) return null;
         const Icon = KIND_ICONS[kind];
+        const showAllHref = `/library?type=${kind}&q=${encodeURIComponent(query)}`;
+        const isMusic = MUSIC_KINDS.has(kind);
         return (
           <div key={kind} className="border-b border-border/40 last:border-b-0">
             <div className="flex items-center justify-between px-3 pb-1 pt-2">
@@ -278,47 +294,54 @@ function DropdownContent({
                 <Icon className="h-3 w-3" />
                 {t(`section.${kind}`)}
               </div>
-              <Link
-                href={`/library?type=${kind}&q=${encodeURIComponent(query)}`}
-                onClick={onItemClick}
-                className="text-[11px] text-primary hover:underline"
-              >
-                {t("showAll", { kind: t(`section.${kind}`) })}
-              </Link>
+              {!isMusic && (
+                <Link
+                  href={showAllHref}
+                  onClick={onItemClick}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  {t("showAll", { kind: t(`section.${kind}`) })}
+                </Link>
+              )}
             </div>
             <ul className="px-1 pb-1">
-              {group.items.map((it) => (
-                <li key={`${it.source}-${it.sourceId}`}>
-                  <Link
-                    href={it.href}
-                    onClick={onItemClick}
-                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted"
-                  >
-                    <div className="relative h-[42px] w-[28px] flex-none overflow-hidden rounded bg-ink-800 ring-1 ring-white/5">
-                      {it.posterPath ? (
-                        <Image
-                          src={it.posterPath}
-                          alt={it.title}
-                          fill
-                          sizes="28px"
-                          className="object-cover"
-                          unoptimized
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center p-0.5 text-center text-[8px] text-muted-foreground">
-                          {it.title.slice(0, 4)}
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{it.title}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {[it.year, it.subtitle].filter(Boolean).join(" · ") || "—"}
-                      </p>
-                    </div>
-                  </Link>
-                </li>
-              ))}
+              {group.items.map((it) => {
+                const isExternal = it.source === "itunes" || /^https?:\/\//.test(it.href);
+                return (
+                  <li key={`${it.source}-${it.sourceId}`}>
+                    <Link
+                      href={it.href}
+                      onClick={onItemClick}
+                      target={isExternal ? "_blank" : undefined}
+                      rel={isExternal ? "noopener noreferrer" : undefined}
+                      className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted"
+                    >
+                      <div className="relative h-[42px] w-[28px] flex-none overflow-hidden rounded bg-ink-800 ring-1 ring-white/5">
+                        {it.posterPath ? (
+                          <Image
+                            src={it.posterPath}
+                            alt={it.title}
+                            fill
+                            sizes="28px"
+                            className="object-cover"
+                            unoptimized
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center p-0.5 text-center text-[8px] text-muted-foreground">
+                            {it.title.slice(0, 4)}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{it.title}</p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {[it.year, it.subtitle].filter(Boolean).join(" · ") || "—"}
+                        </p>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         );
