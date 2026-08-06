@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LayoutGrid, History, ListPlus, User } from "lucide-react";
+import { Home, LayoutGrid, History, ListPlus, User } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
 import { GlobalSearchBar } from "@/components/search/global-search-bar";
@@ -8,6 +8,7 @@ import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { getTranslations } from "next-intl/server";
 
 const navItems = [
+  { href: "/home", label: "home", icon: Home },
   { href: "/library", label: "media", icon: LayoutGrid },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },

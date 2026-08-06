@@ -95,9 +95,9 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   return (
     <article className="space-y-8">
       {/* Hero */}
-      <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg">
+      <div className="relative -mx-4 sm:mx-0 sm:rounded-lg">
         {backdrop && (
-          <div className="absolute inset-0">
+          <div className="absolute inset-0 overflow-hidden sm:rounded-lg">
             <Image
               src={backdrop}
               alt=""

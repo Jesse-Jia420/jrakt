@@ -142,9 +142,9 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
 
   return (
     <article className="space-y-8">
-      <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg">
+      <div className="relative -mx-4 sm:mx-0 sm:rounded-lg">
         {backdrop && (
-          <div className="absolute inset-0">
+          <div className="absolute inset-0 overflow-hidden sm:rounded-lg">
             <Image src={backdrop} alt="" fill sizes="100vw" className="object-cover opacity-40" />
             <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
           </div>

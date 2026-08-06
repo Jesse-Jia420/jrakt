@@ -1,0 +1,342 @@
+import Link from "next/link";
+import { auth } from "@/lib/auth";
+import { getTranslations } from "next-intl/server";
+import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
+import {
+  PosterCard,
+  type PosterCardData,
+} from "@/components/poster/poster-card";
+import { getUnifiedFeed, getUnifiedUpNext } from "@/lib/feed";
+import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
+import { tmdbImage } from "@/lib/utils";
+import type { MediaKind } from "@/lib/media";
+
+export const dynamic = "force-dynamic";
+
+const ALLOWED: ReadonlyArray<MediaKind> = [
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+];
+
+function parseType(value: string | undefined): TypeTabsActive {
+  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
+    ? (value as MediaKind)
+    : "all";
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams?: { type?: string };
+}) {
+  const active = parseType(searchParams?.type);
+  const session = await auth();
+  const t = await getTranslations("home");
+
+  if (!session?.user?.id) {
+    return (
+      <div className="space-y-6">
+        <header>
+          <h1 className="font-serif text-3xl">{t("title")}</h1>
+        </header>
+        <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
+          <p className="text-muted-foreground">{t("signIn")}</p>
+          <Link
+            href="/sign-in"
+            className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
+          >
+            {t("openApp")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Pull all three data sources in parallel; cap each.
+  const [upNextRaw, feedRaw, recsRaw] = await Promise.all([
+    getUnifiedUpNext(session.user.id, 30),
+    getUnifiedFeed(session.user.id, { limit: 30 }),
+    getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
+  ]);
+
+  // Filter by selected type if not "all".
+  const filterType = (kind: MediaKind | string) =>
+    active === "all" ? true : kind === active;
+
+  // --- Up Next row (mixed types) ---
+  const upNextFiltered = upNextRaw.filter((it) => filterType(it.mediaType));
+  const upNextItems = upNextFiltered.slice(0, 12).map((it) => ({
+    kind: it.mediaType,
+    entry: it,
+  }));
+
+  // --- Recently watched row (FeedItem; only show movie/tv/anime/manga/book/game) ---
+  // FeedItem kinds like `movie_watched`, `tv_episode` etc. We collapse to the mediaType.
+  const feedFiltered = feedRaw
+    .map((f) => feedItemToMedia(f))
+    .filter((f): f is { mediaType: MediaKind; tmdbId?: number; sourceId: string; title: string; posterPath: string | null } => {
+      if (!f) return false;
+      return filterType(f.mediaType);
+    })
+    .slice(0, 12);
+
+  // --- Recommended row (DiscoverItem is always movie; we cap to 10) ---
+  const recs = (active === "all" || active === "movie")
+    ? recsRaw.slice(0, 10).map(toPosterCardData)
+    : [];
+
+  return (
+    <div className="space-y-8">
+      <div className="sticky top-14 z-30 -mx-1 rounded-md bg-background/85 px-1 py-1 backdrop-blur">
+        <TypeTabs basePath="/home" active={active} />
+      </div>
+
+      <section>
+        <header className="mb-3 flex items-end justify-between">
+          <h2 className="font-serif text-2xl">{t("continueWatching")}</h2>
+        </header>
+        {upNextItems.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+            {t("emptyContinue")}
+          </div>
+        ) : (
+          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+            {upNextItems.map((it) => (
+              <div
+                key={`up-${it.entry.mediaItemId}`}
+                className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+              >
+                {renderUpNext(it.entry)}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <header className="mb-3 flex items-end justify-between">
+          <h2 className="font-serif text-2xl">{t("recentlyWatched")}</h2>
+        </header>
+        {feedFiltered.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+            {t("emptyRecent")}
+          </div>
+        ) : (
+          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+            {feedFiltered.map((f, idx) => (
+              <div
+                key={`feed-${idx}-${f.sourceId}`}
+                className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+              >
+                {renderFeed(f)}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <header className="mb-3 flex items-end justify-between">
+          <h2 className="font-serif text-2xl">{t("recommended")}</h2>
+        </header>
+        {recs.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+            {t("emptyRecommended")}
+          </div>
+        ) : (
+          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+            {recs.map((it) => (
+              <div
+                key={`rec-${it.tmdbId}`}
+                className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+              >
+                <PosterCard item={it} />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// --- helpers ---
+
+function detailHref(item: { mediaType: MediaKind; tmdbId?: number; sourceId: string }) {
+  if (item.mediaType === "movie") return `/movies/${item.tmdbId ?? item.sourceId}`;
+  if (item.mediaType === "tv") return `/shows/${item.tmdbId ?? item.sourceId}`;
+  if (item.mediaType === "anime") return `/anime/${item.sourceId}`;
+  if (item.mediaType === "manga") return `/manga/${item.sourceId}`;
+  if (item.mediaType === "book") return `/books/${encodeURIComponent(item.sourceId)}`;
+  if (item.mediaType === "game") return `/games/${item.sourceId}`;
+  return "/";
+}
+
+function renderUpNext(it: {
+  mediaType: MediaKind;
+  sourceId: string;
+  tmdbId?: number;
+  title: string;
+  posterPath: string | null;
+}) {
+  const href = detailHref(it);
+  const cover = tmdbImage(it.posterPath, "w342");
+  return (
+    <Link
+      href={href}
+      className="group block rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <div className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5 poster-shadow">
+        {cover ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={cover}
+            alt={it.title}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-4 text-center text-xs text-muted-foreground">
+            {it.title}
+          </div>
+        )}
+        <span className="absolute left-1.5 top-1.5 rounded-full bg-primary/90 px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground">
+          ▶
+        </span>
+      </div>
+      <div className="mt-2 px-0.5">
+        <h3 className="truncate text-sm font-medium" title={it.title}>
+          {it.title}
+        </h3>
+      </div>
+    </Link>
+  );
+}
+
+function renderFeed(f: {
+  mediaType: MediaKind;
+  tmdbId?: number;
+  sourceId: string;
+  title: string;
+  posterPath: string | null;
+}) {
+  const href = detailHref(f);
+  const cover = tmdbImage(f.posterPath, "w342");
+  return (
+    <Link
+      href={href}
+      className="group block rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <div className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5 poster-shadow">
+        {cover ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={cover}
+            alt={f.title}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-4 text-center text-xs text-muted-foreground">
+            {f.title}
+          </div>
+        )}
+      </div>
+      <div className="mt-2 px-0.5">
+        <h3 className="truncate text-sm font-medium" title={f.title}>
+          {f.title}
+        </h3>
+      </div>
+    </Link>
+  );
+}
+
+function feedItemToMedia(f: any): {
+  mediaType: MediaKind;
+  tmdbId?: number;
+  sourceId: string;
+  title: string;
+  posterPath: string | null;
+} | null {
+  if (!f) return null;
+  const kind = f.kind as string;
+  if (kind === "movie_watched") {
+    return {
+      mediaType: "movie",
+      tmdbId: f.tmdbId ?? f.mediaItem?.tmdbId,
+      sourceId: f.mediaItemId ?? f.id ?? String(f.tmdbId ?? ""),
+      title: f.title ?? "",
+      posterPath: f.posterPath ?? null,
+    };
+  }
+  if (kind === "tv_episode" || kind === "tv_season_completed" || kind === "tv_show_completed") {
+    return {
+      mediaType: "tv",
+      tmdbId: f.showTmdbId ?? f.tmdbId ?? f.mediaItem?.tmdbId,
+      sourceId: f.mediaItemId ?? f.id ?? String(f.showTmdbId ?? f.tmdbId ?? ""),
+      title: f.title ?? f.showTitle ?? "",
+      posterPath: f.posterPath ?? null,
+    };
+  }
+  if (kind === "anime_episode") {
+    return {
+      mediaType: "anime",
+      tmdbId: undefined,
+      sourceId: f.anilistId ?? f.sourceId ?? f.id ?? "",
+      title: f.title ?? "",
+      posterPath: f.posterPath ?? null,
+    };
+  }
+  if (kind === "manga_chapter") {
+    return {
+      mediaType: "manga",
+      tmdbId: undefined,
+      sourceId: f.anilistId ?? f.sourceId ?? f.id ?? "",
+      title: f.title ?? "",
+      posterPath: f.posterPath ?? null,
+    };
+  }
+  if (
+    kind === "book_progress_reading" ||
+    kind === "book_progress_finished" ||
+    kind === "book_progress_dnf" ||
+    kind === "book_progress_want"
+  ) {
+    return {
+      mediaType: "book",
+      tmdbId: undefined,
+      sourceId: f.sourceId ?? f.id ?? "",
+      title: f.title ?? "",
+      posterPath: f.posterPath ?? null,
+    };
+  }
+  if (
+    kind === "game_progress_want" ||
+    kind === "game_progress_playing" ||
+    kind === "game_progress_completed" ||
+    kind === "game_progress_backlog" ||
+    kind === "game_progress_dropped"
+  ) {
+    return {
+      mediaType: "game",
+      tmdbId: undefined,
+      sourceId: f.sourceId ?? f.id ?? "",
+      title: f.title ?? "",
+      posterPath: f.posterPath ?? null,
+    };
+  }
+  return null;
+}
+
+function toPosterCardData(r: DiscoverItem): PosterCardData {
+  return {
+    tmdbId: r.tmdbId,
+    mediaType: "movie",
+    title: r.title,
+    posterPath: r.posterPath,
+    releaseDate: r.releaseDate,
+    rating: r.rating,
+  };
+}
