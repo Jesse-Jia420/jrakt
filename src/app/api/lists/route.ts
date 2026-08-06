@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { findMediaItem, findMediaItemByTmdb, type MediaSource } from "@/lib/media";
+import { defaultListName, findDefaultList } from "@/lib/default-lists";
 
 /**
  * GET /api/lists
@@ -11,11 +12,10 @@ import { findMediaItem, findMediaItemByTmdb, type MediaSource } from "@/lib/medi
  * MediaActions "Add to list" popover so we can show a disabled "✓ In list"
  * state and a "+ Add" button otherwise.
  *
- * Also returns a `systemDefault` row when the requested media type has an
- * implicit "default watchlist" (currently `movie` and `tv`). The system
- * default is just the user's `WatchlistItem` rows for that mediaType — but
- * in the popover it surfaces as the first toggleable row, so users can
- * add/remove the current item without having to open `/watchlist`.
+ * Also returns a `defaultList` row when the user has a default list for the
+ * requested media kind. The default list surfaces in the popover as the
+ * first toggleable row so users can add/remove the current item to/from
+ * their default list without opening `/lists`.
  *
  * Auth: session-based via auth().
  * 401 if unauthenticated.
@@ -29,48 +29,50 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const tmdbIdRaw = url.searchParams.get("tmdbId");
   const mediaTypeRaw = url.searchParams.get("mediaType") ?? "movie";
-  const mediaType = (mediaTypeRaw === "tv" || mediaTypeRaw === "anime" || mediaTypeRaw === "manga" || mediaTypeRaw === "book" || mediaTypeRaw === "game" ? mediaTypeRaw : "movie") as "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  const mediaType = (
+    ["movie", "tv", "anime", "manga", "book", "game"].includes(mediaTypeRaw) ? mediaTypeRaw : "movie"
+  ) as "movie" | "tv" | "anime" | "manga" | "book" | "game";
 
   // Resolve the source-specific id to a local MediaItem.
   let mediaItemId: string | null = null;
   if (tmdbIdRaw) {
-    const source: MediaSource = mediaType === "movie" || mediaType === "tv" ? "tmdb" : mediaType === "anime" || mediaType === "manga" ? "anilist" : mediaType === "book" ? "openlibrary" : "igdb";
-    const media = source === "tmdb"
-      ? await findMediaItemByTmdb(Number(tmdbIdRaw), mediaType)
-      : await findMediaItem(source, tmdbIdRaw);
+    const source: MediaSource =
+      mediaType === "movie" || mediaType === "tv"
+        ? "tmdb"
+        : mediaType === "anime" || mediaType === "manga"
+        ? "anilist"
+        : mediaType === "book"
+        ? "openlibrary"
+        : "igdb";
+    const media =
+      source === "tmdb"
+        ? await findMediaItemByTmdb(Number(tmdbIdRaw), mediaType)
+        : await findMediaItem(source, tmdbIdRaw);
     mediaItemId = media?.id ?? null;
   }
 
-  const [lists, defaultCount, inDefault] = await Promise.all([
+  const [lists, defaultListRow] = await Promise.all([
     prisma.customList.findMany({
       where: { userId: session.user.id },
       orderBy: { createdAt: "desc" },
       include: {
         _count: { select: { entries: true } },
-        ...(mediaItemId
-          ? {
-              entries: {
-                where: { mediaItemId },
-                select: { id: true },
-                take: 1,
-              },
-            }
-          : {}),
+        ...(mediaItemId ? { entries: { where: { mediaItemId }, select: { id: true }, take: 1 } } : {}),
       },
     }),
-    // Only movie + tv have a system default watchlist today.
-    mediaType === "movie" || mediaType === "tv"
-      ? prisma.watchlistItem.count({
-          where: { userId: session.user.id, mediaItem: { mediaType } },
-        })
-      : Promise.resolve(null),
-    // Is the current item already on the implicit default watchlist?
-    mediaItemId && (mediaType === "movie" || mediaType === "tv")
-      ? prisma.watchlistItem.findFirst({
-          where: { userId: session.user.id, mediaItemId },
-          select: { id: true },
-        })
-      : Promise.resolve(null),
+    findDefaultList(session.user.id, mediaType).then((l) =>
+      l
+        ? prisma.customList.findUnique({
+            where: { id: l.id },
+            include: {
+              _count: { select: { entries: true } },
+              ...(mediaItemId
+                ? { entries: { where: { mediaItemId }, select: { id: true }, take: 1 } }
+                : {}),
+            },
+          })
+        : null
+    ),
   ]);
 
   type EntryWithId = { id: string };
@@ -80,41 +82,42 @@ export async function GET(req: Request) {
     description: string | null;
     isPublic: boolean;
     itemCount: number;
+    isDefault: boolean;
     containsCurrent: boolean;
-    isSystem?: boolean;
   };
 
-  const result: ListRow[] = lists.map((l) => {
-    const containsCurrent =
-      mediaItemId !== null && Array.isArray((l as { entries?: EntryWithId[] }).entries)
-        ? (l as { entries: EntryWithId[] }).entries.length > 0
-        : false;
-    return {
-      id: l.id,
-      name: l.name,
-      description: l.description,
-      isPublic: l.isPublic,
-      itemCount: l._count.entries,
-      containsCurrent,
-    };
+  const toRow = (
+    l: {
+      id: string;
+      name: string;
+      description: string | null;
+      isPublic: boolean;
+      isDefault: boolean;
+      _count: { entries: number };
+      entries?: EntryWithId[];
+    }
+  ): ListRow => ({
+    id: l.id,
+    name: l.name,
+    description: l.description,
+    isPublic: l.isPublic,
+    itemCount: l._count.entries,
+    isDefault: l.isDefault,
+    containsCurrent: mediaItemId !== null && Array.isArray(l.entries) && l.entries.length > 0,
   });
 
-  // System default watchlist row (movie / tv only). The popover treats this
-  // as a first-class toggleable list — the only difference from a custom
-  // list is the visual badge + the dedicated toggle path (addToWatchlist /
-  // removeFromWatchlist).
-  let systemDefault: ListRow | null = null;
-  if (mediaType === "movie" || mediaType === "tv") {
-    systemDefault = {
-      id: "__default__",
-      name: mediaType === "movie" ? "Movies: Watchlist" : "TV: Watchlist",
-      description: null,
-      isPublic: false,
-      itemCount: defaultCount ?? 0,
-      containsCurrent: Boolean(inDefault),
-      isSystem: true,
-    };
-  }
+  const defaultListId = defaultListRow?.id ?? null;
+  const result: ListRow[] = lists
+    .filter((l) => l.id !== defaultListId)
+    .map(toRow);
 
-  return NextResponse.json({ lists: result, systemDefault });
+  const defaultRow: ListRow | null = defaultListRow ? toRow(defaultListRow) : null;
+
+  return NextResponse.json({
+    lists: result,
+    defaultList: defaultRow,
+    // Friendly default-list name (e.g. "Movies: Watchlist") for the popover
+    // header when the user hasn't customized a default yet.
+    defaultListLabel: defaultListName(mediaType),
+  });
 }

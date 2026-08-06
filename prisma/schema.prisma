@@ -31,7 +31,6 @@ model User {
 
   accounts             Account[]
   sessions             Session[]
-  watchlist            WatchlistItem[]
   history              WatchHistory[]
   ratings              Rating[]
   reviews              Review[]
@@ -126,7 +125,6 @@ model MediaItem {
   metadata      String?
   cachedAt      DateTime @default(now())
 
-  watchlistItems  WatchlistItem[]
   watchHistory    WatchHistory[]
   ratings         Rating[]
   reviews         Review[]
@@ -144,20 +142,6 @@ model MediaItem {
   @@index([mediaType, popularity])
   @@index([mediaType, year])
   @@index([source, mediaType, popularity])
-}
-
-model WatchlistItem {
-  id          String   @id @default(cuid())
-  userId      String
-  mediaItemId String
-  note        String?
-  addedAt     DateTime @default(now())
-
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, mediaItemId])
-  @@index([userId, addedAt])
 }
 
 model WatchHistory {
@@ -210,12 +194,14 @@ model CustomList {
   name        String
   description String?
   isPublic    Boolean  @default(false)
+  isDefault   Boolean  @default(false)
   createdAt   DateTime @default(now())
 
   user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   entries ListEntry[]
 
   @@unique([userId, name])
+  @@index([userId, isDefault])
 }
 
 model ListEntry {

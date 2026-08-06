@@ -8,6 +8,7 @@ import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
 import { getTranslations } from "next-intl/server";
@@ -44,10 +45,8 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let status = DEFAULT_STATUS;
 
   if (session?.user?.id && local) {
-    const [wl, hist, rate, rev, user, mediaNote, override, recentHist] = await Promise.all([
-      prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-      }),
+    const [inDefault, hist, rate, rev, user, mediaNote, override, recentHist] = await Promise.all([
+      isInDefaultList({ userId: session.user.id, kind: "movie", mediaItemId: local.id }),
       prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
         orderBy: { watchedAt: "desc" },
@@ -74,7 +73,7 @@ export default async function MovieDetailPage({ params }: { params: { id: string
         select: { status: true },
       }),
     ]);
-    inWatchlist = !!wl;
+    inWatchlist = inDefault;
     watched = !!hist;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;

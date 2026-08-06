@@ -12,6 +12,8 @@ import { SyncTokenStorage } from "./sync-token-storage";
 import { LinkedAccountsForm } from "./linked-accounts-form";
 import { ChangePasswordForm } from "./change-password-form";
 import { ResendVerificationButton } from "./resend-verification-button";
+import { DefaultListPerKindSection } from "./default-list-per-kind";
+import { defaultListName } from "@/lib/default-lists";
 
 const DEFAULT_MEDIA_TYPES = ["movie", "tv", "anime", "manga", "book", "game"] as const;
 
@@ -29,7 +31,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [tokens, user, accounts] = await Promise.all([
+  const [tokens, user, accounts, userLists] = await Promise.all([
     prisma.syncToken.findMany({
       where: { userId: session.user.id },
       orderBy: { createdAt: "desc" },
@@ -41,6 +43,11 @@ export default async function SettingsPage() {
     prisma.account.findMany({
       where: { userId: session.user.id },
       select: { provider: true, providerAccountId: true },
+    }),
+    prisma.customList.findMany({
+      where: { userId: session.user.id },
+      select: { id: true, name: true, isDefault: true },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     }),
   ]);
   const tokenList = tokens.map((row) => ({
@@ -213,6 +220,22 @@ export default async function SettingsPage() {
         </form>
         <p className="mt-2 text-xs text-muted-foreground">{t("defaultMediaTypeDescription")}</p>
       </section>
+
+      <DefaultListPerKindSection
+        options={DEFAULT_MEDIA_TYPES.map((kind) => {
+          const systemDefaultName = defaultListName(kind);
+          // The "current default" for a kind is the user-owned list marked
+          // isDefault=true (either the system default that the migration
+          // created, or a manually-picked custom list).
+          const currentDefault = userLists.find((l) => l.isDefault) ?? null;
+          const candidates = userLists.map((l) => ({ id: l.id, name: l.name }));
+          return {
+            kind,
+            currentListId: currentDefault?.id ?? null,
+            candidates,
+          };
+        })}
+      />
 
       <section className="rounded-lg border border-border bg-card p-6">
         <h2 className="font-serif text-2xl">{t("watchCountryTitle")}</h2>

@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { FilterPill } from "@/components/library/filter-pill";
 import { BookPosterGrid, type BookCard } from "@/components/books/book-poster-grid";
@@ -48,23 +49,19 @@ async function loadPersonalStatus(
   });
   if (!items.length) return new Map();
   const localIds = items.map((m) => m.id);
-  const [wl, finished] = await Promise.all([
-    prisma.watchlistItem.findMany({
-      where: { userId, mediaItemId: { in: localIds } },
-      select: { mediaItemId: true },
-    }),
+  const [wlIds, finished] = await Promise.all([
+    defaultListMembershipSet({ userId, kind: "book", mediaItemIds: localIds }),
     prisma.bookProgress.findMany({
       where: { userId, mediaItemId: { in: localIds }, status: "finished" },
       select: { mediaItemId: true },
     }),
   ]);
-  const wlSet = new Set(wl.map((w) => w.mediaItemId));
   const finishedSet = new Set(finished.map((b) => b.mediaItemId));
   const out = new Map<string, { inWatchlist: boolean; finished: boolean }>();
   for (const m of items) {
     if (!m.sourceId) continue;
     out.set(m.sourceId, {
-      inWatchlist: wlSet.has(m.id),
+      inWatchlist: wlIds.has(m.id),
       finished: finishedSet.has(m.id),
     });
   }

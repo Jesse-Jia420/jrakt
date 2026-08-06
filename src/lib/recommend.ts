@@ -106,8 +106,9 @@ export async function getRecommendations(
       where: { userId },
       include: { mediaItem: { select: { tmdbId: true, mediaType: true } } },
     }),
-    prisma.watchlistItem.findMany({
-      where: { userId },
+    // v2: watchlist lives in ListEntry under the per-kind default CustomList.
+    prisma.listEntry.findMany({
+      where: { customList: { userId, isDefault: true } },
       include: { mediaItem: { select: { tmdbId: true, mediaType: true } } },
     }),
   ]);

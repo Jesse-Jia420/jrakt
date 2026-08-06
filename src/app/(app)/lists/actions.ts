@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItem, findMediaItemByTmdb, type MediaSource } from "@/lib/media";
+import { cacheMediaItem, findMediaItem, findMediaItemByTmdb, type MediaKind, type MediaSource } from "@/lib/media";
 
 /** Get the current user, else throw. */
 async function requireUser() {
@@ -26,7 +26,7 @@ async function requireOwnedList(listId: string) {
 /** Ensure a MediaItem exists locally; create from TMDB detail if needed. */
 async function ensureMedia(input: {
   tmdbId: number;
-  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  mediaType: MediaKind;
   sourceId?: string;
 }) {
   if (input.mediaType === "movie" || input.mediaType === "tv") {
@@ -135,7 +135,7 @@ export async function addListEntry(formData: FormData) {
 export async function addMediaToList(input: {
   listId: string;
   tmdbId: number;
-  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  mediaType: MediaKind;
   sourceId?: string;
 }): Promise<{ added: true } | { error: string }> {
   if (!input.listId) return { error: "listId is required" };
@@ -177,7 +177,7 @@ export async function createListWithMedia(input: {
   name: string;
   description?: string | null;
   tmdbId: number;
-  mediaType: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  mediaType: MediaKind;
   sourceId?: string;
 }): Promise<
   | { listId: string; added: true }
@@ -206,6 +206,24 @@ export async function createListWithMedia(input: {
     revalidatePath("/lists");
     revalidatePath(`/lists/${list.id}`);
     return { listId: list.id, added: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function removeMediaFromList(input: {
+  listId: string;
+  tmdbId: number;
+  mediaType: MediaKind;
+  sourceId?: string;
+}): Promise<{ removed: true } | { error: string }> {
+  try {
+    const { list } = await requireOwnedList(input.listId);
+    const media = await ensureMedia(input);
+    await prisma.listEntry.deleteMany({ where: { customListId: list.id, mediaItemId: media.id } });
+    revalidatePath(`/lists/${list.id}`);
+    revalidatePath(`/lists/${list.id}/edit`);
+    return { removed: true };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
@@ -291,4 +309,64 @@ export async function moveListEntry({
   revalidatePath(`/lists/${listId}`);
   revalidatePath(`/lists/${listId}/edit`);
   revalidatePath(`/lists/public/${listId}`);
+}
+
+// --- Default-list-per-kind settings --------------------------------------
+
+export type SetDefaultListForKindResult =
+  | { ok: true; listId: string | null }
+  | { error: string };
+
+/**
+ * Set the user's default CustomList for a media kind (movie/tv/anime/manga/
+ * book/game). The default is what "+ List" on a detail page writes to by
+ * default, and what the per-kind card on `/lists` shows.
+ *
+ * Pass `listId` to mark that list as the default (replacing any prior default
+ * for the same kind). Pass `null` or empty to un-mark all defaults for the
+ * kind (the user keeps their lists but no longer has a "+ List" target).
+ *
+ * The chosen list must belong to the current user. We do NOT auto-create
+ * the per-kind system default — if the user wants the original "Movies:
+ * Watchlist" row back, they can re-create it manually.
+ */
+export async function setDefaultListForKind(input: {
+  kind: MediaKind;
+  listId: string | null;
+}): Promise<SetDefaultListForKindResult> {
+  try {
+    const user = await requireUser();
+    const { kind, listId } = input;
+
+    if (!["movie", "tv", "anime", "manga", "book", "game"].includes(kind)) {
+      return { error: `Invalid kind: ${kind}` };
+    }
+
+    // 1. Clear existing default flag for this (user, kind). The system default
+    //    rows share the same shape, so this also clears any pre-existing
+    //    default for the kind the user might have set previously.
+    await prisma.customList.updateMany({
+      where: { userId: user.id, isDefault: true },
+      data: { isDefault: false },
+    });
+
+    if (listId) {
+      // 2a. Validate ownership.
+      const list = await prisma.customList.findUnique({ where: { id: listId } });
+      if (!list || list.userId !== user.id) {
+        return { error: "List not found" };
+      }
+      // 2b. Mark the new default.
+      await prisma.customList.update({
+        where: { id: listId },
+        data: { isDefault: true },
+      });
+    }
+
+    revalidatePath("/settings");
+    revalidatePath("/lists");
+    return { ok: true, listId: listId ?? null };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
 }

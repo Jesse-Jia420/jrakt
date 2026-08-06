@@ -8,13 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StarRating } from "@/components/media/star-rating";
 import {
-  addToWatchlist,
+  addMediaToDefaultList,
   markWatched,
   rateMedia,
-  removeFromWatchlist,
   upsertReview,
 } from "@/app/(app)/actions";
-import { addMediaToList, createListWithMedia } from "@/app/(app)/lists/actions";
+import {
+  addMediaToList,
+  createListWithMedia,
+  removeMediaFromList,
+} from "@/app/(app)/lists/actions";
 
 export interface MediaActionsProps {
   tmdbId: number;
@@ -31,8 +34,8 @@ interface UserList {
   description: string | null;
   isPublic: boolean;
   itemCount: number;
+  isDefault: boolean;
   containsCurrent: boolean;
-  isSystem?: boolean;
 }
 
 export function MediaActions(props: MediaActionsProps) {
@@ -82,7 +85,7 @@ export function MediaActions(props: MediaActionsProps) {
           disabled={isPending}
           onAddDefault={() =>
             withToast(tt("addedToWatchlist"), () =>
-              addToWatchlist({ tmdbId: props.tmdbId, mediaType: props.mediaType })
+            addMediaToDefaultList({ tmdbId: props.tmdbId, mediaType: props.mediaType })
             , () => setInList(true))
           }
         />
@@ -194,12 +197,12 @@ export function AddToListPopover({
     fetch(`/api/lists?tmdbId=${encodeURIComponent(sourceId ?? String(tmdbId))}&mediaType=${mediaType}`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as { lists: UserList[]; systemDefault: UserList | null };
+        return (await res.json()) as { lists: UserList[]; defaultList: UserList | null };
       })
       .then((data) => {
         if (!cancelled) {
           setLists(data.lists);
-          setSystemDefault(data.systemDefault);
+          setSystemDefault(data.defaultList);
         }
       })
       .catch((e) => {
@@ -224,33 +227,17 @@ export function AddToListPopover({
     if (!systemDefault || togglingDefault) return;
     const isIn = systemDefault.containsCurrent;
     setTogglingDefault(true);
-    if (isIn) {
-      setSystemDefault((cur) => (cur ? { ...cur, containsCurrent: false } : cur));
-      removeFromWatchlist({ tmdbId, mediaType: mediaType as "movie" | "tv" })
-        .then(() => {
-          push({ title: tt("removedFromWatchlist"), variant: "leaf" });
-        })
-        .catch((e) => {
-          setSystemDefault((cur) => (cur ? { ...cur, containsCurrent: true } : cur));
-          push({ title: tt("failed"), description: String(e), variant: "danger" });
-        })
-        .finally(() => setTogglingDefault(false));
-    } else {
-      setSystemDefault((cur) =>
-        cur ? { ...cur, containsCurrent: true, itemCount: cur.itemCount + 1 } : cur
-      );
-      addToWatchlist({ tmdbId, mediaType: mediaType as "movie" | "tv" })
-        .then(() => {
-          push({ title: tt("addedToWatchlist"), variant: "leaf" });
-        })
-        .catch((e) => {
-          setSystemDefault((cur) =>
-            cur ? { ...cur, containsCurrent: false, itemCount: Math.max(0, cur.itemCount - 1) } : cur
-          );
-          push({ title: tt("failed"), description: String(e), variant: "danger" });
-        })
-        .finally(() => setTogglingDefault(false));
-    }
+    const action = isIn
+      ? removeMediaFromList({ listId: systemDefault.id, tmdbId, mediaType, sourceId })
+      : addMediaToList({ listId: systemDefault.id, tmdbId, mediaType, sourceId });
+    action
+      .then((res) => {
+        if ("error" in res) throw new Error(res.error);
+        setSystemDefault((cur) => cur ? { ...cur, containsCurrent: !isIn, itemCount: cur.itemCount + (isIn ? -1 : 1) } : cur);
+        push({ title: isIn ? tt("removedFromWatchlist") : tt("addedToWatchlist"), variant: "leaf" });
+      })
+      .catch((e) => push({ title: tt("failed"), description: String(e), variant: "danger" }))
+      .finally(() => setTogglingDefault(false));
   }
 
   function handleAdd(listId: string) {
@@ -314,6 +301,7 @@ export function AddToListPopover({
               isPublic: false,
               itemCount: 1,
               containsCurrent: true,
+              isDefault: false,
             },
             ...without,
           ];

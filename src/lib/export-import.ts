@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { serializeQuery, DynamicListQuerySchema } from "@/lib/dynamic-lists";
+import { ensureDefaultList } from "@/lib/default-lists";
 
 export const JRAKT_EXPORT_VERSION = 1;
 
@@ -120,9 +121,15 @@ export async function buildUserExport(userId: string): Promise<JraktExport> {
       where: { userId },
       include: { mediaItem: true },
     }),
-    prisma.watchlistItem.findMany({
-      where: { userId },
-      include: { mediaItem: true },
+    // v2: watchlist rows live in ListEntry under the user's per-kind
+    // default CustomLists. Fetch all default lists for this user, then
+    // their entries.
+    prisma.listEntry.findMany({
+      where: { customList: { userId, isDefault: true } },
+      include: {
+        mediaItem: true,
+        customList: { select: { name: true } },
+      },
     }),
     prisma.customList.findMany({
       where: { userId },
@@ -190,6 +197,9 @@ export async function buildUserExport(userId: string): Promise<JraktExport> {
       mediaType: w.mediaItem.mediaType as "movie" | "tv",
       note: w.note,
       addedAt: w.addedAt.toISOString(),
+      // Include the originating default-list name so re-import can route
+      // the entry back to the right per-kind list (v2 schema).
+      defaultList: w.customList.name,
     })),
     lists: lists.map((l) => ({
       name: l.name,
@@ -638,13 +648,28 @@ export async function importUserData(
       }).parse(item);
       const media = await resolve(parsed.tmdbId, parsed.mediaType);
       if (!media) continue;
-      await prisma.watchlistItem.upsert({
-        where: { userId_mediaItemId: { userId, mediaItemId: media.id } },
+      // v2: route the item into the user's per-kind default CustomList.
+      // The list is auto-created if missing (e.g. on a brand-new account).
+      const defaultList = await ensureDefaultList(userId, parsed.mediaType);
+      const addedAt = parsed.addedAt ? new Date(parsed.addedAt) : new Date();
+      const agg = await prisma.listEntry.aggregate({
+        where: { customListId: defaultList.id },
+        _max: { position: true },
+      });
+      const nextPos = (agg._max.position ?? -1) + 1;
+      await prisma.listEntry.upsert({
+        where: {
+          customListId_mediaItemId: {
+            customListId: defaultList.id,
+            mediaItemId: media.id,
+          },
+        },
         create: {
-          userId,
+          customListId: defaultList.id,
           mediaItemId: media.id,
           note: parsed.note ?? null,
-          addedAt: parsed.addedAt ? new Date(parsed.addedAt) : new Date(),
+          addedAt,
+          position: nextPos,
         },
         update: {
           note: parsed.note ?? null,

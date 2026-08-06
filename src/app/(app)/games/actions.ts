@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { findMediaItem, upsertMediaItem } from "@/lib/media";
+import { addMediaItemToDefaultList } from "@/lib/default-lists";
 import { detail, imageUrl, normalizeIGDB, type IGDBGame } from "@/lib/sources/igdb";
 
 export type GameStatus = "want" | "playing" | "completed" | "backlog" | "dropped";
@@ -73,11 +74,7 @@ async function setStatus(igdbId: number, status: GameStatus) {
 export async function addGameToWatchlist(input: { igdbId: number }) {
   const userId = await requireUserId();
   const media = await ensureGame(input.igdbId);
-  await prisma.watchlistItem.upsert({
-    where: { userId_mediaItemId: { userId, mediaItemId: media.id } },
-    create: { userId, mediaItemId: media.id },
-    update: {},
-  });
+  await addMediaItemToDefaultList({ userId, kind: "game", mediaItemId: media.id });
   revalidatePath("/games");
   revalidatePath(`/games/${input.igdbId}`);
 }

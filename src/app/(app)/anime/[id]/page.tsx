@@ -4,10 +4,10 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { detail as anilistDetail, normalizeAniList } from "@/lib/sources/anilist";
-import { findMediaItem } from "@/lib/media";
 import { cacheAniListItem } from "@/app/(app)/anime/actions";
 import { AnimeActions } from "@/components/anime/anime-actions";
 import { AnimeProgressPanel } from "@/components/anime/anime-progress-panel";
+import { isInDefaultList } from "@/lib/default-lists";
 
 export const dynamic = "force-dynamic";
 
@@ -60,10 +60,8 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
   let note: string | null = null;
 
   if (session?.user?.id) {
-    const [wl, rate, ss, noteRow] = await Promise.all([
-      prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: cached.id },
-      }),
+    const [inDefault, rate, ss, noteRow] = await Promise.all([
+      isInDefaultList({ userId: session.user.id, kind: "anime", mediaItemId: cached.id }),
       prisma.rating.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: cached.id } },
       }),
@@ -74,7 +72,7 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: cached.id } },
       }),
     ]);
-    inWatchlist = !!wl;
+    inWatchlist = inDefault;
     watchedEpisodes = await prisma.episodeProgress.count({
       where: { userId: session.user.id, mediaItemId: cached.id, seasonNumber: 0 },
     });

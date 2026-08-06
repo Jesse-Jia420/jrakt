@@ -3,12 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import {
-  findMediaItem,
-  upsertMediaItem,
-  type MediaKind,
-  type MediaSource,
-} from "@/lib/media";
+import { findMediaItem, upsertMediaItem, type MediaKind, type MediaSource } from "@/lib/media";
+import { addMediaItemToDefaultList, removeMediaItemFromDefaultList } from "@/lib/default-lists";
 
 /**
  * Cache a normalized AniList media object into the local MediaItem table.
@@ -69,11 +65,7 @@ async function ensureAniListMedia(
 export async function addAnimeToWatchlist(input: { anilistId: number }) {
   const userId = await requireUserId();
   const media = await ensureAniListMedia(input.anilistId, "anime");
-  await prisma.watchlistItem.upsert({
-    where: { userId_mediaItemId: { userId, mediaItemId: media.id } },
-    create: { userId, mediaItemId: media.id },
-    update: {},
-  });
+  await addMediaItemToDefaultList({ userId, kind: "anime", mediaItemId: media.id });
   revalidatePath("/anime");
   revalidatePath(`/anime/${input.anilistId}`);
 }
@@ -81,7 +73,7 @@ export async function addAnimeToWatchlist(input: { anilistId: number }) {
 export async function removeAnimeFromWatchlist(input: { anilistId: number }) {
   const userId = await requireUserId();
   const media = await ensureAniListMedia(input.anilistId, "anime");
-  await prisma.watchlistItem.deleteMany({ where: { userId, mediaItemId: media.id } });
+  await removeMediaItemFromDefaultList({ userId, kind: "anime", mediaItemId: media.id });
   revalidatePath("/anime");
   revalidatePath(`/anime/${input.anilistId}`);
 }

@@ -14,6 +14,7 @@ import {
 import { cacheBookItem } from "@/app/(app)/books/actions";
 import { BookActions } from "@/components/books/book-actions";
 import { BookProgressPanel } from "@/components/books/book-progress-panel";
+import { isInDefaultList } from "@/lib/default-lists";
 
 export const dynamic = "force-dynamic";
 
@@ -75,15 +76,13 @@ export default async function BookDetailPage({ params }: { params: { id: string 
     | null = null;
 
   if (session?.user?.id) {
-    const [wl, prog] = await Promise.all([
-      prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: cached.id },
-      }),
+    const [inDefault, prog] = await Promise.all([
+      isInDefaultList({ userId: session.user.id, kind: "book", mediaItemId: cached.id }),
       prisma.bookProgress.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: cached.id } },
       }),
     ]);
-    inWatchlist = !!wl;
+    inWatchlist = inDefault;
     progress = prog
       ? {
           status: prog.status,

@@ -7,6 +7,7 @@ import { detail as anilistDetail, normalizeAniList } from "@/lib/sources/anilist
 import { cacheMangaItem } from "@/app/(app)/manga/actions";
 import { MangaActions } from "@/components/manga/manga-actions";
 import { MangaProgressPanel } from "@/components/manga/manga-progress-panel";
+import { isInDefaultList } from "@/lib/default-lists";
 
 export const dynamic = "force-dynamic";
 
@@ -53,10 +54,8 @@ export default async function MangaDetailPage({ params }: { params: { id: string
   let progressRows: { id: string; chapter: number; readAt: Date }[] = [];
 
   if (session?.user?.id) {
-    const [wl, rate, rows] = await Promise.all([
-      prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: cached.id },
-      }),
+    const [inDefault, rate, rows] = await Promise.all([
+      isInDefaultList({ userId: session.user.id, kind: "manga", mediaItemId: cached.id }),
       prisma.rating.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: cached.id } },
       }),
@@ -67,7 +66,7 @@ export default async function MangaDetailPage({ params }: { params: { id: string
         select: { id: true, chapter: true, readAt: true },
       }),
     ]);
-    inWatchlist = !!wl;
+    inWatchlist = inDefault;
     watched = rows.length > 0;
     rating = rate?.score ?? null;
     progressRows = rows;

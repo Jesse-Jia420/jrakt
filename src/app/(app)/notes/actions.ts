@@ -51,11 +51,11 @@ export async function updateWatchlistNote(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const note = String(formData.get("note") ?? "").trim().slice(0, 2000) || null;
   if (!id) throw new Error("id required");
-  await prisma.watchlistItem.updateMany({
-    where: { id, userId },
+  await prisma.listEntry.updateMany({
+    where: { id, customList: { userId } },
     data: { note },
   });
-  revalidatePath("/watchlist");
+  revalidatePath("/lists");
 }
 
 export async function updateListEntryNote(formData: FormData) {

@@ -47,12 +47,16 @@ export async function POST(req: Request) {
     const item = await findMediaItemByTmdb(a.tmdbId, a.mediaType as "movie" | "tv");
     if (!item) continue;
 
-    // Find users tracking this item: anyone with it in their watchlist, or
-    // anyone with any EpisodeProgress against it.
+    // Find users tracking this item: anyone with it in their default list
+    // (the v2 replacement for `watchlistItem`), or anyone with any
+    // EpisodeProgress against it.
     const [watchlistUsers, progressUsers] = await Promise.all([
-      prisma.watchlistItem.findMany({
-        where: { mediaItemId: item.id },
-        select: { userId: true },
+      prisma.listEntry.findMany({
+        where: {
+          mediaItemId: item.id,
+          customList: { isDefault: true },
+        },
+        select: { customList: { select: { userId: true } } },
       }),
       prisma.episodeProgress.findMany({
         where: { mediaItemId: item.id },
@@ -61,7 +65,7 @@ export async function POST(req: Request) {
       }),
     ]);
     const userIds = new Set<string>();
-    for (const w of watchlistUsers) userIds.add(w.userId);
+    for (const w of watchlistUsers) userIds.add(w.customList.userId);
     for (const p of progressUsers) userIds.add(p.userId);
 
     const title =
