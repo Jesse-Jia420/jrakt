@@ -22,6 +22,10 @@ model User {
   bio           String?
   passwordHash  String? // bcrypt hash; null for OAuth-only users
   watchCountry  String?   @default("US") // ISO 3166-1 alpha-2 for Watch Now
+  // Default media type for the Media hub landing page. Defaults to "movie"
+  // so new and pre-existing users land on the Movies tab unless they opt
+  // into a different default in /settings.
+  defaultMediaType String  @default("movie")
   lastExportAt  DateTime?
   createdAt     DateTime  @default(now())
 
