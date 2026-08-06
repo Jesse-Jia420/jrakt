@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { addMediaItemToDefaultList, removeMediaItemFromDefaultList } from "@/lib/default-lists";
 
 async function requireUserId() {
   const session = await auth();
@@ -21,23 +22,19 @@ async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
   return local;
 }
 
-export async function addToWatchlist(input: { tmdbId: number; mediaType: "movie" | "tv" }) {
+export async function addMediaToDefaultList(input: { tmdbId: number; mediaType: "movie" | "tv" }) {
   const userId = await requireUserId();
   const media = await ensureMedia(input.tmdbId, input.mediaType);
-  await prisma.watchlistItem.upsert({
-    where: { userId_mediaItemId: { userId, mediaItemId: media.id } },
-    create: { userId, mediaItemId: media.id },
-    update: {},
-  });
-  revalidatePath("/watchlist");
+  await addMediaItemToDefaultList({ userId, kind: input.mediaType, mediaItemId: media.id });
+  revalidatePath("/lists");
   revalidatePath(`/movies/${input.tmdbId}`);
 }
 
-export async function removeFromWatchlist(input: { tmdbId: number; mediaType: "movie" | "tv" }) {
+export async function removeMediaFromDefaultList(input: { tmdbId: number; mediaType: "movie" | "tv" }) {
   const userId = await requireUserId();
   const media = await ensureMedia(input.tmdbId, input.mediaType);
-  await prisma.watchlistItem.deleteMany({ where: { userId, mediaItemId: media.id } });
-  revalidatePath("/watchlist");
+  await removeMediaItemFromDefaultList({ userId, kind: input.mediaType, mediaItemId: media.id });
+  revalidatePath("/lists");
   revalidatePath(`/movies/${input.tmdbId}`);
 }
 

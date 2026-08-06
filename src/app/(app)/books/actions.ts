@@ -3,12 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import {
-  findMediaItem,
-  upsertMediaItem,
-  type MediaKind,
-  type MediaSource,
-} from "@/lib/media";
+import { findMediaItem, upsertMediaItem, type MediaKind, type MediaSource } from "@/lib/media";
+import { addMediaItemToDefaultList, removeMediaItemFromDefaultList } from "@/lib/default-lists";
 
 export async function cacheBookItem(input: {
   openLibraryKey: string;
@@ -59,11 +55,7 @@ async function ensureBookMedia(sourceId: string) {
 export async function addBookToWatchlist(input: { sourceId: string }) {
   const userId = await requireUserId();
   const media = await ensureBookMedia(input.sourceId);
-  await prisma.watchlistItem.upsert({
-    where: { userId_mediaItemId: { userId, mediaItemId: media.id } },
-    create: { userId, mediaItemId: media.id },
-    update: {},
-  });
+  await addMediaItemToDefaultList({ userId, kind: "book", mediaItemId: media.id });
   revalidatePath("/books");
   revalidatePath(`/books/${input.sourceId}`);
 }
@@ -71,7 +63,7 @@ export async function addBookToWatchlist(input: { sourceId: string }) {
 export async function removeBookFromWatchlist(input: { sourceId: string }) {
   const userId = await requireUserId();
   const media = await ensureBookMedia(input.sourceId);
-  await prisma.watchlistItem.deleteMany({ where: { userId, mediaItemId: media.id } });
+  await removeMediaItemFromDefaultList({ userId, kind: "book", mediaItemId: media.id });
   revalidatePath("/books");
   revalidatePath(`/books/${input.sourceId}`);
 }

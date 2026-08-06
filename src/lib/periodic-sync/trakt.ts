@@ -2,8 +2,9 @@
  * Trakt periodic sync adapter.
  *
  * Fetches deltas from the user's Trakt account since lastSyncedAt and writes
- * to jrakt's existing WatchHistory / EpisodeProgress / WatchlistItem /
- * Rating tables. Idempotent: rows are upserted on (userId, mediaItemId[, …]).
+ * to jrakt's existing WatchHistory / EpisodeProgress / ListEntry (default
+ * CustomList) / Rating tables. Idempotent: rows are upserted on (userId,
+ * mediaItemId[, …]).
  *
  * Rate limit: Trakt allows ~1 req/sec sustained. We use the global
  * rate limiter in src/lib/sync.ts (60 req / 60s).
@@ -21,6 +22,7 @@
 import { prisma } from "@/lib/db";
 import { tmdb, type TmdbMovieDetail } from "@/lib/tmdb";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { ensureDefaultList } from "@/lib/default-lists";
 import { rateLimit } from "@/lib/sync";
 
 const BASE = "https://api.trakt.tv";
@@ -180,8 +182,15 @@ export async function syncTraktForUser(
   }
 
   // --- Watchlist ------------------------------------------------------------
+  // v2: write Trakt's watchlist rows into the user's per-kind default
+  // CustomList (ListEntry), not the legacy WatchlistItem table.
   try {
     const movies = await traktFetch<TraktWatchlistItem[]>(accessToken, `/sync/watchlist/movies`);
+    const list = await ensureDefaultList(userId, "movie");
+    let nextPos = ((await prisma.listEntry.aggregate({
+      where: { customListId: list.id },
+      _max: { position: true },
+    }))._max.position ?? -1) + 1;
     for (const w of movies) {
       const tmdbId = w.movie?.ids?.tmdb;
       const mediaItemId = await ensureMedia(tmdbId, "movie", w.movie?.title ?? "?");
@@ -189,9 +198,20 @@ export async function syncTraktForUser(
         skipped++;
         continue;
       }
-      await prisma.watchlistItem.upsert({
-        where: { userId_mediaItemId: { userId, mediaItemId } },
-        create: { userId, mediaItemId, note: w.notes ?? null, addedAt: new Date(w.listed_at) },
+      await prisma.listEntry.upsert({
+        where: {
+          customListId_mediaItemId: {
+            customListId: list.id,
+            mediaItemId,
+          },
+        },
+        create: {
+          customListId: list.id,
+          mediaItemId,
+          note: w.notes ?? null,
+          addedAt: new Date(w.listed_at),
+          position: nextPos++,
+        },
         update: { note: w.notes ?? null },
       });
       added++;
@@ -201,6 +221,11 @@ export async function syncTraktForUser(
   }
   try {
     const shows = await traktFetch<TraktWatchlistItem[]>(accessToken, `/sync/watchlist/shows`);
+    const list = await ensureDefaultList(userId, "tv");
+    let nextPos = ((await prisma.listEntry.aggregate({
+      where: { customListId: list.id },
+      _max: { position: true },
+    }))._max.position ?? -1) + 1;
     for (const w of shows) {
       const tmdbId = w.show?.ids?.tmdb;
       const mediaItemId = await ensureMedia(tmdbId, "tv", w.show?.title ?? "?");
@@ -208,9 +233,20 @@ export async function syncTraktForUser(
         skipped++;
         continue;
       }
-      await prisma.watchlistItem.upsert({
-        where: { userId_mediaItemId: { userId, mediaItemId } },
-        create: { userId, mediaItemId, note: w.notes ?? null, addedAt: new Date(w.listed_at) },
+      await prisma.listEntry.upsert({
+        where: {
+          customListId_mediaItemId: {
+            customListId: list.id,
+            mediaItemId,
+          },
+        },
+        create: {
+          customListId: list.id,
+          mediaItemId,
+          note: w.notes ?? null,
+          addedAt: new Date(w.listed_at),
+          position: nextPos++,
+        },
         update: { note: w.notes ?? null },
       });
       added++;

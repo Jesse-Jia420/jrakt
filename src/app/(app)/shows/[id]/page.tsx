@@ -9,6 +9,7 @@ import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
 import { getTranslations } from "next-intl/server";
@@ -54,10 +55,8 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let status = DEFAULT_STATUS;
 
   if (session?.user?.id && local) {
-    const [wl, rate, rev, progress, user, mediaNote, override] = await Promise.all([
-      prisma.watchlistItem.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-      }),
+    const [inDefault, rate, rev, progress, user, mediaNote, override] = await Promise.all([
+      isInDefaultList({ userId: session.user.id, kind: "tv", mediaItemId: local.id }),
       prisma.rating.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
@@ -79,7 +78,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
     ]);
-    inWatchlist = !!wl;
+    inWatchlist = inDefault;
     watched = progress.length > 0;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;

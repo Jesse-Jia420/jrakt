@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { FilterPill } from "@/components/library/filter-pill";
 import {
@@ -40,22 +41,18 @@ async function loadPersonalStatus(
   });
   if (!items.length) return new Map();
   const localIds = items.map((m) => m.id);
-  const [wl, hist] = await Promise.all([
-    prisma.watchlistItem.findMany({
-      where: { userId, mediaItemId: { in: localIds } },
-      select: { mediaItemId: true },
-    }),
+  const [wlIds, hist] = await Promise.all([
+    defaultListMembershipSet({ userId, kind: "anime", mediaItemIds: localIds }),
     prisma.watchHistory.findMany({
       where: { userId, mediaItemId: { in: localIds } },
       select: { mediaItemId: true },
     }),
   ]);
-  const wlSet = new Set(wl.map((w) => w.mediaItemId));
   const histSet = new Set(hist.map((h) => h.mediaItemId));
   const out = new Map<number, { inWatchlist: boolean; watched: boolean }>();
   for (const m of items) {
     out.set(Number(m.sourceId), {
-      inWatchlist: wlSet.has(m.id),
+      inWatchlist: wlIds.has(m.id),
       watched: histSet.has(m.id),
     });
   }

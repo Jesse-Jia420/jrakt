@@ -55,7 +55,7 @@ export default async function MePage() {
     myShowsCal,
     moviesCal,
   ] = await Promise.all([
-    prisma.watchlistItem.count({ where: { userId } }),
+    prisma.listEntry.count({ where: { customList: { userId, isDefault: true } } }),
     getUnifiedUpNext(userId, 200),
     prisma.watchHistory.count({ where: { userId } }),
     prisma.rating.count({ where: { userId } }),

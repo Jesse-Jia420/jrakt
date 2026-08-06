@@ -306,15 +306,20 @@ export async function getMyShowsCalendar(userId: string, days = 14) {
   const from = startOfUtcDay(new Date());
   const to = addUtcDays(from, days);
 
-  // Shows the user is tracking: episode progress OR tv watchlist.
+  // Shows the user is tracking: episode progress OR entries in their tv
+  // default list. The v2 schema folds "watchlist" into ListEntry under the
+  // per-kind default CustomList — query the relevant rows directly.
   const [progress, watchlist] = await Promise.all([
     prisma.episodeProgress.findMany({
       where: { userId },
       select: { mediaItem: { select: { tmdbId: true } } },
       distinct: ["mediaItemId"],
     }),
-    prisma.watchlistItem.findMany({
-      where: { userId, mediaItem: { mediaType: "tv" } },
+    prisma.listEntry.findMany({
+      where: {
+        customList: { userId, isDefault: true },
+        mediaItem: { mediaType: "tv" },
+      },
       select: { mediaItem: { select: { tmdbId: true } } },
     }),
   ]);

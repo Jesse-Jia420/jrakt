@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { tmdbImage } from "@/lib/utils";
-import { Plus, Lock, Globe, ListChecks, Filter, Film, Tv, Eye } from "lucide-react";
+import { Plus, Lock, Globe, ListChecks, Filter, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DYNAMIC_LIST_LIMIT, evaluateDynamicList, parseQuery } from "@/lib/dynamic-lists";
 import { TypeTabs } from "@/components/nav/type-tabs";
@@ -55,90 +55,34 @@ export default async function ListsIndexPage({
 
   const filterType = parseType(searchParams?.type);
 
-  const [allLists, dynamicLists, movieWatchlistCount, tvWatchlistCount] =
-    await Promise.all([
-      prisma.customList.findMany({
-        where: { userId: session.user.id },
-        orderBy: { createdAt: "desc" },
-        include: {
-          entries: {
-            orderBy: { position: "asc" },
-            take: 4,
-            include: { mediaItem: true },
-          },
-          _count: { select: { entries: true } },
+  // Pull all custom lists (including default ones) plus dynamic lists in parallel.
+  const [allLists, dynamicLists] = await Promise.all([
+    prisma.customList.findMany({
+      where: { userId: session.user.id },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+      include: {
+        entries: {
+          orderBy: { position: "asc" },
+          take: 4,
+          include: { mediaItem: true },
         },
-      }),
-      prisma.dynamicList.findMany({
-        where: { userId: session.user.id },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.watchlistItem.count({
-        where: { userId: session.user.id, mediaItem: { mediaType: "movie" } },
-      }),
-      prisma.watchlistItem.count({
-        where: { userId: session.user.id, mediaItem: { mediaType: "tv" } },
-      }),
-    ]);
+        _count: { select: { entries: true } },
+      },
+    }),
+    prisma.dynamicList.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
 
-  // Render the default watchlists above (or filtered out) custom lists. The
-  // schema has no explicit `Watchlist` table — the default "watchlist" for a
-  // media type is the implicit collection of `WatchlistItem` rows for that
-  // user where `mediaItem.mediaType` matches. We surface both movie + tv as
-  // non-deletable system rows.
-  const defaultWatchlists: Array<{
-    key: "movie" | "tv";
-    href: string;
-    icon: typeof Film;
-    labelKey: "movieWatchlist" | "tvWatchlist";
-    count: number;
-    previews: Array<{ posterPath: string | null; title: string }>;
-  }> = [];
-  if (filterType === "all" || filterType === "movie") {
-    const previews = await prisma.watchlistItem.findMany({
-      where: { userId: session.user.id, mediaItem: { mediaType: "movie" } },
-      orderBy: { addedAt: "desc" },
-      take: 4,
-      include: { mediaItem: true },
-    });
-    defaultWatchlists.push({
-      key: "movie",
-      href: "/watchlist?type=movie",
-      icon: Film,
-      labelKey: "movieWatchlist",
-      count: movieWatchlistCount,
-      previews: previews.map((p) => ({
-        posterPath: p.mediaItem.posterPath,
-        title: p.mediaItem.title,
-      })),
-    });
-  }
-  if (filterType === "all" || filterType === "tv") {
-    const previews = await prisma.watchlistItem.findMany({
-      where: { userId: session.user.id, mediaItem: { mediaType: "tv" } },
-      orderBy: { addedAt: "desc" },
-      take: 4,
-      include: { mediaItem: true },
-    });
-    defaultWatchlists.push({
-      key: "tv",
-      href: "/watchlist?type=tv",
-      icon: Tv,
-      labelKey: "tvWatchlist",
-      count: tvWatchlistCount,
-      previews: previews.map((p) => ({
-        posterPath: p.mediaItem.posterPath,
-        title: p.mediaItem.title,
-      })),
-    });
-  }
+  // Split into "default" (one per kind) and "manual" (the user's own lists).
+  // The default lists surface above the manual section.
+  const defaultLists = allLists.filter((l) => l.isDefault);
+  const manualLists = allLists.filter((l) => !l.isDefault);
 
   // Determine which lists contain an entry of the filtered type.
-  // Cheap: filter `entries.mediaItem.mediaType === filterType` via $queryRaw
-  // would be ideal, but a per-list "does it have at least one entry of this type"
-  // is answerable with a targeted findMany: gather the list of list ids whose
-  // ANY entry has that mediaType.
-  let lists = allLists;
+  let lists = manualLists;
+  let filteredDefaults = defaultLists;
   if (filterType !== "all") {
     const listIdsWithType = await prisma.listEntry.findMany({
       where: {
@@ -149,7 +93,8 @@ export default async function ListsIndexPage({
       distinct: ["customListId"],
     });
     const allowed = new Set(listIdsWithType.map((r) => r.customListId));
-    lists = allLists.filter((l) => allowed.has(l.id));
+    lists = manualLists.filter((l) => allowed.has(l.id));
+    filteredDefaults = defaultLists.filter((l) => allowed.has(l.id));
   }
 
   const dynamicPreviews = await Promise.all(
@@ -182,21 +127,24 @@ export default async function ListsIndexPage({
   );
   const filteredDynamic = dynamicPreviews.filter((d) => d._matches);
 
+  const totalCards = lists.length + filteredDynamic.length + filteredDefaults.length;
+  const totalLists = lists.length + filteredDynamic.length;
+  const subhead =
+    totalCards === 0
+      ? filterType !== "all"
+        ? tl("emptyType")
+        : t("firstCollection")
+      : t(
+          totalLists === 1 ? "listCount" : "listCountPlural",
+          { count: totalLists }
+        );
+
   return (
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {lists.length === 0 && filteredDynamic.length === 0 && defaultWatchlists.length === 0 && filterType !== "all"
-              ? tl("emptyType")
-              : lists.length === 0 && filteredDynamic.length === 0 && defaultWatchlists.length === 0
-                ? t("firstCollection")
-                : t(
-                    lists.length + filteredDynamic.length + defaultWatchlists.length === 1 ? "listCount" : "listCountPlural",
-                    { count: lists.length + filteredDynamic.length + defaultWatchlists.length }
-                  )}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{subhead}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
@@ -259,7 +207,7 @@ export default async function ListsIndexPage({
         </section>
       )}
 
-      {lists.length === 0 && defaultWatchlists.length === 0 ? (
+      {lists.length === 0 && filteredDefaults.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
           <ListChecks className="mx-auto h-8 w-8 text-muted-foreground" />
           <h2 className="mt-3 font-serif text-xl">{t("noLists")}</h2>
@@ -272,18 +220,21 @@ export default async function ListsIndexPage({
         </div>
       ) : (
         <>
-          {defaultWatchlists.length > 0 && (
+          {filteredDefaults.length > 0 && (
             <section className="space-y-3">
-              <h2 className="font-serif text-2xl">{t("defaultWatchlistTitle")}</h2>
+              <h2 className="font-serif text-2xl">{t("defaultListTitle")}</h2>
               <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {defaultWatchlists.map((wl) => (
-                  <li key={wl.key}>
-                    <DefaultWatchlistCard
-                      href={wl.href}
-                      icon={wl.icon}
-                      name={t(wl.labelKey)}
-                      count={wl.count}
-                      previews={wl.previews}
+                {filteredDefaults.map((l) => (
+                  <li key={l.id}>
+                    <DefaultListCard
+                      id={l.id}
+                      name={l.name}
+                      description={l.description}
+                      count={l._count.entries}
+                      previews={l.entries.map((e) => ({
+                        posterPath: e.mediaItem.posterPath,
+                        title: e.mediaItem.title,
+                      }))}
                       t={t}
                       tc={tc}
                     />
@@ -322,18 +273,24 @@ export default async function ListsIndexPage({
   );
 }
 
-function DefaultWatchlistCard({
-  href,
-  icon: Icon,
+/**
+ * Card for a "default" CustomList (one of the six per-kind lists).
+ * Shows the list as a normal CustomList card with a "Default" badge so users
+ * can tell it apart from their manual lists. Clicking opens the list page
+ * just like a manual list — the badge is informational, not a lock.
+ */
+function DefaultListCard({
+  id,
   name,
+  description,
   count,
   previews,
   t,
   tc,
 }: {
-  href: string;
-  icon: typeof Film;
+  id: string;
   name: string;
+  description: string | null;
   count: number;
   previews: Array<{ posterPath: string | null; title: string }>;
   t: Awaited<ReturnType<typeof getTranslations>>;
@@ -341,29 +298,30 @@ function DefaultWatchlistCard({
 }) {
   return (
     <Link
-      href={href}
+      href={`/lists/${id}`}
       className="group flex h-full flex-col rounded-lg border border-border bg-card p-4 transition-colors hover:bg-card/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <div className="flex items-center gap-2">
-        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-        <h3
-          className="min-w-0 flex-1 truncate font-serif text-lg"
-          title={name}
-        >
+        <h3 className="min-w-0 flex-1 truncate font-serif text-lg" title={name}>
           {name}
         </h3>
         <span
           className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
-          title={t("systemBadge")}
+          title={t("defaultBadge")}
         >
           <Eye className="h-3 w-3" />
-          {t("systemBadge")}
+          {t("defaultBadge")}
         </span>
       </div>
+      {description && (
+        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+          {description}
+        </p>
+      )}
       <PosterPreviewStack previews={previews} t={t} />
       <p className="mt-2 text-xs text-muted-foreground">
-        {t(count === 1 ? "itemCount" : "itemCountPlural", { count: count })}{" "}
-        · <span className="text-primary group-hover:underline">{tc("view")}</span>
+        {t(count === 1 ? "itemCount" : "itemCountPlural", { count })} ·{" "}
+        <span className="text-primary group-hover:underline">{tc("view")}</span>
       </p>
     </Link>
   );
@@ -423,7 +381,7 @@ function ListCard({
 }
 
 /**
- * Responsive poster preview block shared by ListCard + DefaultWatchlistCard.
+ * Responsive poster preview block shared by ListCard + DefaultListCard.
  *
  * - Mobile (<md): horizontal scroll row, 4 posters visible with snap.
  *   Affordance gradient on the right edge only when there is overflow

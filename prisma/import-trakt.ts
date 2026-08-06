@@ -20,12 +20,12 @@
  *   What gets imported:
  *     - ratings-movies.json          → Rating (score 1..10, liked = score >= 8)
  *     - ratings-shows.json           → Rating (tv)
- *     - lists-watchlist.json         → WatchlistItem
+ *     - lists-watchlist.json         → ListEntry in user's default CustomList (movie/tv)
  *     - watched-history-*.json       → WatchHistory (movie) + EpisodeProgress (episode)
- *     - collection-shows.json        → WatchlistItem with note="[collected YYYY-MM-DD]"
+ *     - collection-shows.json        → ListEntry in tv default list (note dropped)
  *     - collection-episodes-*.json   → collection-per-show resolution (no-op per-episode
  *                                       since jrakt has no per-episode collection concept;
- *                                       we only insert one WatchlistItem per show if not
+ *                                       we only insert one ListEntry per show if not
  *                                       already present)
  *
  *   Skipped (jrakt has no equivalent):
@@ -65,6 +65,7 @@ loadDotenv();
 import { prisma } from "../src/lib/db";
 import { tmdb, type TmdbMovieDetail } from "../src/lib/tmdb";
 import { cacheMediaItem, findMediaItemByTmdb } from "../src/lib/media";
+import { addMediaItemToDefaultList } from "../src/lib/default-lists";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -379,18 +380,15 @@ async function importWatchlist(userId: string, items: TraktWatchlistItem[]) {
       count++;
       continue;
     }
-    await prisma.watchlistItem.upsert({
-      where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
-      create: {
-        userId,
-        mediaItemId: local.id,
-        note: w.notes ?? null,
-        addedAt: new Date(w.listed_at),
-      },
-      update: {
-        note: w.notes ?? null,
-        addedAt: new Date(w.listed_at),
-      },
+    // ListEntry has no `note` field — the Trakt notes are dropped. Position
+    // is assigned by `addMediaItemToDefaultList` (max(position)+1), so the
+    // import order determines display order. Re-running is idempotent
+    // thanks to the (customListId, mediaItemId) unique constraint.
+    await addMediaItemToDefaultList({
+      userId,
+      kind: mediaType,
+      mediaItemId: local.id,
+      addedAt: new Date(w.listed_at),
     });
     count++;
   }
@@ -531,36 +529,32 @@ async function importCollection(
   }
 
   let count = 0;
-  for (const { show, lastCollectedAt, episodeCount } of Array.from(collectedShows.values())) {
+  // episodeCount is intentionally unused: ListEntry has no note column where
+  // we'd record the "[collected YYYY-MM-DD] N episodes" marker.
+  for (const { show, lastCollectedAt } of Array.from(collectedShows.values())) {
     const tmdbId = show.ids.tmdb;
     if (!tmdbId) continue;
     const local = await findMediaItemByTmdb(tmdbId, "tv");
     if (!local) continue;
-
-    const collectedDate = lastCollectedAt.slice(0, 10);
-    const note = `[collected ${collectedDate}] ${episodeCount} episode${episodeCount === 1 ? "" : "s"}`;
 
     if (DRY_RUN) {
       count++;
       continue;
     }
 
-    // Upsert so re-running the script doesn't double-add. If a watchlist row
-    // already exists with a different note, preserve it (user's personal note
-    // takes priority over our generated marker).
-    await prisma.watchlistItem.upsert({
-      where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
-      create: {
-        userId,
-        mediaItemId: local.id,
-        note,
-        addedAt: new Date(lastCollectedAt),
-      },
-      update: {}, // don't clobber existing watchlist note
+    // Upsert via the default-list helper — idempotent on
+    // (customListId, mediaItemId). The Trakt "[collected YYYY-MM-DD] N
+    // episodes" marker is dropped because ListEntry has no note column
+    // (jrakt never surfaced that marker anywhere).
+    await addMediaItemToDefaultList({
+      userId,
+      kind: "tv",
+      mediaItemId: local.id,
+      addedAt: new Date(lastCollectedAt),
     });
     count++;
   }
-  console.log(`  ✓ Collection (mapped to WatchlistItem with [collected] marker): ${count}/${collectedShows.size}`);
+  console.log(`  ✓ Collection (added as ListEntry in tv default list): ${count}/${collectedShows.size}`);
   return count;
 }
 
@@ -629,12 +623,15 @@ async function main() {
   const finalHistory = await prisma.watchHistory.count({ where: { userId } });
   const finalEpisodes = await prisma.episodeProgress.count({ where: { userId } });
   const finalRatings = await prisma.rating.count({ where: { userId } });
-  const finalWatchlist = await prisma.watchlistItem.count({ where: { userId } });
+  // Watchlist = entries in user's default CustomList rows (one per kind).
+  const finalWatchlist = await prisma.listEntry.count({
+    where: { customList: { userId, isDefault: true } },
+  });
   console.log("\nFinal tally for user:");
   console.log(`  WatchHistory: ${finalHistory}`);
   console.log(`  EpisodeProgress: ${finalEpisodes}`);
   console.log(`  Rating: ${finalRatings}`);
-  console.log(`  WatchlistItem: ${finalWatchlist}`);
+  console.log(`  ListEntry (default lists): ${finalWatchlist}`);
   console.log("\nDone.");
 }
 

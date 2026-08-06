@@ -4,7 +4,9 @@ import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { cacheMediaItem, findMediaItemByTmdb, findMediaItem, type MediaSource } from "@/lib/media";
+import { findDefaultList, defaultListName } from "@/lib/default-lists";
+import type { MediaKind } from "@/lib/media";
 
 const ItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -15,27 +17,35 @@ const BodySchema = z.object({
   items: z.array(ItemSchema).min(1).max(500),
 });
 
-// v2 media-type enum. `game` is included for forward compatibility (watchlists
-// for games will be supported once the IGDB-backed path lands).
-// TODO(igdb): add a `game` branch for POST/DELETE once the IGDB adapter ships.
+// v2 media-type enum. Anime/manga/books/games all use the same route; the
+// underlying store is a per-kind CustomList (one default list per user per
+// kind). Source-specific ids (anilistId, openLibrary work key, igdb id) can
+// be passed via `sourceId` on POST/DELETE for non-tmdb items.
 const GetQuerySchema = z.object({
   mediaType: z.enum(["movie", "tv", "anime", "manga", "book", "game"]).optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(100),
 });
 
+const MutableItemSchema = z.object({
+  tmdbId: z.number().int().positive().optional(),
+  mediaType: z.enum(["movie", "tv", "anime", "manga", "book", "game"]),
+  sourceId: z.string().min(1).optional(),
+});
+
+const MutableBodySchema = z.object({
+  items: z.array(MutableItemSchema).min(1).max(500),
+});
+
 /**
  * GET /api/sync/watchlist
  *
- * Query params:
- *   mediaType   'movie' | 'tv' | 'anime' | 'manga' | 'book' | 'game' (optional)
- *   limit       1..1000, default 100
- *
- * Returns the current user's watchlist. For TV items the response includes
- * the user's per-show status (ShowStatus) when one exists, so the MCP
- * client can answer "what's on my watchlist that I've started watching?".
- * For v2 media types the response replaces `tmdbId` with `source` +
- * `sourceId` so MCP clients can hand the same identifier back to
- * `jrakt_search` or `jrakt_get_detail` without a TMDB lookup.
+ * Returns the current user's watchlist — items in their per-kind default
+ * CustomList. Response shape mirrors the v1 contract so MCP clients keep
+ * working:
+ *   - For tmdb-backed kinds (movie/tv): includes `tmdbId`
+ *   - For v2 kinds (anime/manga/book/game): includes `source` + `sourceId`
+ *   - Always includes `mediaType`, `addedAt`, and `title`
+ *   - `status` falls back to the user's `ShowStatus` when present
  *
  * Auth: Bearer SyncToken (see src/lib/sync-auth).
  */
@@ -59,17 +69,27 @@ export async function GET(req: Request) {
   }
   const { mediaType, limit } = parse.data;
 
-  // `game` is accepted in the enum but the backend doesn't yet persist
-  // game rows in WatchlistItem — return an empty list for it.
-  if (mediaType === "game") {
-    // TODO(igdb): join to the IGDB-backed watchlist table once it exists.
+  // Find the default list(s) for this user. If mediaType is provided we
+  // scope to a single list; otherwise we union across all six.
+  let listIds: string[] = [];
+  if (mediaType) {
+    const list = await findDefaultList(ctx.user.id, mediaType as MediaKind);
+    if (list) listIds = [list.id];
+  } else {
+    const lists = await prisma.customList.findMany({
+      where: { userId: ctx.user.id, isDefault: true },
+      select: { id: true },
+    });
+    listIds = lists.map((l) => l.id);
+  }
+  if (listIds.length === 0) {
     return NextResponse.json({ items: [], count: 0 });
   }
 
-  const rows = await prisma.watchlistItem.findMany({
+  const rows = await prisma.listEntry.findMany({
     where: {
-      userId: ctx.user.id,
-      mediaItem: mediaType ? { mediaType } : undefined,
+      customListId: { in: listIds },
+      ...(mediaType ? { mediaItem: { mediaType } } : {}),
     },
     orderBy: { addedAt: "desc" },
     take: limit,
@@ -115,6 +135,33 @@ export async function GET(req: Request) {
   return NextResponse.json({ items, count: items.length });
 }
 
+async function resolveMediaItem(input: {
+  tmdbId?: number;
+  mediaType: MediaKind;
+  sourceId?: string;
+}) {
+  if (input.mediaType === "movie" || input.mediaType === "tv") {
+    if (!input.tmdbId) return null;
+    const local = await findMediaItemByTmdb(input.tmdbId, input.mediaType);
+    if (local) return local;
+    const detail =
+      input.mediaType === "tv"
+        ? await tmdb.tvDetail(input.tmdbId)
+        : await tmdb.movieDetail(input.tmdbId);
+    return cacheMediaItem(detail, input.mediaType);
+  }
+  const source: MediaSource =
+    input.mediaType === "anime" || input.mediaType === "manga"
+      ? "anilist"
+      : input.mediaType === "book"
+      ? "openlibrary"
+      : "igdb";
+  const sourceId = input.sourceId ?? (input.tmdbId ? String(input.tmdbId) : null);
+  if (!sourceId) return null;
+  const local = await findMediaItem(source, sourceId);
+  return local ?? null;
+}
+
 export async function POST(req: Request) {
   const ctx = await authenticateSyncRequest();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -124,22 +171,73 @@ export async function POST(req: Request) {
 
   let body;
   try {
-    body = BodySchema.parse(await req.json());
+    body = MutableBodySchema.parse(await req.json());
   } catch (e) {
     return NextResponse.json({ error: "invalid_body", details: String(e) }, { status: 400 });
   }
 
   let added = 0;
+  // Group by mediaKind so we resolve the default-list lookup once per kind.
+  const byKind = new Map<MediaKind, typeof body.items>();
   for (const item of body.items) {
-    const detail = item.mediaType === "tv" ? await tmdb.tvDetail(item.tmdbId) : await tmdb.movieDetail(item.tmdbId);
-    const media = await cacheMediaItem(detail, item.mediaType);
-    await prisma.watchlistItem.upsert({
-      where: { userId_mediaItemId: { userId: ctx.user.id, mediaItemId: media.id } },
-      create: { userId: ctx.user.id, mediaItemId: media.id },
-      update: {},
-    });
-    added++;
+    let arr = byKind.get(item.mediaType);
+    if (!arr) {
+      arr = [];
+      byKind.set(item.mediaType, arr);
+    }
+    arr.push(item);
   }
+
+  for (const [kind, items] of byKind) {
+    const list = await findDefaultList(ctx.user.id, kind);
+    if (!list) {
+      // No default list yet — create one on the fly. (Migration creates the
+      // system default for every existing user; this branch is only hit on
+      // new accounts / races.)
+      await prisma.customList.create({
+        data: {
+          userId: ctx.user.id,
+          name: defaultListName(kind),
+          isDefault: true,
+          isPublic: false,
+        },
+      });
+    }
+    const finalList = await findDefaultList(ctx.user.id, kind);
+    if (!finalList) continue;
+
+    // Compute starting position = max(current) + 1 to avoid clobbering order.
+    const agg = await prisma.listEntry.aggregate({
+      where: { customListId: finalList.id },
+      _max: { position: true },
+    });
+    let nextPos = (agg._max.position ?? -1) + 1;
+
+    for (const item of items) {
+      try {
+        const media = await resolveMediaItem(item);
+        if (!media) continue;
+        await prisma.listEntry.upsert({
+          where: {
+            customListId_mediaItemId: {
+              customListId: finalList.id,
+              mediaItemId: media.id,
+            },
+          },
+          create: {
+            customListId: finalList.id,
+            mediaItemId: media.id,
+            position: nextPos++,
+          },
+          update: {},
+        });
+        added++;
+      } catch {
+        /* skip this item */
+      }
+    }
+  }
+
   return NextResponse.json({ added });
 }
 
@@ -152,17 +250,19 @@ export async function DELETE(req: Request) {
 
   let body;
   try {
-    body = BodySchema.parse(await req.json());
+    body = MutableBodySchema.parse(await req.json());
   } catch (e) {
     return NextResponse.json({ error: "invalid_body", details: String(e) }, { status: 400 });
   }
 
   let removed = 0;
   for (const item of body.items) {
-    const media = await findMediaItemByTmdb(item.tmdbId, item.mediaType);
+    const media = await resolveMediaItem(item);
     if (!media) continue;
-    const r = await prisma.watchlistItem.deleteMany({
-      where: { userId: ctx.user.id, mediaItemId: media.id },
+    const list = await findDefaultList(ctx.user.id, item.mediaType);
+    if (!list) continue;
+    const r = await prisma.listEntry.deleteMany({
+      where: { customListId: list.id, mediaItemId: media.id },
     });
     removed += r.count;
   }

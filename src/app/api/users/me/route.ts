@@ -7,7 +7,11 @@ export async function GET() {
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const counts = await prisma.$transaction([
     prisma.watchHistory.count({ where: { userId: ctx.user.id } }),
-    prisma.watchlistItem.count({ where: { userId: ctx.user.id } }),
+    // Watchlist count = entries in the user's default CustomLists (one per
+    // media kind). The v2 schema no longer has a WatchlistItem table.
+    prisma.listEntry.count({
+      where: { customList: { userId: ctx.user.id, isDefault: true } },
+    }),
     prisma.rating.count({ where: { userId: ctx.user.id } }),
     prisma.review.count({ where: { userId: ctx.user.id } }),
   ]);

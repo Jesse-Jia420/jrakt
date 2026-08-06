@@ -2,6 +2,7 @@ import { tmdb } from "@/lib/tmdb";
 import { PosterRow, type PosterCardData } from "@/components/poster/poster-card";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { defaultListMembershipSet } from "@/lib/default-lists";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterPill } from "@/components/library/filter-pill";
@@ -18,22 +19,18 @@ async function loadPersonalStatus(userId: string | undefined, items: { tmdbId: n
   });
   if (!localItems.length) return new Map();
   const localIds = localItems.map((m) => m.id);
-  const [wl, hist] = await Promise.all([
-    prisma.watchlistItem.findMany({
-      where: { userId, mediaItemId: { in: localIds } },
-      select: { mediaItemId: true },
-    }),
+  const [wlIds, hist] = await Promise.all([
+    defaultListMembershipSet({ userId, kind: "movie", mediaItemIds: localIds }),
     prisma.watchHistory.findMany({
       where: { userId, mediaItemId: { in: localIds } },
       select: { mediaItemId: true },
     }),
   ]);
-  const wlSet = new Set(wl.map((w) => w.mediaItemId));
   const histSet = new Set(hist.map((h) => h.mediaItemId));
   const out = new Map<string, { inWatchlist: boolean; watched: boolean }>();
   for (const m of localItems) {
     out.set(`${m.tmdbId}-${m.mediaType}`, {
-      inWatchlist: wlSet.has(m.id),
+      inWatchlist: wlIds.has(m.id),
       watched: histSet.has(m.id),
     });
   }
