@@ -79,7 +79,14 @@ export function WidgetSetup({
   async function copyScript() {
     try {
       const res = await fetch(scriptableJsUrl, { cache: "no-store" });
-      const body = await res.text();
+      let body = await res.text();
+      // Prefill the site origin so the user only has to paste their raw
+      // SyncToken. Never invent a token — we only store the hash server-side.
+      const origin = baseUrl.replace(/\/$/, "");
+      body = body.replace(
+        /const JRAKT_URL = "https:\/\/your-jrakt\.example\.com";/,
+        `const JRAKT_URL = ${JSON.stringify(origin)};`
+      );
       await navigator.clipboard.writeText(body);
       setCopyKey("script");
       setTimeout(() => setCopyKey((cur) => (cur === "script" ? null : cur)), 1500);

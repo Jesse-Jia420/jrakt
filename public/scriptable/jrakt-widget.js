@@ -27,7 +27,11 @@
 // that ships.)
 
 // >>> CONFIGURE THESE TWO LINES <<<
+// JRAKT_URL = site origin only (no /api/... path). Example:
+//   "https://jraktest.jessejia.pp.ua"
 const JRAKT_URL = "https://your-jrakt.example.com";
+// Full SyncToken shown ONCE when you create it in Settings (starts with jkt_).
+// Do NOT paste the truncated "jkt_abcd… " preview from the widget settings page.
 const JRAKT_TOKEN = "jkt_REPLACE_ME";
 
 // (Optional) visual tweaks — change to taste.
@@ -35,23 +39,57 @@ const BG_COLOR = "#0b0b0f";
 const ACCENT_COLOR = "#fbbf24";
 const TEXT_COLOR = Color.white();
 const META_COLOR = Color.gray();
-const FONT_FAMILY = "System";
 
 async function loadWidget() {
-  if (!JRAKT_TOKEN || JRAKT_TOKEN.startsWith("jkt_REPLACE")) {
-    return renderError("jrakt: token not configured");
+  if (!JRAKT_TOKEN || JRAKT_TOKEN.startsWith("jkt_REPLACE") || JRAKT_TOKEN.includes("…") || JRAKT_TOKEN.includes("...")) {
+    return renderError("jrakt: paste full SyncToken (jkt_…)");
   }
   if (!JRAKT_URL || JRAKT_URL.includes("your-jrakt")) {
-    return renderError("jrakt: URL not configured");
+    return renderError("jrakt: set JRAKT_URL to your site origin");
   }
 
-  const url = `${JRAKT_URL.replace(/\/$/, "")}/api/widget/latest?token=${encodeURIComponent(JRAKT_TOKEN)}`;
+  // Origin only — strip trailing slash and accidental /api/... suffixes.
+  let origin = String(JRAKT_URL).trim().replace(/\/$/, "");
+  origin = origin.replace(/\/api(\/.*)?$/i, "");
+  if (!/^https?:\/\//i.test(origin)) {
+    return renderError("jrakt: JRAKT_URL must start with https://");
+  }
+
+  const url = `${origin}/api/widget/latest?token=${encodeURIComponent(JRAKT_TOKEN.trim())}`;
   let data;
   try {
     const req = new Request(url);
-    data = await req.loadJSON();
+    req.method = "GET";
+    req.headers = {
+      Accept: "application/json",
+      Authorization: `Bearer ${JRAKT_TOKEN.trim()}`,
+    };
+    // Prefer loadString + JSON.parse so we can surface HTML / CF challenge
+    // bodies instead of the opaque "data isn't in the correct format".
+    const raw = await req.loadString();
+    const code = req.response && req.response.statusCode;
+    if (code && code >= 400) {
+      let errMsg = `HTTP ${code}`;
+      try {
+        const errJson = JSON.parse(raw);
+        if (errJson && errJson.error) errMsg = String(errJson.error);
+      } catch {
+        errMsg = `HTTP ${code}: ${String(raw).replace(/\s+/g, " ").slice(0, 40)}`;
+      }
+      return renderError(`jrakt: ${errMsg}`);
+    }
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      const snip = String(raw || "").replace(/\s+/g, " ").slice(0, 48);
+      return renderError(`jrakt: not JSON (${snip || "empty body"})`);
+    }
   } catch (e) {
-    return renderError(`jrakt: network error (${String(e).slice(0, 60)})`);
+    return renderError(`jrakt: network (${String(e).slice(0, 50)})`);
+  }
+
+  if (data && data.error) {
+    return renderError(`jrakt: ${String(data.error)}`);
   }
 
   if (!data || !data.title) {
@@ -61,7 +99,7 @@ async function loadWidget() {
   const w = new ListWidget();
   w.backgroundColor = new Color(BG_COLOR);
   w.setPadding(12, 12, 12, 12);
-  w.url = `${JRAKT_URL.replace(/\/$/, "")}${data.link ?? "/"}`;
+  w.url = `${origin}${data.link ?? "/"}`;
 
   const stack = w.addStack();
   stack.layoutHorizontally();
@@ -124,8 +162,10 @@ function renderError(msg) {
   w.backgroundColor = new Color(BG_COLOR);
   w.setPadding(12, 12, 12, 12);
   const t = w.addText(msg);
-  t.font = Font.systemFont(13);
+  t.font = Font.systemFont(12);
   t.textColor = META_COLOR;
+  t.minimumScaleFactor = 0.7;
+  t.lineLimit = 5;
   return w;
 }
 
