@@ -43,9 +43,6 @@ export function GlobalSearchBar() {
   const [q, setQ] = React.useState("");
   const isActive = useIsSearchActive();
 
-  const onSearchPage = pathname === "/search" || pathname?.startsWith("/search/");
-  if (onSearchPage) return null;
-
   // Pick the tab that should stay visible on the left flank of the
   // bottom tabs when the search bar is active. We anchor the highlighted
   // left-button to the most specific top-level pathname.
@@ -54,25 +51,39 @@ export function GlobalSearchBar() {
     searchModeStore.setPreviousTab(previousTabHref);
   }, [previousTabHref]);
 
+  // IMPORTANT: every hook must be called above the early return below.
+  // The search bar is hidden on /search itself, but its hook count must
+  // remain identical across renders — otherwise navigating here from a
+  // click on /home or /me will trip React #300.
   const activate = React.useCallback(() => {
+    // Optimistically flip the dock-mode flag so the bottom tabs fade out
+    // while the navigation kicks in.
     searchModeStore.activate(previousTabHref);
-    // Focus the input on the next frame so the slide animation starts
-    // before the keyboard input pushes the viewport.
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, [previousTabHref]);
+    // Always take the user to the dedicated /search page when they tap
+    // the search bar. The dedicated page owns its own auto-focusing
+    // search input, so we don't have to keep this one focused after
+    // unmounting.
+    const isSearchPage = pathname === "/search" || pathname?.startsWith("/search/");
+    if (!isSearchPage) {
+      router.push("/search");
+    }
+  }, [pathname, previousTabHref, router]);
 
   const deactivate = React.useCallback(() => {
     searchModeStore.deactivate();
     inputRef.current?.blur();
   }, []);
 
-  const open = (search: string) => {
+  const open = React.useCallback((search: string) => {
     const trimmed = search.trim();
     router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search");
     // Bar is consumed by /search; deactivate so the bottom tabs reset.
     searchModeStore.deactivate();
     inputRef.current?.blur();
-  };
+  }, [router]);
+
+  const onSearchPage = pathname === "/search" || pathname?.startsWith("/search/");
+  if (onSearchPage) return null;
 
   return (
     <div
