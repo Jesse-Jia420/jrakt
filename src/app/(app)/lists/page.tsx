@@ -274,7 +274,7 @@ export default async function ListsIndexPage({
         <>
           {defaultWatchlists.length > 0 && (
             <section className="space-y-3">
-              <h2 className="font-serif text-2xl">{t("defaultWatchlists")}</h2>
+              <h2 className="font-serif text-2xl">{t("defaultWatchlistTitle")}</h2>
               <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {defaultWatchlists.map((wl) => (
                   <li key={wl.key}>
