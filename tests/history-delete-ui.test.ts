@@ -1,14 +1,23 @@
 /**
- * Tests for the `/history` delete-from-timeline server action
- * (`deleteHistoryEntry` in src/app/(app)/actions.ts).
+ * Tests for the `/history` delete-from-timeline server actions in
+ * `src/app/(app)/actions.ts`.
  *
- * The action guards against:
+ * The current implementation covers every progress kind the unified feed
+ * can surface:
+ *   - `movie_watched`  → `deleteHistoryEntry`     → `prisma.watchHistory`
+ *   - `tv_episode`     → `deleteEpisodeProgress`  → `prisma.episodeProgress` (seasonNumber > 0)
+ *   - `anime_episode`  → `deleteEpisodeProgress`  → `prisma.episodeProgress` (seasonNumber === 0)
+ *   - `manga_chapter`  → `deleteMangaProgress`    → `prisma.mangaProgress`
+ *   - `book_progress`  → `deleteBookProgress`     → `prisma.bookProgress`
+ *   - `game_progress`  → `deleteGameProgress`     → `prisma.gameProgress`
+ *
+ * Each action guards against:
  *   - missing session  → throws "Not signed in"
  *   - row not found    → throws Error("not_found")
  *   - row owned by another user → throws Error("not_found")
  *
- * On success it calls `prisma.watchHistory.delete({ where: { id } })`
- * and then `revalidatePath("/history")`.
+ * On success it calls the corresponding `prisma.<model>.delete` and then
+ * `revalidatePath("/history")`.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
@@ -18,11 +27,35 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 const state = vi.hoisted(() => ({
   signedIn: true,
   signedInUserId: "u1",
-  rows: new Map<string, { id: string; userId: string }>([
-    ["h1", { id: "h1", userId: "u1" }],
-    ["h2", { id: "h2", userId: "someone-else" }],
+  // watchHistory rows (movies)
+  watchRows: new Map<string, { id: string; userId: string; mediaItemId: string }>([
+    ["h1", { id: "h1", userId: "u1", mediaItemId: "m1" }],
+    ["h2", { id: "h2", userId: "someone-else", mediaItemId: "m2" }],
   ]),
-  deleted: [] as Array<{ where: { id: string } }>,
+  // episode progress (tv + anime). mediaItemId shared so we can verify the
+  // cascade into WatchHistory when the last episode is deleted.
+  epRows: new Map<string, { id: string; userId: string; mediaItemId: string; seasonNumber: number }>([
+    ["ep-tv-1", { id: "ep-tv-1", userId: "u1", mediaItemId: "show-1", seasonNumber: 1 }],
+    ["ep-tv-2", { id: "ep-tv-2", userId: "u1", mediaItemId: "show-1", seasonNumber: 1 }],
+    ["ep-anime-1", { id: "ep-anime-1", userId: "u1", mediaItemId: "anime-1", seasonNumber: 0 }],
+    ["ep-other-user", { id: "ep-other-user", userId: "someone-else", mediaItemId: "show-1", seasonNumber: 1 }],
+  ]),
+  // manga progress
+  mangaRows: new Map<string, { id: string; userId: string }>([
+    ["mg1", { id: "mg1", userId: "u1" }],
+    ["mg2", { id: "mg2", userId: "someone-else" }],
+  ]),
+  // book progress
+  bookRows: new Map<string, { id: string; userId: string }>([
+    ["bk1", { id: "bk1", userId: "u1" }],
+    ["bk2", { id: "bk2", userId: "someone-else" }],
+  ]),
+  // game progress
+  gameRows: new Map<string, { id: string; userId: string }>([
+    ["gm1", { id: "gm1", userId: "u1" }],
+    ["gm2", { id: "gm2", userId: "someone-else" }],
+  ]),
+  deleted: [] as Array<{ model: string; where: unknown }>,
   revalidateCalls: [] as string[],
 }));
 
@@ -33,20 +66,67 @@ vi.mock("@/lib/auth", () => ({
     ),
 }));
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
-    watchHistory: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-        return state.rows.get(where.id) ?? null;
-      }),
-      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
-        state.deleted.push({ where });
-        state.rows.delete(where.id);
-        return { id: where.id };
-      }),
+vi.mock("@/lib/db", () => {
+  const findOne = (store: Map<string, unknown>, id: string) =>
+    store.get(id) ?? null;
+  const del = (model: string, store: Map<string, unknown>, id: string) => {
+    state.deleted.push({ model, where: { id } });
+    store.delete(id);
+    return { id };
+  };
+  return {
+    prisma: {
+      watchHistory: {
+        findUnique: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(findOne(state.watchRows as Map<string, unknown>, where.id)),
+        delete: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(del("watchHistory", state.watchRows as Map<string, unknown>, where.id)),
+        deleteMany: ({ where }: { where: { userId: string; mediaItemId: string } }) => {
+          let removed = 0;
+          for (const [k, v] of state.watchRows) {
+            if (v.userId === where.userId && v.mediaItemId === where.mediaItemId) {
+              state.watchRows.delete(k);
+              removed++;
+            }
+          }
+          state.deleted.push({ model: "watchHistory.deleteMany", where });
+          return Promise.resolve({ count: removed });
+        },
+      },
+      episodeProgress: {
+        findUnique: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(findOne(state.epRows as Map<string, unknown>, where.id)),
+        delete: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(del("episodeProgress", state.epRows as Map<string, unknown>, where.id)),
+        count: ({ where }: { where: { userId: string; mediaItemId: string } }) => {
+          let c = 0;
+          for (const v of state.epRows.values()) {
+            if (v.userId === where.userId && v.mediaItemId === where.mediaItemId) c++;
+          }
+          return Promise.resolve(c);
+        },
+      },
+      mangaProgress: {
+        findUnique: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(findOne(state.mangaRows as Map<string, unknown>, where.id)),
+        delete: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(del("mangaProgress", state.mangaRows as Map<string, unknown>, where.id)),
+      },
+      bookProgress: {
+        findUnique: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(findOne(state.bookRows as Map<string, unknown>, where.id)),
+        delete: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(del("bookProgress", state.bookRows as Map<string, unknown>, where.id)),
+      },
+      gameProgress: {
+        findUnique: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(findOne(state.gameRows as Map<string, unknown>, where.id)),
+        delete: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(del("gameProgress", state.gameRows as Map<string, unknown>, where.id)),
+      },
     },
-  },
-}));
+  };
+});
 
 vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => {
@@ -54,30 +134,56 @@ vi.mock("next/cache", () => ({
   },
 }));
 
-// Now import the action under test. The `use server` directive is a no-op
+// Now import the actions under test. The `use server` directive is a no-op
 // outside of Next's RSC bundler — we just exercise the exported async
-// function directly.
-import { deleteHistoryEntry } from "@/app/(app)/actions";
+// functions directly.
+import {
+  deleteHistoryEntry,
+  deleteEpisodeProgress,
+  deleteMangaProgress,
+  deleteBookProgress,
+  deleteGameProgress,
+} from "@/app/(app)/actions";
 
 // --- Helpers ----------------------------------------------------------------
 
 beforeEach(() => {
   state.signedIn = true;
   state.signedInUserId = "u1";
-  state.rows.clear();
-  state.rows.set("h1", { id: "h1", userId: "u1" });
-  state.rows.set("h2", { id: "h2", userId: "someone-else" });
+  // watchHistory
+  state.watchRows.clear();
+  state.watchRows.set("h1", { id: "h1", userId: "u1", mediaItemId: "m1" });
+  state.watchRows.set("h2", { id: "h2", userId: "someone-else", mediaItemId: "m2" });
+  // episodeProgress
+  state.epRows.clear();
+  state.epRows.set("ep-tv-1", { id: "ep-tv-1", userId: "u1", mediaItemId: "show-1", seasonNumber: 1 });
+  state.epRows.set("ep-tv-2", { id: "ep-tv-2", userId: "u1", mediaItemId: "show-1", seasonNumber: 1 });
+  state.epRows.set("ep-anime-1", { id: "ep-anime-1", userId: "u1", mediaItemId: "anime-1", seasonNumber: 0 });
+  state.epRows.set("ep-other-user", { id: "ep-other-user", userId: "someone-else", mediaItemId: "show-1", seasonNumber: 1 });
+  // also seed a WatchHistory entry for show-1 so we can verify it gets
+  // cleaned up when the last episode is deleted
+  state.watchRows.set("h-show-1", { id: "h-show-1", userId: "u1", mediaItemId: "show-1" });
+  // manga / book / game
+  state.mangaRows.clear();
+  state.mangaRows.set("mg1", { id: "mg1", userId: "u1" });
+  state.mangaRows.set("mg2", { id: "mg2", userId: "someone-else" });
+  state.bookRows.clear();
+  state.bookRows.set("bk1", { id: "bk1", userId: "u1" });
+  state.bookRows.set("bk2", { id: "bk2", userId: "someone-else" });
+  state.gameRows.clear();
+  state.gameRows.set("gm1", { id: "gm1", userId: "u1" });
+  state.gameRows.set("gm2", { id: "gm2", userId: "someone-else" });
   state.deleted.length = 0;
   state.revalidateCalls.length = 0;
 });
 
-// --- Tests ------------------------------------------------------------------
+// --- Tests: movie_watched ---------------------------------------------------
 
 describe("deleteHistoryEntry (server action)", () => {
   it("deletes the row and revalidates /history on the happy path", async () => {
     await expect(deleteHistoryEntry({ id: "h1" })).resolves.toBeUndefined();
 
-    expect(state.deleted).toEqual([{ where: { id: "h1" } }]);
+    expect(state.deleted).toEqual([{ model: "watchHistory", where: { id: "h1" } }]);
     expect(state.revalidateCalls).toEqual(["/history"]);
   });
 
@@ -95,9 +201,7 @@ describe("deleteHistoryEntry (server action)", () => {
       /not_found/
     );
 
-    // Critical: the row should still be in the store, and no delete call
-    // should have been issued.
-    expect(state.rows.has("h2")).toBe(true);
+    expect(state.watchRows.has("h2")).toBe(true);
     expect(state.deleted).toHaveLength(0);
     expect(state.revalidateCalls).toHaveLength(0);
   });
@@ -110,5 +214,238 @@ describe("deleteHistoryEntry (server action)", () => {
 
     expect(state.deleted).toHaveLength(0);
     expect(state.revalidateCalls).toHaveLength(0);
+  });
+});
+
+// --- Tests: tv_episode / anime_episode --------------------------------------
+
+describe("deleteEpisodeProgress (server action — tv + anime)", () => {
+  it("deletes the row and revalidates /history on the happy path (tv)", async () => {
+    await expect(deleteEpisodeProgress({ id: "ep-tv-1" })).resolves.toBeUndefined();
+
+    // episode deleted
+    expect(state.epRows.has("ep-tv-1")).toBe(false);
+    // another episode for the same show still exists → parent WatchHistory is NOT removed
+    expect(state.watchRows.has("h-show-1")).toBe(true);
+    expect(state.deleted).toEqual([
+      { model: "episodeProgress", where: { id: "ep-tv-1" } },
+    ]);
+    expect(state.revalidateCalls).toEqual(["/history"]);
+  });
+
+  it("also deletes the parent WatchHistory row when the LAST episode for a show is removed", async () => {
+    // remove the only other episode so ep-tv-1 is the last one for show-1
+    state.epRows.delete("ep-tv-2");
+
+    await expect(deleteEpisodeProgress({ id: "ep-tv-1" })).resolves.toBeUndefined();
+
+    expect(state.epRows.has("ep-tv-1")).toBe(false);
+    expect(state.watchRows.has("h-show-1")).toBe(false);
+    const deleteManyCalls = state.deleted.filter(
+      (d) => d.model === "watchHistory.deleteMany"
+    );
+    expect(deleteManyCalls).toHaveLength(1);
+    expect(state.revalidateCalls).toEqual(["/history"]);
+  });
+
+  it("deletes an anime episode (seasonNumber=0 row) the same way", async () => {
+    await expect(deleteEpisodeProgress({ id: "ep-anime-1" })).resolves.toBeUndefined();
+
+    expect(state.epRows.has("ep-anime-1")).toBe(false);
+    // The action records its episode delete; the WatchHistory cleanup
+    // also runs but finds nothing (no WatchHistory seeded for anime-1),
+    // which is fine. Just check the episode delete happened.
+    const epDeletes = state.deleted.filter(
+      (d) => d.model === "episodeProgress" && (d.where as { id: string }).id === "ep-anime-1"
+    );
+    expect(epDeletes).toHaveLength(1);
+    expect(state.revalidateCalls).toEqual(["/history"]);
+  });
+
+  it("throws 'not_found' when the row does not exist", async () => {
+    await expect(deleteEpisodeProgress({ id: "missing-ep" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("throws 'not_found' (and does NOT delete) when the row belongs to another user", async () => {
+    await expect(deleteEpisodeProgress({ id: "ep-other-user" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.epRows.has("ep-other-user")).toBe(true);
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("refuses to delete when no session is present", async () => {
+    state.signedIn = false;
+    await expect(deleteEpisodeProgress({ id: "ep-tv-1" })).rejects.toThrow(
+      /Not signed in/i
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+});
+
+// --- Tests: manga_chapter ----------------------------------------------------
+
+describe("deleteMangaProgress (server action)", () => {
+  it("deletes the row and revalidates /history on the happy path", async () => {
+    await expect(deleteMangaProgress({ id: "mg1" })).resolves.toBeUndefined();
+
+    expect(state.deleted).toEqual([{ model: "mangaProgress", where: { id: "mg1" } }]);
+    expect(state.revalidateCalls).toEqual(["/history"]);
+  });
+
+  it("throws 'not_found' when the row does not exist", async () => {
+    await expect(deleteMangaProgress({ id: "missing-mg" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("throws 'not_found' (and does NOT delete) when the row belongs to another user", async () => {
+    await expect(deleteMangaProgress({ id: "mg2" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.mangaRows.has("mg2")).toBe(true);
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("refuses to delete when no session is present", async () => {
+    state.signedIn = false;
+    await expect(deleteMangaProgress({ id: "mg1" })).rejects.toThrow(
+      /Not signed in/i
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+});
+
+// --- Tests: book_progress ---------------------------------------------------
+
+describe("deleteBookProgress (server action)", () => {
+  it("deletes the row and revalidates /history on the happy path", async () => {
+    await expect(deleteBookProgress({ id: "bk1" })).resolves.toBeUndefined();
+
+    expect(state.deleted).toEqual([{ model: "bookProgress", where: { id: "bk1" } }]);
+    expect(state.revalidateCalls).toEqual(["/history"]);
+  });
+
+  it("throws 'not_found' when the row does not exist", async () => {
+    await expect(deleteBookProgress({ id: "missing-bk" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("throws 'not_found' (and does NOT delete) when the row belongs to another user", async () => {
+    await expect(deleteBookProgress({ id: "bk2" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.bookRows.has("bk2")).toBe(true);
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("refuses to delete when no session is present", async () => {
+    state.signedIn = false;
+    await expect(deleteBookProgress({ id: "bk1" })).rejects.toThrow(
+      /Not signed in/i
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+});
+
+// --- Tests: game_progress ---------------------------------------------------
+
+describe("deleteGameProgress (server action)", () => {
+  it("deletes the row and revalidates /history on the happy path", async () => {
+    await expect(deleteGameProgress({ id: "gm1" })).resolves.toBeUndefined();
+
+    expect(state.deleted).toEqual([{ model: "gameProgress", where: { id: "gm1" } }]);
+    expect(state.revalidateCalls).toEqual(["/history"]);
+  });
+
+  it("throws 'not_found' when the row does not exist", async () => {
+    await expect(deleteGameProgress({ id: "missing-gm" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("throws 'not_found' (and does NOT delete) when the row belongs to another user", async () => {
+    await expect(deleteGameProgress({ id: "gm2" })).rejects.toThrow(
+      /not_found/
+    );
+
+    expect(state.gameRows.has("gm2")).toBe(true);
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+
+  it("refuses to delete when no session is present", async () => {
+    state.signedIn = false;
+    await expect(deleteGameProgress({ id: "gm1" })).rejects.toThrow(
+      /Not signed in/i
+    );
+
+    expect(state.deleted).toHaveLength(0);
+    expect(state.revalidateCalls).toHaveLength(0);
+  });
+});
+
+// --- Tests: feed-id parsing (cross-cutting) --------------------------------
+
+describe("history feed-item id parsing", () => {
+  // The /history page strips a per-kind prefix from the FeedItem.id before
+  // passing it to the matching server action. Mirror the same parsing
+  // logic here so we lock it in.
+  const stripPrefix = (prefix: string, id: string): string =>
+    id.startsWith(prefix) ? id.slice(prefix.length) : id;
+
+  it("strips the movie- prefix", () => {
+    expect(stripPrefix("movie-", "movie-abc123")).toBe("abc123");
+  });
+
+  it("strips the tv- prefix", () => {
+    expect(stripPrefix("tv-", "tv-xyz789")).toBe("xyz789");
+  });
+
+  it("strips the anime- prefix", () => {
+    expect(stripPrefix("anime-", "anime-ep42")).toBe("ep42");
+  });
+
+  it("strips the manga- prefix", () => {
+    expect(stripPrefix("manga-", "manga-ch7")).toBe("ch7");
+  });
+
+  it("strips the book- prefix", () => {
+    expect(stripPrefix("book-", "book-OL123W")).toBe("OL123W");
+  });
+
+  it("strips the game- prefix", () => {
+    expect(stripPrefix("game-", "game-1942")).toBe("1942");
+  });
+
+  it("returns the id unchanged when the prefix is missing (defensive)", () => {
+    expect(stripPrefix("movie-", "abc123")).toBe("abc123");
   });
 });
