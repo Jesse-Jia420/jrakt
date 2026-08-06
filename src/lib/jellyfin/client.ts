@@ -193,18 +193,21 @@ export async function getActiveSessions(
   return jfFetch<JellyfinSession[]>(serverUrl, apiKey, "/Sessions");
 }
 
-/** `GET /Users/{userId}/Items/Resume` — "Continue Watching" rows. */
+/** `GET /Users/{userId}/Items/Resume` — "Continue Watching" rows.
+ *  Jellyfin returns `{ Items: [...], TotalRecordCount: N }`, not a bare array. */
 export async function getResumeItems(
   serverUrl: string,
   apiKey: string,
   userId: string,
   limit = 50
 ): Promise<JellyfinResumeItem[]> {
-  return jfFetch<JellyfinResumeItem[]>(
+  const res = await jfFetch<JellyfinResumeItem[] | { Items?: JellyfinResumeItem[] }>(
     serverUrl,
     apiKey,
     `/Users/${encodeURIComponent(userId)}/Items/Resume?Limit=${limit}`
   );
+  if (Array.isArray(res)) return res;
+  return res?.Items ?? [];
 }
 
 /** `GET /Users` — used to map username → Jellyfin user id when none is stored. */
@@ -254,17 +257,20 @@ export async function getUsersDetailed(
   return jfFetch<JellyfinAdminUser[]>(serverUrl, apiKey, "/Users");
 }
 
-/** `GET /Items/Latest?Limit=20` — latest items added to the library. */
+/** `GET /Items/Latest?Limit=20` — latest items added to the library.
+ *  Jellyfin returns `{ Items: [...] }`, not a bare array. */
 export async function getLatestItems(
   serverUrl: string,
   apiKey: string,
   limit = 20
 ): Promise<JellyfinBaseItem[]> {
-  return jfFetch<JellyfinBaseItem[]>(
+  const res = await jfFetch<JellyfinBaseItem[] | { Items?: JellyfinBaseItem[] }>(
     serverUrl,
     apiKey,
     `/Items/Latest?Limit=${limit}`
   );
+  if (Array.isArray(res)) return res;
+  return res?.Items ?? [];
 }
 
 // Same as `jfFetch` but without the `X-Emby-Token` header — used for the
