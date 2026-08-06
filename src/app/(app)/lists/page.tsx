@@ -140,7 +140,7 @@ export default async function ListsIndexPage({
         );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 overflow-x-hidden">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
@@ -383,11 +383,18 @@ function ListCard({
 /**
  * Responsive poster preview block shared by ListCard + DefaultListCard.
  *
- * - Mobile (<md): horizontal scroll row, 4 posters visible with snap.
- *   Affordance gradient on the right edge only when there is overflow
- *   (previews.length > 4) — otherwise the affordance is hidden so cards
- *   with few entries don't render a fake scroll cue.
- * - Desktop (md+): 2x2 grid of up to 4 posters.
+ * Always a single horizontal scroll row. Posters are fixed-width and
+ * `flex-none` so the row never expands the card. The scrollbar is
+ * hidden via `[scrollbar-width:none]` + `[-ms-overflow-style:none]` +
+ * `[&::-webkit-scrollbar]:hidden`, so the row reads as a clean stack
+ * until the user swipes/touch-scrolls. A right-edge affordance
+ * gradient is rendered only when there is more content than fits
+ * (previews.length > 4).
+ *
+ * The scroll container is a plain `<div>` (not a `<Link>`) so the
+ * parent's click-to-open-list behaviour still works — the swipe
+ * gesture is captured natively, but pointer-up on a poster falls
+ * through to the surrounding `<Link>`.
  */
 function PosterPreviewStack({
   previews,
@@ -403,54 +410,16 @@ function PosterPreviewStack({
 
   return (
     <div className="relative mt-3">
-      {/* Mobile: horizontal scroll row */}
       <div
-        className="relative -mx-1 md:hidden"
-        data-testid="poster-row-mobile"
-      >
-        <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1">
-          {cells.map((cell, idx) => {
-            const img = previewImg(cell);
-            return (
-              <div
-                key={idx}
-                className="relative h-24 w-24 shrink-0 snap-start overflow-hidden rounded bg-ink-800 ring-1 ring-white/5"
-              >
-                {img ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={img}
-                    alt={cell?.title ?? ""}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-2 text-center text-[10px] text-muted-foreground">
-                    {t("empty")}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {showScrollHint && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-r from-transparent to-black/40"
-          />
-        )}
-      </div>
-
-      {/* Desktop: 2x2 grid */}
-      <div
-        className="hidden grid-cols-2 gap-1 overflow-hidden rounded-md md:grid"
-        data-testid="poster-grid-desktop"
+        className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        data-testid="poster-row"
       >
         {cells.map((cell, idx) => {
           const img = previewImg(cell);
           return (
             <div
               key={idx}
-              className="poster-aspect relative overflow-hidden bg-ink-800 ring-1 ring-white/5"
+              className="relative h-28 w-20 shrink-0 snap-start overflow-hidden rounded bg-ink-800 ring-1 ring-white/5 md:h-32 md:w-24"
             >
               {img ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -468,6 +437,12 @@ function PosterPreviewStack({
           );
         })}
       </div>
+      {showScrollHint && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-r from-transparent to-black/40"
+        />
+      )}
     </div>
   );
 }
