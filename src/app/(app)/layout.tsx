@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Home, LayoutGrid, History, ListPlus, User } from "lucide-react";
+import { Home, Sparkles, Star, User } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
 import { GlobalSearchBar } from "@/components/search/global-search-bar";
@@ -9,9 +9,8 @@ import { getTranslations } from "next-intl/server";
 
 const navItems = [
   { href: "/home", label: "home", icon: Home },
-  { href: "/library", label: "media", icon: LayoutGrid },
-  { href: "/lists", label: "lists", icon: ListPlus },
-  { href: "/history", label: "history", icon: History },
+  { href: "/library", label: "discover", icon: Sparkles },
+  { href: "/lists", label: "favorites", icon: Star },
   { href: "/me", label: "my", icon: User },
 ] as const;
 

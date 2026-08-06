@@ -3,17 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
-import { Home, LayoutGrid, History, ListPlus, User } from "lucide-react";
+import { Home, Sparkles, Star, User } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { searchModeStore } from "@/lib/stores/search-mode";
 
-// 5-hub mobile bottom navigation. Active state is purely URL-based.
+// 4-hub mobile bottom navigation. The watching-history hub is no longer
+// exposed here — it lives one tap inside the Home hub ("Home → Watch
+// history"). Active state is purely URL-based.
 const tabs = [
   { href: "/home", label: "home", icon: Home },
-  { href: "/library", label: "media", icon: LayoutGrid },
-  { href: "/lists", label: "lists", icon: ListPlus },
-  { href: "/history", label: "history", icon: History },
+  { href: "/library", label: "discover", icon: Sparkles },
+  { href: "/lists", label: "favorites", icon: Star },
   { href: "/me", label: "my", icon: User },
 ];
 
@@ -41,7 +42,7 @@ export function BottomTabs() {
       )}
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul className="grid grid-cols-5">
+      <ul className="grid grid-cols-4">
         {tabs.map(({ href, label, icon: Icon }) => {
           const active =
             pathname === href ||
