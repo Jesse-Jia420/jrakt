@@ -339,42 +339,28 @@ function DefaultWatchlistCard({
   t: Awaited<ReturnType<typeof getTranslations>>;
   tc: Awaited<ReturnType<typeof getTranslations>>;
 }) {
-  const cells = Array.from({ length: 4 }).map((_, i) => previews[i] ?? null);
   return (
     <Link
       href={href}
-      className="group block h-full rounded-lg border border-border bg-card p-4 transition-colors hover:bg-card/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="group flex h-full flex-col rounded-lg border border-border bg-card p-4 transition-colors hover:bg-card/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
-      <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-muted-foreground">
-        <Icon className="h-3.5 w-3.5" />
-        <Eye className="h-3 w-3" />
-        {t("systemBadge")}
+      <div className="flex items-center gap-2">
+        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <h3
+          className="min-w-0 flex-1 truncate font-serif text-lg"
+          title={name}
+        >
+          {name}
+        </h3>
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
+          title={t("systemBadge")}
+        >
+          <Eye className="h-3 w-3" />
+          {t("systemBadge")}
+        </span>
       </div>
-      <h3 className="mt-2 truncate font-serif text-lg">{name}</h3>
-      <div className="mt-3 grid grid-cols-2 gap-1 overflow-hidden rounded-md">
-        {cells.map((cell, idx) => {
-          const img = cell ? tmdbImage(cell.posterPath, "w185") : null;
-          return (
-            <div
-              key={idx}
-              className="poster-aspect relative overflow-hidden bg-ink-800 ring-1 ring-white/5"
-            >
-              {img ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={img}
-                  alt={cell?.title ?? ""}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-2 text-center text-[10px] text-muted-foreground">
-                  {t("empty")}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <PosterPreviewStack previews={previews} t={t} />
       <p className="mt-2 text-xs text-muted-foreground">
         {t(count === 1 ? "itemCount" : "itemCountPlural", { count: count })}{" "}
         · <span className="text-primary group-hover:underline">{tc("view")}</span>
@@ -402,16 +388,107 @@ function ListCard({
   t: Awaited<ReturnType<typeof getTranslations>>;
   tc: Awaited<ReturnType<typeof getTranslations>>;
 }) {
-  const cells = Array.from({ length: 4 }).map((_, i) => previewEntries[i] ?? null);
-
   return (
     <Link
       href={`/lists/${id}`}
-      className="group block h-full rounded-lg border border-border bg-card p-4 transition-colors hover:bg-card/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="group flex h-full flex-col rounded-lg border border-border bg-card p-4 transition-colors hover:bg-card/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
-      <div className="grid grid-cols-2 gap-1 overflow-hidden rounded-md">
+      <div className="flex items-center gap-2">
+        <h3
+          className="min-w-0 flex-1 truncate font-serif text-lg"
+          title={name}
+        >
+          {name}
+        </h3>
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
+          title={isPublic ? t("publicShare") : t("privateLabel")}
+        >
+          {isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+          {isPublic ? t("publicLabel") : t("privateLabel")}
+        </span>
+      </div>
+      <PosterPreviewStack previews={previewEntries} t={t} />
+      {description && (
+        <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+          {description}
+        </p>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t(itemCount === 1 ? "itemCount" : "itemCountPlural", { count: itemCount })} ·{" "}
+        <span className="text-primary group-hover:underline">{tc("view")}</span>
+      </p>
+    </Link>
+  );
+}
+
+/**
+ * Responsive poster preview block shared by ListCard + DefaultWatchlistCard.
+ *
+ * - Mobile (<md): horizontal scroll row, 4 posters visible with snap.
+ *   Affordance gradient on the right edge only when there is overflow
+ *   (previews.length > 4) — otherwise the affordance is hidden so cards
+ *   with few entries don't render a fake scroll cue.
+ * - Desktop (md+): 2x2 grid of up to 4 posters.
+ */
+function PosterPreviewStack({
+  previews,
+  t,
+}: {
+  previews: { posterPath: string | null; title: string }[];
+  t: Awaited<ReturnType<typeof getTranslations>>;
+}) {
+  const cells = Array.from({ length: 4 }).map((_, i) => previews[i] ?? null);
+  const showScrollHint = previews.length > 4;
+  const previewImg = (cell: { posterPath: string | null; title: string } | null) =>
+    cell ? tmdbImage(cell.posterPath, "w185") : null;
+
+  return (
+    <div className="relative mt-3">
+      {/* Mobile: horizontal scroll row */}
+      <div
+        className="relative -mx-1 md:hidden"
+        data-testid="poster-row-mobile"
+      >
+        <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1">
+          {cells.map((cell, idx) => {
+            const img = previewImg(cell);
+            return (
+              <div
+                key={idx}
+                className="relative h-24 w-24 shrink-0 snap-start overflow-hidden rounded bg-ink-800 ring-1 ring-white/5"
+              >
+                {img ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={img}
+                    alt={cell?.title ?? ""}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-2 text-center text-[10px] text-muted-foreground">
+                    {t("empty")}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {showScrollHint && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-r from-transparent to-black/40"
+          />
+        )}
+      </div>
+
+      {/* Desktop: 2x2 grid */}
+      <div
+        className="hidden grid-cols-2 gap-1 overflow-hidden rounded-md md:grid"
+        data-testid="poster-grid-desktop"
+      >
         {cells.map((cell, idx) => {
-          const img = cell ? tmdbImage(cell.posterPath, "w185") : null;
+          const img = previewImg(cell);
           return (
             <div
               key={idx}
@@ -433,29 +510,6 @@ function ListCard({
           );
         })}
       </div>
-      <div className="mt-3 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate font-serif text-lg" title={name}>
-            {name}
-          </h3>
-          {description && (
-            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
-        <span
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
-          title={isPublic ? t("publicShare") : t("privateLabel")}
-        >
-          {isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-          {isPublic ? t("publicLabel") : t("privateLabel")}
-        </span>
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t(itemCount === 1 ? "itemCount" : "itemCountPlural", { count: itemCount })} ·{" "}
-        <span className="text-primary group-hover:underline">{tc("view")}</span>
-      </p>
-    </Link>
+    </div>
   );
 }
