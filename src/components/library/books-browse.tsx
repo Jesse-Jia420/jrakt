@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
-import { BookSearch } from "@/components/books/book-search";
+import { FilterPill } from "@/components/library/filter-pill";
 import { BookPosterGrid, type BookCard } from "@/components/books/book-poster-grid";
 import {
   byISBN,
@@ -127,7 +127,7 @@ export default async function BooksBrowseView({
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
-      <BookSearch initialQuery={query} initialIsbn={isbn} />
+      <FilterPill q={query || isbn} clearHref="/library?type=book" />
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">

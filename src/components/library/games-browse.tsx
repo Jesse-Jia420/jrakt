@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { popular, search, topRated, upcoming, type IGDBGame } from "@/lib/sources/igdb";
-import { GameSearch } from "@/components/games/game-search";
+import { FilterPill } from "@/components/library/filter-pill";
 import { GamePosterGrid, type GameCard } from "@/components/games/game-poster-grid";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -67,7 +67,7 @@ export default async function GamesBrowseView({
         <h2 className="font-serif text-3xl">{t("title")}</h2>
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
-      <GameSearch initialQuery={query} />
+      <FilterPill q={query} clearHref="/library?type=game" />
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
           {t("error", { message: error })}

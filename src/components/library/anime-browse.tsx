@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
-import { AnimeSearch } from "@/components/anime/anime-search";
+import { FilterPill } from "@/components/library/filter-pill";
 import {
   currentSeason,
   popular,
@@ -112,7 +112,7 @@ export default async function AnimeBrowseView({
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
-      <AnimeSearch initialQuery={query} />
+      <FilterPill q={query} clearHref="/library?type=anime" />
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">

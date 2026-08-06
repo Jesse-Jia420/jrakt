@@ -2,7 +2,6 @@ import Link from "next/link";
 import { LayoutGrid, History, ListPlus, User } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
-import { SearchBar } from "@/components/search/search-bar";
 import { GlobalSearchBar } from "@/components/search/global-search-bar";
 import { BottomTabs } from "@/components/nav/bottom-tabs";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
@@ -41,7 +40,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               ))}
             </nav>
             <div className="flex-1" />
-            <SearchBar />
             <LanguageSwitcher />
             {session?.user ? (
               <form
@@ -77,7 +75,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             jrakt<span className="text-primary">.</span>
           </Link>
           <div className="flex-1" />
-          <SearchBar />
           <LanguageSwitcher />
           {session?.user ? (
             <form

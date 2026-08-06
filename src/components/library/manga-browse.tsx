@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { MangaSearch } from "@/components/manga/manga-search";
+import { FilterPill } from "@/components/library/filter-pill";
 import { MangaPosterGrid, type MangaCard } from "@/components/manga/manga-poster-grid";
 import {
   popular,
@@ -101,7 +101,7 @@ export default async function MangaBrowseView({
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
-      <MangaSearch initialQuery={query} />
+      <FilterPill q={query} clearHref="/library?type=manga" />
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
