@@ -10,25 +10,23 @@
  * See https://api.jellyfin.org/ for the full API surface.
  */
 
-// 1 .NET Ticks = 100 nanoseconds. .NET DateTime epoch is 0001-01-01.
-// 1 second = 10,000,000 ticks.
+// 1 .NET Ticks = 100 nanoseconds. 1 second = 10,000,000 ticks.
 export const TICKS_PER_SECOND = 10_000_000;
 export const TICKS_PER_MS = 10_000;
-const DOTNET_EPOCH_MS = -62135596800000; // milliseconds from 0001-01-01 to 1970-01-01
 
+/** Convert a Jellyfin tick count (100-ns units, like .NET DateTime.Ticks)
+ *  to milliseconds. Note: tick counts returned for *durations* (RunTimeTicks,
+ *  PositionTicks, PlaybackPositionTicks) are NOT a .NET DateTime — they are
+ *  raw 100-ns counts of elapsed time. Subtract the .NET epoch only when
+ *  converting a DateTime.Ticks value (e.g. LastActivityDate). */
 export function ticksToMs(ticks: number | null | undefined): number | null {
   if (ticks == null || !Number.isFinite(ticks) || ticks < 0) return null;
-  // Convert ticks → ms since unix epoch.
-  // ms = (ticks / TICKS_PER_MS) + DOTNET_EPOCH_MS
-  return Math.floor(ticks / TICKS_PER_MS) + DOTNET_EPOCH_MS;
+  return Math.floor(ticks / TICKS_PER_MS);
 }
 
-export function msToTicks(ms: number): number {
-  return (ms - DOTNET_EPOCH_MS) * TICKS_PER_MS;
-}
-
-/** Format a tick count as `HH:MM:SS` (or `MM:SS` when under an hour).
- *  Returns `null` for nullish / non-finite / negative input. */
+/** Format a tick count (a duration, NOT a DateTime) as `HH:MM:SS` or
+ *  `MM:SS` when under an hour. Returns `null` for nullish / non-finite /
+ *  negative input. */
 export function ticksToHms(ticks: number | null | undefined): string | null {
   const ms = ticksToMs(ticks);
   if (ms == null) return null;
@@ -36,8 +34,13 @@ export function ticksToHms(ticks: number | null | undefined): string | null {
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  const pad = (n: number) => String(Math.abs(n)).padStart(2, "0");
+  // Use absolute values for padding, then re-attach sign so the result is
+  // always `[-]MM:SS` or `[-]H:MM:SS` rather than `-50:-48`.
+  const sign = totalSec < 0 ? "-" : "";
+  return h > 0
+    ? `${sign}${Math.abs(h)}:${pad(m)}:${pad(s)}`
+    : `${sign}${pad(m)}:${pad(s)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,6 +141,18 @@ export class JellyfinError extends Error {
   }
 }
 
+/** Collapse a response body into something safe to embed in an error message.
+ *  Strips HTML tags, collapses whitespace, truncates. The Jellyfin / Lucky /
+ *  Cloudflare proxy sometimes returns a full HTML page on 502/530 — we don't
+ *  want to render 4 KB of HTML into a UI error box. */
+function stripForError(body: string, maxLen = 120): string {
+  return body
+    .replace(/<[^>]*>/g, " ") // strip HTML tags
+    .replace(/\s+/g, " ") // collapse whitespace
+    .trim()
+    .slice(0, maxLen);
+}
+
 function normalizeBaseUrl(serverUrl: string): string {
   let s = serverUrl.trim();
   if (!s) throw new Error("Jellyfin serverUrl is empty");
@@ -167,7 +182,7 @@ async function jfFetch<T>(
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new JellyfinError(
-        `Jellyfin ${path} → ${res.status} ${res.statusText}${body ? `: ${body.slice(0, 200)}` : ""}`,
+        `Jellyfin ${path} → ${res.status} ${res.statusText}${body ? `: ${stripForError(body, 120)}` : ""}`,
         res.status,
         url
       );
@@ -190,7 +205,13 @@ export async function getActiveSessions(
   serverUrl: string,
   apiKey: string
 ): Promise<JellyfinSession[]> {
-  return jfFetch<JellyfinSession[]>(serverUrl, apiKey, "/Sessions");
+  const res = await jfFetch<JellyfinSession[] | { Sessions?: JellyfinSession[] }>(
+    serverUrl,
+    apiKey,
+    "/Sessions"
+  );
+  if (Array.isArray(res)) return res;
+  return res?.Sessions ?? [];
 }
 
 /** `GET /Users/{userId}/Items/Resume` — "Continue Watching" rows.
@@ -249,12 +270,20 @@ export async function getSystemInfo(
   return jfFetch<JellyfinSystemInfo>(serverUrl, apiKey, "/System/Info");
 }
 
-/** `GET /Users` with full detail (last activity, is admin, …). */
+/** `GET /Users` with full detail (last activity, is admin, …).
+ *  Some Jellyfin versions / endpoints return `{ Users: [...] }`, others return
+ *  a top-level array. We accept both. */
 export async function getUsersDetailed(
   serverUrl: string,
   apiKey: string
 ): Promise<JellyfinAdminUser[]> {
-  return jfFetch<JellyfinAdminUser[]>(serverUrl, apiKey, "/Users");
+  const res = await jfFetch<JellyfinAdminUser[] | { Users?: JellyfinAdminUser[] }>(
+    serverUrl,
+    apiKey,
+    "/Users"
+  );
+  if (Array.isArray(res)) return res;
+  return res?.Users ?? [];
 }
 
 /** `GET /Items/Latest?Limit=20` — latest items added to the library.
@@ -293,7 +322,7 @@ async function jfFetchPublic<T>(
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new JellyfinError(
-        `Jellyfin ${path} → ${res.status} ${res.statusText}${body ? `: ${body.slice(0, 200)}` : ""}`,
+        `Jellyfin ${path} → ${res.status} ${res.statusText}${body ? `: ${stripForError(body, 120)}` : ""}`,
         res.status,
         url
       );
