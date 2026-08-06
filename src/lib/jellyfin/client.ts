@@ -27,6 +27,19 @@ export function msToTicks(ms: number): number {
   return (ms - DOTNET_EPOCH_MS) * TICKS_PER_MS;
 }
 
+/** Format a tick count as `HH:MM:SS` (or `MM:SS` when under an hour).
+ *  Returns `null` for nullish / non-finite / negative input. */
+export function ticksToHms(ticks: number | null | undefined): string | null {
+  const ms = ticksToMs(ticks);
+  if (ms == null) return null;
+  const totalSec = Math.floor(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Public types — just the fields we actually read.
 // ---------------------------------------------------------------------------
@@ -51,6 +64,10 @@ export interface JellyfinBaseItem {
   ParentIndexNumber?: number | null; // season number
   RunTimeTicks?: number | null;
   ProviderIds?: JellyfinProviderIds | null;
+  ProductionYear?: number | null;
+  PremiereDate?: string | null;
+  Overview?: string | null;
+  ImageTags?: { Primary?: string | null } | null;
 }
 
 export interface JellyfinNowPlayingItem extends JellyfinBaseItem {
@@ -86,6 +103,24 @@ export interface JellyfinResumeItem extends JellyfinBaseItem {
     Played?: boolean | null;
     LastPlayedDate?: string | null;
   } | null;
+}
+
+export interface JellyfinSystemInfo {
+  ServerName?: string;
+  Version?: string;
+  Id?: string;
+  OperatingSystem?: string;
+  HasPendingRestart?: boolean;
+  HasUpdateAvailable?: boolean;
+}
+
+export interface JellyfinAdminUser {
+  Id: string;
+  Name: string;
+  LastActivityDate?: string | null;
+  LastLoginDate?: string | null;
+  IsAdministrator?: boolean;
+  IsHidden?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +229,80 @@ export async function findUserIdByName(
   if (!target) return null;
   const match = users.find((u) => u.Name.trim().toLowerCase() === target);
   return match?.Id ?? null;
+}
+
+/** `GET /System/Info/Public` — no auth required. Useful for "is the server up" checks. */
+export async function getPublicSystemInfo(
+  serverUrl: string
+): Promise<JellyfinSystemInfo> {
+  return jfFetchPublic<JellyfinSystemInfo>(serverUrl, "/System/Info/Public");
+}
+
+/** `GET /System/Info` — requires API key. Returns more detail (OS, update flags, …). */
+export async function getSystemInfo(
+  serverUrl: string,
+  apiKey: string
+): Promise<JellyfinSystemInfo> {
+  return jfFetch<JellyfinSystemInfo>(serverUrl, apiKey, "/System/Info");
+}
+
+/** `GET /Users` with full detail (last activity, is admin, …). */
+export async function getUsersDetailed(
+  serverUrl: string,
+  apiKey: string
+): Promise<JellyfinAdminUser[]> {
+  return jfFetch<JellyfinAdminUser[]>(serverUrl, apiKey, "/Users");
+}
+
+/** `GET /Items/Latest?Limit=20` — latest items added to the library. */
+export async function getLatestItems(
+  serverUrl: string,
+  apiKey: string,
+  limit = 20
+): Promise<JellyfinBaseItem[]> {
+  return jfFetch<JellyfinBaseItem[]>(
+    serverUrl,
+    apiKey,
+    `/Items/Latest?Limit=${limit}`
+  );
+}
+
+// Same as `jfFetch` but without the `X-Emby-Token` header — used for the
+// unauthenticated /System/Info/Public endpoint.
+async function jfFetchPublic<T>(
+  baseUrl: string,
+  path: string,
+  timeoutMs = 15_000
+): Promise<T> {
+  const url = `${normalizeBaseUrl(baseUrl)}${path}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new JellyfinError(
+        `Jellyfin ${path} → ${res.status} ${res.statusText}${body ? `: ${body.slice(0, 200)}` : ""}`,
+        res.status,
+        url
+      );
+    }
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof JellyfinError) throw err;
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new JellyfinError(`Jellyfin ${path} timed out after ${timeoutMs}ms`, 0, url);
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new JellyfinError(`Jellyfin ${path} failed: ${msg}`, 0, url);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---------------------------------------------------------------------------
