@@ -11,11 +11,11 @@ import { STATUSES, DEFAULT_STATUS, isStatus, type Status } from "@/lib/status";
 async function filterAction(formData: FormData) {
   "use server";
   const status = String(formData.get("status") ?? "all");
-  if (status === "all") {
-    redirect("/watchlist");
-  } else {
-    redirect(`/watchlist?status=${encodeURIComponent(status)}`);
-  }
+  const type = String(formData.get("type") ?? "movie");
+  const qs = new URLSearchParams();
+  if (status !== "all") qs.set("status", status);
+  if (type && type !== "all") qs.set("type", type);
+  redirect(qs.toString() ? `/watchlist?${qs.toString()}` : "/watchlist");
 }
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 export default async function WatchlistPage({
   searchParams,
 }: {
-  searchParams: { status?: string };
+  searchParams: { status?: string; type?: string };
 }) {
   const session = await auth();
   const t = await getTranslations("watchlist");
@@ -52,9 +52,18 @@ export default async function WatchlistPage({
       ? searchParams.status
       : "all";
 
+  // Optional ?type= filter — narrows to a single media type. Defaults to
+  // "movie" (the historical default for the page) when no type is given.
+  const filterType = (searchParams.type ?? "movie") as
+    | "movie"
+    | "tv"
+    | "all";
+  const normalizedType: "movie" | "tv" =
+    filterType === "tv" ? "tv" : "movie";
+
   // Resolve status per row: ShowStatus override > latest WatchHistory.status > default.
   const items = await prisma.watchlistItem.findMany({
-    where: { userId: session.user.id },
+    where: { userId: session.user.id, mediaItem: { mediaType: normalizedType } },
     orderBy: { addedAt: "desc" },
     include: { mediaItem: true },
   });
@@ -81,12 +90,15 @@ export default async function WatchlistPage({
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-4xl">{t("title")}</h1>
+          <h1 className="font-serif text-4xl">
+            {normalizedType === "tv" ? t("titleTv") : t("title")}
+          </h1>
           <p className="mt-1 text-muted-foreground">
             {t(items.length === 1 ? "queued" : "queuedPlural", { count: items.length })}
           </p>
         </div>
         <form action={filterAction} className="flex flex-wrap items-center gap-2 text-sm">
+          <input type="hidden" name="type" value={normalizedType} />
           <label className="text-muted-foreground">{t("filterLabel")}:</label>
           <select
             name="status"
@@ -105,6 +117,27 @@ export default async function WatchlistPage({
           </Button>
         </form>
       </header>
+
+      <nav
+        aria-label={t("title")}
+        className="-mx-1 flex gap-1 overflow-x-auto scrollbar-thin px-1 py-1"
+      >
+        {(["movie", "tv"] as const).map((k) => (
+          <Link
+            key={k}
+            href={`/watchlist?type=${k}`}
+            aria-current={normalizedType === k ? "page" : undefined}
+            className={
+              "whitespace-nowrap rounded-full px-3 py-1 text-xs uppercase tracking-wide transition-colors " +
+              (normalizedType === k
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground")
+            }
+          >
+            {k === "tv" ? t("tabTv") : t("tabMovie")}
+          </Link>
+        ))}
+      </nav>
 
       {filtered.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">

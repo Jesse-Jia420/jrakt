@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { tmdbImage } from "@/lib/utils";
-import { Plus, Lock, Globe, ListChecks, Filter } from "lucide-react";
+import { Plus, Lock, Globe, ListChecks, Filter, Film, Tv, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DYNAMIC_LIST_LIMIT, evaluateDynamicList, parseQuery } from "@/lib/dynamic-lists";
 import { TypeTabs } from "@/components/nav/type-tabs";
@@ -55,24 +55,83 @@ export default async function ListsIndexPage({
 
   const filterType = parseType(searchParams?.type);
 
-  const [allLists, dynamicLists] = await Promise.all([
-    prisma.customList.findMany({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: "desc" },
-      include: {
-        entries: {
-          orderBy: { position: "asc" },
-          take: 4,
-          include: { mediaItem: true },
+  const [allLists, dynamicLists, movieWatchlistCount, tvWatchlistCount] =
+    await Promise.all([
+      prisma.customList.findMany({
+        where: { userId: session.user.id },
+        orderBy: { createdAt: "desc" },
+        include: {
+          entries: {
+            orderBy: { position: "asc" },
+            take: 4,
+            include: { mediaItem: true },
+          },
+          _count: { select: { entries: true } },
         },
-        _count: { select: { entries: true } },
-      },
-    }),
-    prisma.dynamicList.findMany({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: "desc" },
-    }),
-  ]);
+      }),
+      prisma.dynamicList.findMany({
+        where: { userId: session.user.id },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.watchlistItem.count({
+        where: { userId: session.user.id, mediaItem: { mediaType: "movie" } },
+      }),
+      prisma.watchlistItem.count({
+        where: { userId: session.user.id, mediaItem: { mediaType: "tv" } },
+      }),
+    ]);
+
+  // Render the default watchlists above (or filtered out) custom lists. The
+  // schema has no explicit `Watchlist` table — the default "watchlist" for a
+  // media type is the implicit collection of `WatchlistItem` rows for that
+  // user where `mediaItem.mediaType` matches. We surface both movie + tv as
+  // non-deletable system rows.
+  const defaultWatchlists: Array<{
+    key: "movie" | "tv";
+    href: string;
+    icon: typeof Film;
+    labelKey: "movieWatchlist" | "tvWatchlist";
+    count: number;
+    previews: Array<{ posterPath: string | null; title: string }>;
+  }> = [];
+  if (filterType === "all" || filterType === "movie") {
+    const previews = await prisma.watchlistItem.findMany({
+      where: { userId: session.user.id, mediaItem: { mediaType: "movie" } },
+      orderBy: { addedAt: "desc" },
+      take: 4,
+      include: { mediaItem: true },
+    });
+    defaultWatchlists.push({
+      key: "movie",
+      href: "/watchlist?type=movie",
+      icon: Film,
+      labelKey: "movieWatchlist",
+      count: movieWatchlistCount,
+      previews: previews.map((p) => ({
+        posterPath: p.mediaItem.posterPath,
+        title: p.mediaItem.title,
+      })),
+    });
+  }
+  if (filterType === "all" || filterType === "tv") {
+    const previews = await prisma.watchlistItem.findMany({
+      where: { userId: session.user.id, mediaItem: { mediaType: "tv" } },
+      orderBy: { addedAt: "desc" },
+      take: 4,
+      include: { mediaItem: true },
+    });
+    defaultWatchlists.push({
+      key: "tv",
+      href: "/watchlist?type=tv",
+      icon: Tv,
+      labelKey: "tvWatchlist",
+      count: tvWatchlistCount,
+      previews: previews.map((p) => ({
+        posterPath: p.mediaItem.posterPath,
+        title: p.mediaItem.title,
+      })),
+    });
+  }
 
   // Determine which lists contain an entry of the filtered type.
   // Cheap: filter `entries.mediaItem.mediaType === filterType` via $queryRaw
@@ -129,13 +188,13 @@ export default async function ListsIndexPage({
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {lists.length === 0 && filteredDynamic.length === 0 && filterType !== "all"
+            {lists.length === 0 && filteredDynamic.length === 0 && defaultWatchlists.length === 0 && filterType !== "all"
               ? tl("emptyType")
-              : lists.length === 0 && filteredDynamic.length === 0
+              : lists.length === 0 && filteredDynamic.length === 0 && defaultWatchlists.length === 0
                 ? t("firstCollection")
                 : t(
-                    lists.length + filteredDynamic.length === 1 ? "listCount" : "listCountPlural",
-                    { count: lists.length + filteredDynamic.length }
+                    lists.length + filteredDynamic.length + defaultWatchlists.length === 1 ? "listCount" : "listCountPlural",
+                    { count: lists.length + filteredDynamic.length + defaultWatchlists.length }
                   )}
           </p>
         </div>
@@ -200,7 +259,7 @@ export default async function ListsIndexPage({
         </section>
       )}
 
-      {lists.length === 0 ? (
+      {lists.length === 0 && defaultWatchlists.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
           <ListChecks className="mx-auto h-8 w-8 text-muted-foreground" />
           <h2 className="mt-3 font-serif text-xl">{t("noLists")}</h2>
@@ -212,30 +271,115 @@ export default async function ListsIndexPage({
           </Button>
         </div>
       ) : (
-        <section className="space-y-3">
-          <h2 className="font-serif text-2xl">{t("manualSection")}</h2>
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {lists.map((list) => (
-              <li key={list.id}>
-                <ListCard
-                  id={list.id}
-                  name={list.name}
-                  description={list.description}
-                  isPublic={list.isPublic}
-                  itemCount={list._count.entries}
-                  previewEntries={list.entries.map((e) => ({
-                    posterPath: e.mediaItem.posterPath,
-                    title: e.mediaItem.title,
-                  }))}
-                  t={t}
-                  tc={tc}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
+        <>
+          {defaultWatchlists.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="font-serif text-2xl">{t("defaultWatchlists")}</h2>
+              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {defaultWatchlists.map((wl) => (
+                  <li key={wl.key}>
+                    <DefaultWatchlistCard
+                      href={wl.href}
+                      icon={wl.icon}
+                      name={t(wl.labelKey)}
+                      count={wl.count}
+                      previews={wl.previews}
+                      t={t}
+                      tc={tc}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {lists.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="font-serif text-2xl">{t("manualSection")}</h2>
+              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {lists.map((list) => (
+                  <li key={list.id}>
+                    <ListCard
+                      id={list.id}
+                      name={list.name}
+                      description={list.description}
+                      isPublic={list.isPublic}
+                      itemCount={list._count.entries}
+                      previewEntries={list.entries.map((e) => ({
+                        posterPath: e.mediaItem.posterPath,
+                        title: e.mediaItem.title,
+                      }))}
+                      t={t}
+                      tc={tc}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+function DefaultWatchlistCard({
+  href,
+  icon: Icon,
+  name,
+  count,
+  previews,
+  t,
+  tc,
+}: {
+  href: string;
+  icon: typeof Film;
+  name: string;
+  count: number;
+  previews: Array<{ posterPath: string | null; title: string }>;
+  t: Awaited<ReturnType<typeof getTranslations>>;
+  tc: Awaited<ReturnType<typeof getTranslations>>;
+}) {
+  const cells = Array.from({ length: 4 }).map((_, i) => previews[i] ?? null);
+  return (
+    <Link
+      href={href}
+      className="group block h-full rounded-lg border border-border bg-card p-4 transition-colors hover:bg-card/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-muted-foreground">
+        <Icon className="h-3.5 w-3.5" />
+        <Eye className="h-3 w-3" />
+        {t("systemBadge")}
+      </div>
+      <h3 className="mt-2 truncate font-serif text-lg">{name}</h3>
+      <div className="mt-3 grid grid-cols-2 gap-1 overflow-hidden rounded-md">
+        {cells.map((cell, idx) => {
+          const img = cell ? tmdbImage(cell.posterPath, "w185") : null;
+          return (
+            <div
+              key={idx}
+              className="poster-aspect relative overflow-hidden bg-ink-800 ring-1 ring-white/5"
+            >
+              {img ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={img}
+                  alt={cell?.title ?? ""}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-2 text-center text-[10px] text-muted-foreground">
+                  {t("empty")}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t(count === 1 ? "itemCount" : "itemCountPlural", { count: count })}{" "}
+        · <span className="text-primary group-hover:underline">{tc("view")}</span>
+      </p>
+    </Link>
   );
 }
 
