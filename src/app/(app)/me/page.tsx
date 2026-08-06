@@ -11,6 +11,7 @@ import {
   ListPlus,
   ChevronRight,
   Bug,
+  Smartphone,
   type LucideIcon,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -128,6 +129,12 @@ export default async function MePage() {
       icon: Settings,
       label: t("sections.settings"),
       body: t("settingsBody"),
+    },
+    {
+      href: "/settings/widget",
+      icon: Smartphone,
+      label: t("sections.widget"),
+      body: t("widgetBody"),
     },
   ];
 
