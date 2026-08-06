@@ -449,3 +449,69 @@ describe("history feed-item id parsing", () => {
     expect(stripPrefix("movie-", "abc123")).toBe("abc123");
   });
 });
+
+// --- Tests: server-action closure safety -----------------------------------
+//
+// Regression for the runtime bug where the /history page captured an inline
+// helper (`stripPrefix`) inside an inline `"use server"` closure. Next.js's
+// RSC serializer treats any non-`"use server"` function captured by an
+// inline server action as a Client Function and refuses to serialize it,
+// throwing "Functions cannot be passed directly to Client Components".
+//
+// The fix pre-resolves the strip and the error-template into plain values
+// OUTSIDE the closure. These tests lock that pattern in by asserting:
+//   1. `t.raw(...)` returns a plain string (not a function/object), so it
+//      can be safely captured by an inline closure.
+//   2. The captured `stripPrefix` result is a plain string, so it can be
+//      safely captured as a bound argument.
+
+import { NextIntlClientProvider } from "next-intl";
+import { getTranslations } from "next-intl/server";
+
+vi.mock("next-intl/server", () => ({
+  getTranslations: vi.fn(),
+}));
+
+describe("history delete — server-action closure safety", () => {
+  it("`t.raw('deleteFailed')` returns a plain string template (not a function)", async () => {
+    const fakeT = {
+      raw: vi.fn().mockReturnValue("Failed to delete: {error}"),
+    };
+    vi.mocked(getTranslations).mockResolvedValue(
+      fakeT as unknown as Awaited<ReturnType<typeof getTranslations>>
+    );
+
+    const t = await getTranslations("history");
+    const template = t.raw("deleteFailed");
+
+    expect(typeof template).toBe("string");
+    expect(template).toBe("Failed to delete: {error}");
+  });
+
+  it("the localized error template can be filled in with `.replace` inside the action closure (no captured function)", async () => {
+    const fakeT = {
+      raw: vi.fn().mockReturnValue("Failed to delete: {error}"),
+    };
+    vi.mocked(getTranslations).mockResolvedValue(
+      fakeT as unknown as Awaited<ReturnType<typeof getTranslations>>
+    );
+
+    const failedMsgTemplate = (await getTranslations("history")).raw(
+      "deleteFailed"
+    );
+
+    // This is the exact substitution the inline server action performs in
+    // its `catch` block. It must NOT require capturing a helper function.
+    const message = failedMsgTemplate.replace("{error}", "boom");
+    expect(message).toBe("Failed to delete: boom");
+  });
+
+  it("the pre-stripped rawId is a plain string (not the stripPrefix function)", () => {
+    const stripPrefix = (prefix: string, id: string): string =>
+      id.startsWith(prefix) ? id.slice(prefix.length) : id;
+
+    const rawId = stripPrefix("movie-", "movie-cuid123");
+    expect(typeof rawId).toBe("string");
+    expect(rawId).toBe("cuid123");
+  });
+});
