@@ -8,10 +8,9 @@ import { tmdb } from "@/lib/tmdb";
 /**
  * GET /api/lists/[id]/radarr
  *
- * Passive endpoint that exposes a jrakt custom list in a Radarr-compatible
- * shape so Radarr can poll it as an import list (Settings → Lists →
- * Add List → StevenLu Custom / Custom Lists). jrakt never calls Radarr —
- * Radarr polls jrakt.
+ * Passive endpoint that exposes a jrakt custom list so Radarr can poll it
+ * (Settings → Lists → Add List → **Custom Lists**). jrakt never calls
+ * Radarr — Radarr polls jrakt.
  *
  * Auth: one of the user's existing SyncTokens, supplied as either
  *   ?token=jkt_xxx    (URL query param, easiest to paste into Radarr)
@@ -19,27 +18,24 @@ import { tmdb } from "@/lib/tmdb";
  *
  * Ownership: the resolved token's user MUST own the list — otherwise 403.
  *
- * Response format — MUST match Radarr's StevenLuResponse schema
- * (src/NzbDrone.Core/ImportLists/StevenLu/StevenLuAPI.cs):
- *   [
- *     { "title": "Movie Title",
- *       "imdb_id": "tt0137523",
- *       "poster_url": "https://image.tmdb.org/t/p/original/xxx.jpg",
- *       "tmdb": "550" },
- *     ...
- *   ]
+ * Response format — dual-compatible:
  *
- * Radarr's StevenLuParser only reads `title` + `imdb_id`. Without a
- * non-empty `imdb_id` every entry is dropped and Radarr reports
+ * 1. Radarr "Custom Lists" (RadarrListImport / RadarrListParser) reads
+ *    TMDB MovieResultResource and keeps entries where `id > 0`:
+ *      { "id": 550, "title": "Fight Club", "release_date": "…", … }
+ *
+ * 2. Radarr "StevenLu Custom" (StevenLuParser) reads:
+ *      { "title": "…", "imdb_id": "tt0137523", "poster_url": "…" }
+ *
+ * We emit BOTH shapes in each object so either list type works. Without
+ * a numeric `id`, Custom Lists returns zero movies and Radarr shows
  * "No results were returned from your import list".
  *
- * Only mediaType === "movie" entries are included (Radarr only handles movies).
- * TV entries in mixed lists are silently skipped. Movies whose IMDb id
- * cannot be resolved from TMDB are also skipped (logged via response
- * header X-Jrakt-Skipped).
+ * Only mediaType === "movie" entries are included. TV is skipped.
+ * Movies whose IMDb id cannot be resolved still appear (with id/title)
+ * so Custom Lists keeps working; StevenLu would drop those.
  *
- * Rate limited: 60 req/min/user (same bucket as /api/sync/*).
- *
+ * Rate limited: 60 req/min/user.
  * Docs: docs/radarr-sync.md
  */
 
@@ -69,7 +65,6 @@ export async function GET(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  // Accept token via Authorization header OR ?token= query param.
   const url = new URL(req.url);
   const headerToken = (req.headers.get("authorization") ?? "").match(
     /^Bearer\s+(.+)$/i,
@@ -78,10 +73,7 @@ export async function GET(
   const raw = headerToken || queryToken;
 
   if (!raw) {
-    return NextResponse.json(
-      { error: "missing_token" },
-      { status: 401 },
-    );
+    return NextResponse.json({ error: "missing_token" }, { status: 401 });
   }
 
   const token = await resolveToken(raw);
@@ -89,13 +81,10 @@ export async function GET(
     return NextResponse.json({ error: "invalid_token" }, { status: 401 });
   }
 
-  // Defense-in-depth: Radarr polls every few hours, but a buggy client or
-  // a runaway loop should still hit a wall.
   if (!rateLimit(token.userId, 60, 60_000)) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
   }
 
-  // Touch lastUsedAt (fire-and-forget).
   prisma.syncToken
     .update({ where: { id: token.id }, data: { lastUsedAt: new Date() } })
     .catch(() => {});
@@ -113,7 +102,14 @@ export async function GET(
               tmdbId: true,
               mediaType: true,
               title: true,
+              originalTitle: true,
+              overview: true,
+              releaseDate: true,
               posterPath: true,
+              backdropPath: true,
+              popularity: true,
+              rating: true,
+              voteCount: true,
             },
           },
         },
@@ -128,20 +124,37 @@ export async function GET(
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  // Shape required by Radarr StevenLuParser / StevenLuResponse.
+  /**
+   * Dual shape:
+   * - `id`           → Custom Lists (RadarrListParser → MovieResultResource.Id)
+   * - `imdb_id`      → StevenLu Custom (StevenLuParser)
+   * - `poster_url`   → StevenLu
+   * - `poster_path`  → TMDB-style relative path for Custom Lists
+   * - `release_date` → TMDB-style
+   */
   type RadarrItem = {
+    id: number;
     title: string;
-    imdb_id: string;
+    original_title: string | null;
+    overview: string | null;
+    release_date: string | null;
+    poster_path: string | null;
+    backdrop_path: string | null;
+    adult: boolean;
+    genre_ids: number[];
+    original_language: string;
+    popularity: number;
+    vote_count: number;
+    video: boolean;
+    vote_average: number;
+    imdb_id: string | null;
     poster_url: string | null;
-    /** Extra: string TMDB id for tools that read it (ignored by StevenLu). */
     tmdb: string;
+    tmdb_id: number;
   };
 
   const movieEntries = list.entries.filter((e) => e.mediaItem.mediaType === "movie");
 
-  // Resolve IMDb ids with bounded concurrency so a 200-item list doesn't
-  // stampede TMDB. Next fetch cache (revalidate: 86400 on movieDetail)
-  // makes repeat Radarr polls cheap.
   const CONCURRENCY = 8;
   const items: RadarrItem[] = [];
   let skippedNoImdb = 0;
@@ -152,19 +165,33 @@ export async function GET(
       chunk.map(async (entry) => {
         const m = entry.mediaItem;
         const imdbId = await resolveImdbId(m.tmdbId);
-        if (!imdbId) return null;
+        if (!imdbId) skippedNoImdb += 1;
         return {
+          // Custom Lists (required)
+          id: m.tmdbId,
           title: m.title,
+          original_title: m.originalTitle ?? m.title,
+          overview: m.overview ?? null,
+          release_date: m.releaseDate ?? null,
+          poster_path: m.posterPath ?? null,
+          backdrop_path: m.backdropPath ?? null,
+          adult: false,
+          genre_ids: [],
+          original_language: "en",
+          popularity: m.popularity ?? 0,
+          vote_count: m.voteCount ?? 0,
+          video: false,
+          vote_average: m.rating ?? 0,
+          // StevenLu Custom
           imdb_id: imdbId,
           poster_url: tmdbImage(m.posterPath, "original"),
+          // extras
           tmdb: String(m.tmdbId),
+          tmdb_id: m.tmdbId,
         } satisfies RadarrItem;
       }),
     );
-    for (const item of resolved) {
-      if (item) items.push(item);
-      else skippedNoImdb += 1;
-    }
+    items.push(...resolved);
   }
 
   return NextResponse.json(items, {
