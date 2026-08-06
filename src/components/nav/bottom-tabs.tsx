@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, History, ListPlus, User } from "lucide-react";
+import { Home, LayoutGrid, History, ListPlus, User } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
-// 4-hub mobile bottom navigation. Active state is purely URL-based.
+// 5-hub mobile bottom navigation. Active state is purely URL-based.
 const tabs = [
+  { href: "/home", label: "home", icon: Home },
   { href: "/library", label: "media", icon: LayoutGrid },
   { href: "/lists", label: "lists", icon: ListPlus },
   { href: "/history", label: "history", icon: History },
@@ -22,7 +23,7 @@ export function BottomTabs() {
       className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background/95 backdrop-blur md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-5">
         {tabs.map(({ href, label, icon: Icon }) => {
           const active =
             pathname === href ||

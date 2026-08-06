@@ -1,5 +1,6 @@
 import { TypeTabs } from "@/components/nav/type-tabs";
 import LibraryOverview from "@/components/library";
+import LibraryAllView from "@/components/library/all-browse";
 import MoviesBrowseView from "@/components/library/movies-browse";
 import ShowsBrowseView from "@/components/library/shows-browse";
 import AnimeBrowseView from "@/components/library/anime-browse";
@@ -34,7 +35,7 @@ export default async function LibraryPage({
 
   let body: React.ReactNode;
   if (active === "all") {
-    body = <LibraryOverview />;
+    body = <LibraryAllView />;
   } else if (active === "movie") {
     body = <MoviesBrowseView searchParams={searchParams} />;
   } else if (active === "tv") {

@@ -74,7 +74,7 @@ export function StatusPill({ tmdbId, mediaType, current, scope, size = "md" }: S
         <ChevronDown className="h-3 w-3 opacity-60" />
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 min-w-[140px] rounded-md border border-border bg-card py-1 shadow-lg">
+        <div className="absolute left-0 bottom-full z-30 mb-1 max-h-[60vh] overflow-y-auto min-w-[140px] rounded-md border border-border bg-card py-1 shadow-lg">
           {STATUSES.map((s) => (
             <button
               key={s}
