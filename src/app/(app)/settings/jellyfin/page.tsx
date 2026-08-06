@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, AlertTriangle, Tv } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Bug, Tv } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -91,6 +91,16 @@ export default async function JellyfinSettingsPage() {
           <h1 className="font-serif text-4xl">{t("jellyfin")}</h1>
         </div>
         <p className="mt-1 text-muted-foreground">{t("jellyfinDescription")}</p>
+        <div className="mt-3">
+          <Link
+            href="/debug/jellyfin"
+            className="inline-flex items-center gap-1.5 rounded-md border border-yellow-500/40 bg-yellow-500/5 px-3 py-1.5 text-xs font-medium text-yellow-300 hover:bg-yellow-500/10"
+          >
+            <Bug className="h-3.5 w-3.5" />
+            {t("jellyfinDebugButton")}
+          </Link>
+          <p className="mt-1 text-xs text-muted-foreground">{t("jellyfinDebugHelp")}</p>
+        </div>
       </header>
 
       {!isEnabled && (

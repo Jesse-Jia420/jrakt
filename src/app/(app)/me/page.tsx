@@ -10,6 +10,7 @@ import {
   CalendarDays,
   ListPlus,
   ChevronRight,
+  Bug,
   type LucideIcon,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -130,6 +131,14 @@ export default async function MePage() {
     },
   ];
 
+  // Debug tile — visually distinct (yellow/amber) so it's obviously a dev
+  // tool, not a regular personal-section link.
+  const debugCard = {
+    href: "/debug/jellyfin",
+    label: t("sections.jellyfinDebug"),
+    body: t("jellyfinDebugBody"),
+  };
+
   const counts: Record<string, number | string> = {
     "/watchlist": t("countItems", { count: watchlistCount }),
     "/up-next": t("countItems", { count: upNextItems.length }),
@@ -165,6 +174,19 @@ export default async function MePage() {
             <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-foreground" />
           </Link>
         ))}
+        <Link
+          href={debugCard.href}
+          className="group flex items-center gap-4 rounded-lg border border-yellow-500/40 bg-yellow-500/5 p-5 transition-colors hover:bg-yellow-500/10"
+        >
+          <div className="flex h-11 w-11 flex-none items-center justify-center rounded-md bg-yellow-500/15 text-yellow-300">
+            <Bug className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-serif text-xl">{debugCard.label}</h2>
+            <p className="truncate text-xs text-muted-foreground">{debugCard.body}</p>
+          </div>
+          <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-yellow-300" />
+        </Link>
       </section>
     </div>
   );
