@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { getTranslations } from "next-intl/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { Film, ListChecks, BarChart3, Image as ImageIcon, History, Code2 } from "lucide-react";
 
 const features: { icon: typeof Film; titleKey: string; bodyKey: string }[] = [
@@ -12,7 +15,24 @@ const features: { icon: typeof Film; titleKey: string; bodyKey: string }[] = [
   { icon: Code2, titleKey: "featureApi", bodyKey: "featureApiBody" },
 ];
 
+const ALLOWED_DEFAULTS = new Set(["movie", "tv", "anime", "manga", "book", "game"]);
+
 export default async function Home() {
+  // Authenticated users land directly on the Media hub. The tab they see is
+  // their `defaultMediaType` preference (defaults to "movie" if unset). The
+  // marketing landing page stays for unauthenticated visitors.
+  const session = await auth();
+  if (session?.user?.id) {
+    const pref = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { defaultMediaType: true },
+    });
+    const tab = ALLOWED_DEFAULTS.has(pref?.defaultMediaType ?? "")
+      ? (pref!.defaultMediaType as string)
+      : "movie";
+    redirect(`/library?type=${tab}`);
+  }
+
   const t = await getTranslations("home");
   const tc = await getTranslations("common");
   const tn = await getTranslations("nav");

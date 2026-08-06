@@ -1,21 +1,25 @@
 import Link from "next/link";
-import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell, Radio, Film } from "lucide-react";
+import { Database, ShieldAlert, Tv, LockKeyhole, Link2, Webhook, Plug, Bell, Radio, Film, Settings2 } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
 import { WATCH_COUNTRIES } from "@/lib/countries";
-import { revokeSyncToken, updateWatchCountry } from "./actions";
+import { revokeSyncToken, updateDefaultMediaType, updateWatchCountry } from "./actions";
 import { TokenForm } from "./token-form";
+import { SyncTokenStorage } from "./sync-token-storage";
 import { LinkedAccountsForm } from "./linked-accounts-form";
 import { ChangePasswordForm } from "./change-password-form";
 import { ResendVerificationButton } from "./resend-verification-button";
+
+const DEFAULT_MEDIA_TYPES = ["movie", "tv", "anime", "manga", "book", "game"] as const;
 
 export default async function SettingsPage() {
   const session = await auth();
   const t = await getTranslations("settings");
   const tAuth = await getTranslations("auth");
+  const tl = await getTranslations("library");
   const locale = (await getLocale()) as Locale;
   if (!session?.user?.id) {
     return (
@@ -32,7 +36,7 @@ export default async function SettingsPage() {
     }),
     prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { watchCountry: true, passwordHash: true, emailVerified: true, email: true },
+      select: { watchCountry: true, passwordHash: true, emailVerified: true, email: true, defaultMediaType: true },
     }),
     prisma.account.findMany({
       where: { userId: session.user.id },
@@ -45,6 +49,7 @@ export default async function SettingsPage() {
   const watchCountry = user?.watchCountry || "US";
   const hasPassword = Boolean(user?.passwordHash);
   const isVerified = Boolean(user?.emailVerified);
+  const defaultMediaType = (user?.defaultMediaType as (typeof DEFAULT_MEDIA_TYPES)[number]) || "movie";
   const providers = {
     github: Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET),
     google: Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET),
@@ -184,6 +189,32 @@ export default async function SettingsPage() {
       </section>
 
       <section className="rounded-lg border border-border bg-card p-6">
+        <div className="flex items-center gap-2">
+          <Settings2 className="h-4 w-4 text-muted-foreground" />
+          <h2 className="font-serif text-2xl">{t("preferencesTitle")}</h2>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">{t("preferencesBody")}</p>
+        <form action={updateDefaultMediaType} className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="block text-sm">
+            <span className="mb-1 block text-muted-foreground">{t("defaultMediaTypeLabel")}</span>
+            <select
+              name="defaultMediaType"
+              defaultValue={defaultMediaType}
+              className="h-10 min-w-[220px] rounded-md border border-border bg-background px-3 text-sm"
+            >
+              {DEFAULT_MEDIA_TYPES.map((mt) => (
+                <option key={mt} value={mt}>
+                  {tl(mt)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit">{t("saveDefaultMediaType")}</Button>
+        </form>
+        <p className="mt-2 text-xs text-muted-foreground">{t("defaultMediaTypeDescription")}</p>
+      </section>
+
+      <section className="rounded-lg border border-border bg-card p-6">
         <h2 className="font-serif text-2xl">{t("watchCountryTitle")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t("watchCountryDescription")}</p>
         <form action={updateWatchCountry} className="mt-4 flex flex-wrap items-end gap-3">
@@ -239,6 +270,14 @@ export default async function SettingsPage() {
             ))}
           </ul>
         )}
+
+        <SyncTokenStorage
+          knownTokens={tokens.map((t) => ({
+            id: t.id,
+            name: t.name,
+            prefix: t.prefix,
+          }))}
+        />
       </section>
 
       <section className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">

@@ -6,6 +6,16 @@ import { generateToken } from "@/lib/sync";
 import { WATCH_COUNTRIES } from "@/lib/countries";
 import { revalidatePath } from "next/cache";
 
+const DEFAULT_MEDIA_TYPES = ["movie", "tv", "anime", "manga", "book", "game"] as const;
+type DefaultMediaType = (typeof DEFAULT_MEDIA_TYPES)[number];
+
+function parseDefaultMediaType(value: unknown): DefaultMediaType | null {
+  if (typeof value !== "string") return null;
+  return (DEFAULT_MEDIA_TYPES as readonly string[]).includes(value)
+    ? (value as DefaultMediaType)
+    : null;
+}
+
 export async function createSyncToken(formData: FormData): Promise<{ raw: string }> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not signed in");
@@ -47,4 +57,17 @@ export async function updateWatchCountry(formData: FormData): Promise<void> {
   revalidatePath("/settings");
   revalidatePath("/movies");
   revalidatePath("/shows");
+}
+
+export async function updateDefaultMediaType(formData: FormData): Promise<void> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Not signed in");
+  const parsed = parseDefaultMediaType(formData.get("defaultMediaType"));
+  if (!parsed) throw new Error("Invalid media type");
+  await prisma.user.update({
+    where: { id: session.user.id },
+    data: { defaultMediaType: parsed },
+  });
+  revalidatePath("/settings");
+  revalidatePath("/");
 }
