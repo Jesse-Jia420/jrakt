@@ -1,0 +1,124 @@
+import Link from "next/link";
+import { tmdbImage } from "@/lib/utils";
+import type { DirectorCompletionRow } from "@/lib/director-completion";
+
+interface DirectorCompletionRowProps {
+  row: DirectorCompletionRow;
+}
+
+/**
+ * Single director's completion-progress row.
+ *
+ * Layout: director name + "watched X / total" label + a horizontal
+ * scrolling poster strip. Watched posters are full color and link
+ * through to the movie page; unwatched posters are grayscale and a
+ * darker pill at the corner marks them as "not watched".
+ */
+export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
+  return (
+    <article className="space-y-2">
+      <header className="flex items-end justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <h3 className="truncate text-base font-semibold" title={row.name}>
+            {row.name}
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            {row.watched} / {row.total} · {row.percent}%
+          </p>
+        </div>
+        <CompletionBar percent={row.percent} />
+      </header>
+      <div
+        role="list"
+        className="-mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1 scrollbar-thin"
+      >
+        {row.films.map((f) => (
+          <div
+            key={f.tmdbId}
+            role="listitem"
+            className="w-[88px] flex-none snap-start sm:w-[100px]"
+          >
+            <DirectorPoster
+              tmdbId={f.tmdbId}
+              title={f.title}
+              year={f.year}
+              posterPath={f.posterPath}
+              watched={f.watched}
+            />
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+function DirectorPoster({
+  tmdbId,
+  title,
+  year,
+  posterPath,
+  watched,
+}: {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  posterPath: string | null;
+  watched: boolean;
+}) {
+  const cover = tmdbImage(posterPath, "w185");
+  return (
+    <Link
+      href={`/movies/${tmdbId}`}
+      title={title}
+      className="group block focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <div
+        className={[
+          "poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5 poster-shadow",
+          watched ? "" : "opacity-50 saturate-0",
+        ].join(" ")}
+      >
+        {cover ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={cover}
+            alt={title}
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-2 text-center text-[10px] text-muted-foreground">
+            {title}
+          </div>
+        )}
+        {year !== null && (
+          <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[9px] font-medium text-white">
+            {year}
+          </span>
+        )}
+        {!watched && (
+          <span className="absolute right-1 top-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-white">
+            ✕
+          </span>
+        )}
+      </div>
+    </Link>
+  );
+}
+
+function CompletionBar({ percent }: { percent: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-full rounded-full bg-primary"
+          style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+          aria-hidden
+        />
+      </div>
+      <span className="text-xs font-medium tabular-nums text-primary">
+        {percent}%
+      </span>
+    </div>
+  );
+}

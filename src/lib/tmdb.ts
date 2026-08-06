@@ -166,6 +166,20 @@ export const tmdb = {
       revalidate: 86400,
       tags: [`tmdb:movie:${id}`],
     }),
+  /**
+   * TMDB /movie/{id}/credits — full cast + crew. We only consume the
+   * crew array, filtered for `job === "Director"`, to build the
+   * director-completion feature on the home hub.
+   */
+  movieCredits: (id: number) =>
+    tmdbFetch<{
+      id: number;
+      cast: unknown[];
+      crew: { id: number; name: string; job: string; department: string; profile_path: string | null }[];
+    }>(`/movie/${id}/credits`, undefined, {
+      revalidate: 86400 * 7,
+      tags: [`tmdb:movie:${id}:credits`],
+    }),
   tvDetail: (id: number) =>
     tmdbFetch<TmdbMovieDetail>(`/tv/${id}`, undefined, {
       revalidate: 86400,
@@ -194,6 +208,15 @@ export const tmdb = {
     tmdbFetch<{ cast: TmdbMovie[]; crew: TmdbMovie[] }>(`/person/${personId}/movie_credits`, undefined, {
       revalidate: 86400,
     }),
+  /** TMDB /person/{id} — name + profile path. Used by the director-completion
+   *  feed because the person/{id}/movie_credits payload doesn't include the
+   *  person's name (only movie credits). */
+  person: (personId: number) =>
+    tmdbFetch<{ id: number; name: string; profile_path: string | null }>(
+      `/person/${personId}`,
+      undefined,
+      { revalidate: 86400 * 7, tags: [`tmdb:person:${personId}`] }
+    ),
   /** TMDB /person/{id}/tv_credits — TV shows attributed to a person. */
   personTvCredits: (personId: number) =>
     tmdbFetch<{ cast: TmdbMovie[]; crew: TmdbMovie[] }>(`/person/${personId}/tv_credits`, undefined, {

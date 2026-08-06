@@ -6,8 +6,10 @@ import {
   PosterCard,
   type PosterCardData,
 } from "@/components/poster/poster-card";
+import { DirectorCompletionRowView } from "@/components/home/director-completion-row";
 import { getUnifiedFeed, getUnifiedUpNext } from "@/lib/feed";
 import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
+import { getDirectorCompletions } from "@/lib/director-completion";
 import { tmdbImage } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 
@@ -56,11 +58,16 @@ export default async function HomePage({
     );
   }
 
-  // Pull all three data sources in parallel; cap each.
-  const [upNextRaw, feedRaw, recsRaw] = await Promise.all([
+  // Pull all three data sources in parallel; cap each. Director completion
+  // is gated to "all" / "movie" — nothing to do with anime/manga/etc.
+  const directorCompletionEnabled = active === "all" || active === "movie";
+  const [upNextRaw, feedRaw, recsRaw, directorRows] = await Promise.all([
     getUnifiedUpNext(session.user.id, 30),
     getUnifiedFeed(session.user.id, { limit: 30 }),
     getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
+    directorCompletionEnabled
+      ? getDirectorCompletions(session.user.id, 5).catch(() => [])
+      : Promise.resolve([]),
   ]);
 
   // Filter by selected type if not "all".
@@ -140,6 +147,23 @@ export default async function HomePage({
               >
                 {renderFeed(f)}
               </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <header className="mb-3 flex items-end justify-between">
+          <h2 className="font-serif text-2xl">{t("completion")}</h2>
+        </header>
+        {directorRows.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+            {t("emptyCompletion")}
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {directorRows.map((row) => (
+              <DirectorCompletionRowView key={row.id} row={row} />
             ))}
           </div>
         )}
