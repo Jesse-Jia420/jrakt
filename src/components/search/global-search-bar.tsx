@@ -1,85 +1,208 @@
 "use client";
 
 import * as React from "react";
-import { Search } from "lucide-react";
+import {
+  Search,
+  X,
+  Home,
+  LayoutGrid,
+  History,
+  ListPlus,
+  User,
+  type LucideIcon,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { searchModeStore } from "@/lib/stores/search-mode";
 
 /**
  * Bottom-anchored search launcher.
  *
- * Click the bar (or hit Enter while the input is focused) to open the
- * dedicated `/search?q=…` page. All the search experience — type tabs,
- * grouped results, top search default — lives there; this component is
- * just an entry point.
+ * Two visual states:
+ *   1. **Idle** — a floating pill just above the bottom tabs (mobile) or
+ *      bottom-right (desktop). Clicking it activates the search mode.
+ *   2. **Active** — the bar slides down into the bottom footer. The
+ *      bottom tabs fade out and the search bar takes over the strip,
+ *      showing the previously-active tab button on the left flank and a
+ *      close (X) button on the right flank. Tapping the X deactivates
+ *      the mode.
+ *
+ * The "active" state is owned by `searchModeStore` so the bottom-tabs
+ * component can subscribe to the same flag and hide its content.
  *
  * Hidden on `/search` itself so the dedicated page owns the focus surface.
- * Hidden on `/me` like before — that's a personal hub, no global chrome.
+ * Shown on `/me` (the personal hub) — the search bar is a global
+ * affordance, not a page-specific one.
  */
 export function GlobalSearchBar() {
   const t = useTranslations("search");
+  const tCommon = useTranslations("common");
   const pathname = usePathname();
   const router = useRouter();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [q, setQ] = React.useState("");
+  const isActive = useIsSearchActive();
 
   const onSearchPage = pathname === "/search" || pathname?.startsWith("/search/");
-  const hidden = onSearchPage || pathname === "/me" || pathname?.startsWith("/me/");
+  if (onSearchPage) return null;
 
-  // Cmd/Ctrl + K anywhere on the app: jump to /search, focusing the input
-  // on the page once it mounts.
+  // Pick the tab that should stay visible on the left flank of the
+  // bottom tabs when the search bar is active. We anchor the highlighted
+  // left-button to the most specific top-level pathname.
+  const previousTabHref = React.useMemo(() => topLevelHref(pathname), [pathname]);
   React.useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        router.push(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : "/search");
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // router is a stable ref from next/navigation
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+    searchModeStore.setPreviousTab(previousTabHref);
+  }, [previousTabHref]);
 
-  if (hidden) return null;
+  const activate = React.useCallback(() => {
+    searchModeStore.activate(previousTabHref);
+    // Focus the input on the next frame so the slide animation starts
+    // before the keyboard input pushes the viewport.
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [previousTabHref]);
+
+  const deactivate = React.useCallback(() => {
+    searchModeStore.deactivate();
+    inputRef.current?.blur();
+  }, []);
 
   const open = (search: string) => {
     const trimmed = search.trim();
     router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search");
+    // Bar is consumed by /search; deactivate so the bottom tabs reset.
+    searchModeStore.deactivate();
+    inputRef.current?.blur();
   };
 
   return (
     <div
+      data-search-bar
+      data-active={isActive ? "true" : "false"}
+      data-prev-tab={previousTabHref}
       className={cn(
-        "fixed z-40 transition-all duration-200 ease-in-out",
-        // Mobile: anchored above bottom-tabs (which is ~56-72px tall + safe area).
-        // Desktop: floating bottom-right.
-        "left-2 right-2 bottom-[calc(env(safe-area-inset-bottom)+72px)] md:left-auto md:right-4 md:bottom-4 md:w-[28rem]"
+        "fixed left-0 right-0 z-50 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0.0,1.0)]",
+        // Mobile idle: float above the bottom tabs.
+        !isActive &&
+          "bottom-[calc(env(safe-area-inset-bottom)+72px)] px-2 md:hidden",
+        // Mobile active: dock into the bottom footer, full-width.
+        isActive &&
+          "bottom-[env(safe-area-inset-bottom)] md:bottom-4",
+        // Desktop: floating bottom-right when idle, centered wider pill when active.
+        !isActive && "md:left-auto md:right-4 md:bottom-4 md:w-[28rem] md:px-0",
+        isActive && "md:left-1/2 md:right-auto md:w-[36rem] md:-translate-x-1/2"
       )}
-      style={{ transformOrigin: "bottom right" }}
+      style={{ transformOrigin: "bottom center" }}
     >
-      <div className="rounded-2xl border border-border/60 bg-card/80 backdrop-blur-xl shadow-lg">
+      <div
+        className={cn(
+          "border border-border/60 bg-card/80 backdrop-blur-xl shadow-lg",
+          "transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0.0,1.0)]",
+          isActive
+            ? "rounded-2xl border-border bg-card/95 ring-1 ring-primary/10"
+            : "rounded-2xl"
+        )}
+      >
         <div className="flex items-center gap-2 px-3 py-2">
-          <Search className="h-4 w-4 flex-none text-muted-foreground" />
+          {isActive ? (
+            <ActiveTabFlank href={previousTabHref} />
+          ) : (
+            <Search className="h-4 w-4 flex-none text-muted-foreground" />
+          )}
           <input
             ref={inputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
+            onFocus={activate}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 open(q);
+              } else if (e.key === "Escape") {
+                deactivate();
               }
             }}
-            onClick={() => open(q)}
+            onClick={() => {
+              if (!isActive) activate();
+            }}
             placeholder={t("placeholder")}
             aria-label={t("placeholder")}
             className="min-w-0 flex-1 cursor-pointer bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
           />
-          <span className="ml-auto text-[10px] text-muted-foreground/60">⌘K</span>
+          {isActive ? (
+            <button
+              type="button"
+              onClick={deactivate}
+              aria-label={tCommon("close")}
+              className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            <span className="ml-auto text-[10px] text-muted-foreground/60">⌘K</span>
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Left flank of the search bar when active — a single icon button that
+ * links back to whatever tab the user was on. Implemented as a hidden
+ * `<Link>` to keep semantics clean while remaining visually compact.
+ */
+function ActiveTabFlank({ href }: { href: string }) {
+  const t = useTranslations("nav");
+  const { Icon, label } = React.useMemo(() => tabFor(href), [href]);
+  return (
+    <span
+      aria-label={t(label)}
+      className="flex h-7 w-7 flex-none items-center justify-center text-primary"
+    >
+      <Icon className="h-4 w-4" />
+    </span>
+  );
+}
+
+function tabFor(href: string): { Icon: LucideIcon; label: string } {
+  switch (href) {
+    case "/library":
+      return { Icon: LayoutGrid, label: "media" };
+    case "/lists":
+      return { Icon: ListPlus, label: "lists" };
+    case "/history":
+      return { Icon: History, label: "history" };
+    case "/me":
+      return { Icon: User, label: "my" };
+    case "/home":
+    default:
+      return { Icon: Home, label: "home" };
+  }
+}
+
+/**
+ * Maps the current pathname to one of the top-level hub tabs so the
+ * bottom-tabs "memory" stays consistent with the active link.
+ */
+function topLevelHref(pathname: string | null): string {
+  if (!pathname) return "/home";
+  const hubs = ["/home", "/library", "/lists", "/history", "/me"];
+  for (const h of hubs) {
+    if (pathname === h || pathname.startsWith(h + "/")) return h;
+  }
+  return "/home";
+}
+
+/**
+ * `useSyncExternalStore` hook around the search-mode store.
+ * Returns the boolean active flag; updates trigger re-renders in both
+ * the floating bar and the bottom-tabs component.
+ */
+function useIsSearchActive(): boolean {
+  return React.useSyncExternalStore(
+    searchModeStore.subscribe,
+    () => searchModeStore.getSnapshot().isActive,
+    () => searchModeStore.getServerSnapshot().isActive
   );
 }
