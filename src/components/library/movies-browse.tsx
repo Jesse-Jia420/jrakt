@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { FilterPill } from "@/components/library/filter-pill";
 
 export const revalidate = 3600;
 
@@ -39,9 +40,14 @@ async function loadPersonalStatus(userId: string | undefined, items: { tmdbId: n
   return out;
 }
 
-export default async function MoviesBrowseView() {
+export default async function MoviesBrowseView({
+  searchParams,
+}: {
+  searchParams?: { q?: string };
+}) {
   const session = await auth();
   const t = await getTranslations("movies");
+  const query = searchParams?.q?.trim() ?? "";
   const [popular, top, upcoming, classics] = await Promise.all([
     tmdb.popularMovies(1).catch(() => ({ results: [] } as any)),
     tmdb.topRatedMovies(1).catch(() => ({ results: [] } as any)),
@@ -108,6 +114,11 @@ export default async function MoviesBrowseView() {
       return { ...i, inWatchlist: !!s?.inWatchlist, watched: !!s?.watched };
     });
 
+  // When the user clicked "Show all movies →" with a query, filter each grid
+  // client-side. Case-insensitive substring match against title.
+  const matches = (it: PosterCardData, q: string) =>
+    q.length === 0 || (it.title ?? "").toLowerCase().includes(q.toLowerCase());
+
   return (
     <div className="space-y-10">
       <header>
@@ -116,6 +127,8 @@ export default async function MoviesBrowseView() {
           {t("subtitle")}
         </p>
       </header>
+
+      <FilterPill q={query} clearHref="/library?type=movie" />
 
       <Tabs defaultValue="popular">
         <TabsList>
@@ -128,7 +141,7 @@ export default async function MoviesBrowseView() {
           <PosterRow
             title={t("popular")}
             subtitle={t("popularSubtitle")}
-            items={decorate(popularItems)}
+            items={decorate(popularItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>
@@ -136,7 +149,7 @@ export default async function MoviesBrowseView() {
           <PosterRow
             title={t("topRated")}
             subtitle={t("topRatedSubtitle")}
-            items={decorate(topItems)}
+            items={decorate(topItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>
@@ -144,7 +157,7 @@ export default async function MoviesBrowseView() {
           <PosterRow
             title={t("classics")}
             subtitle={t("classicsSubtitle")}
-            items={decorate(classicsItems)}
+            items={decorate(classicsItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>
@@ -152,7 +165,7 @@ export default async function MoviesBrowseView() {
           <PosterRow
             title={t("upcoming")}
             subtitle={t("upcomingSubtitle")}
-            items={decorate(upcomingItems)}
+            items={decorate(upcomingItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>

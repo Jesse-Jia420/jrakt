@@ -36,9 +36,9 @@ export default async function LibraryPage({
   if (active === "all") {
     body = <LibraryOverview />;
   } else if (active === "movie") {
-    body = <MoviesBrowseView />;
+    body = <MoviesBrowseView searchParams={searchParams} />;
   } else if (active === "tv") {
-    body = <ShowsBrowseView />;
+    body = <ShowsBrowseView searchParams={searchParams} />;
   } else if (active === "anime") {
     body = <AnimeBrowseView searchParams={searchParams} />;
   } else if (active === "manga") {

@@ -1,7 +1,11 @@
 import ShowsBrowseView from "@/components/library/shows-browse";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
-export default function ShowsPage() {
-  return <ShowsBrowseView />;
+export default function ShowsPage({
+  searchParams,
+}: {
+  searchParams?: { q?: string };
+}) {
+  return <ShowsBrowseView searchParams={searchParams} />;
 }

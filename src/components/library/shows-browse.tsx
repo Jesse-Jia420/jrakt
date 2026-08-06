@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { FilterPill } from "@/components/library/filter-pill";
 
 export const revalidate = 3600;
 
@@ -39,9 +40,14 @@ async function loadPersonalStatus(userId: string | undefined, items: { tmdbId: n
   return out;
 }
 
-export default async function ShowsBrowseView() {
+export default async function ShowsBrowseView({
+  searchParams,
+}: {
+  searchParams?: { q?: string };
+}) {
   const session = await auth();
   const t = await getTranslations("shows");
+  const query = searchParams?.q?.trim() ?? "";
   const [popular, top, onAir] = await Promise.all([
     tmdb.popularTv(1).catch(() => ({ results: [] } as any)),
     tmdb.topRatedTv(1).catch(() => ({ results: [] } as any)),
@@ -72,12 +78,17 @@ export default async function ShowsBrowseView() {
       return { ...i, inWatchlist: !!s?.inWatchlist, watched: !!s?.watched };
     });
 
+  const matches = (it: PosterCardData, q: string) =>
+    q.length === 0 || (it.title ?? "").toLowerCase().includes(q.toLowerCase());
+
   return (
     <div className="space-y-10">
       <header>
         <h2 className="font-serif text-3xl">{t("title")}</h2>
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
+
+      <FilterPill q={query} clearHref="/library?type=tv" />
 
       <Tabs defaultValue="popular">
         <TabsList>
@@ -88,14 +99,14 @@ export default async function ShowsBrowseView() {
         <TabsContent value="popular" className="mt-6">
           <PosterRow
             title={t("popular")}
-            items={decorate(popularItems)}
+            items={decorate(popularItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>
         <TabsContent value="top" className="mt-6">
           <PosterRow
             title={t("topRated")}
-            items={decorate(topItems)}
+            items={decorate(topItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>
@@ -103,7 +114,7 @@ export default async function ShowsBrowseView() {
           <PosterRow
             title={t("onAir")}
             subtitle={t("onAirSubtitle")}
-            items={decorate(onAirItems)}
+            items={decorate(onAirItems).filter((it) => matches(it, query))}
             showStatus
           />
         </TabsContent>

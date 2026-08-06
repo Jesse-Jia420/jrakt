@@ -1,7 +1,11 @@
 import MoviesBrowseView from "@/components/library/movies-browse";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
-export default function MoviesPage() {
-  return <MoviesBrowseView />;
+export default function MoviesPage({
+  searchParams,
+}: {
+  searchParams?: { q?: string };
+}) {
+  return <MoviesBrowseView searchParams={searchParams} />;
 }
