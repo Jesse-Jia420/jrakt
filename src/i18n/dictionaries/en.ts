@@ -122,6 +122,7 @@ const en = {
       clearFilter: "Clear filter",
       musicComingSoon: "Coming soon — music tracking not yet wired",
       section: {
+        person: "Authors",
         movie: "Movies",
         tv: "TV",
         anime: "Anime",

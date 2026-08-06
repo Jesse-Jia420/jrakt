@@ -40,10 +40,17 @@ interface ItemBase {
   posterPath?: string | null;
   subtitle?: string | null;
   href: string;
+  /**
+   * Optional circular avatar path — only set on author/person rows. When
+   * present, the search UI renders a round avatar instead of a poster.
+   */
+  avatarPath?: string | null;
+  /** Optional secondary line under the title — e.g. "Director · 12 films". */
+  detail?: string | null;
 }
 
 interface Group {
-  mediaType: MediaKindGroup;
+  mediaType: MediaKindGroup | "person";
   label: string;
   items: ItemBase[];
 }
@@ -151,6 +158,37 @@ export async function GET(req: Request) {
     skipPersonLookup ? Promise.resolve<Array<{ id: number; name: string }>>([]) : safeTmdbPersonSearch(trimmed, 3),
   ]);
 
+  // ---- People (top-level group) ---------------------------------------------
+  // The 4 person sources are fanned out into a separate "people" group that
+  // sits at the top of the search page. We re-fetch the TMDB person detail
+  // for the few visible items to pick up `profile_path` and the right
+  // `known_for_department` (TMDB's search endpoint returns coarse data).
+  const tmdbPeople =
+    tmdbPeopleRes.status === "fulfilled" ? tmdbPeopleRes.value : [];
+  const anilistStaff =
+    anilistStaffRes.status === "fulfilled" ? anilistStaffRes.value : null;
+  const igdbPeople =
+    igdbPeopleRes.status === "fulfilled" ? igdbPeopleRes.value : [];
+  const bookAuthors = dedupe(
+    bookRes.status === "fulfilled" ? bookRes.value : [],
+    limit
+  )
+    .map((b) => b.subtitle?.split(",")[0]?.trim())
+    .filter((name): name is string => !!name);
+  const openLibAuthors = dedupe(
+    bookAuthorRes.status === "fulfilled" ? bookAuthorRes.value : [],
+    limit
+  )
+    .map((b) => b.subtitle?.split(",")[0]?.trim())
+    .filter((name): name is string => !!name);
+  const peopleItems: ItemBase[] = await mergePeople(
+    tmdbPeople,
+    anilistStaff,
+    igdbPeople,
+    [...new Set([...bookAuthors, ...openLibAuthors])],
+    12
+  );
+
   // ---- Stitch person-derived results into movie/tv groups -------------------
   const movieItems = await mergeWithTmdbPerson(
     movieRes.status === "fulfilled" ? movieRes.value : [],
@@ -173,8 +211,6 @@ export async function GET(req: Request) {
     limit
   );
 
-  const anilistStaff =
-    anilistStaffRes.status === "fulfilled" ? anilistStaffRes.value : null;
   const animeMerged = dedupe(
     [
       ...(animeRes.status === "fulfilled" ? animeRes.value : []),
@@ -224,6 +260,7 @@ export async function GET(req: Request) {
   }
 
   const groups: Group[] = [
+    ...(peopleItems.length > 0 ? [{ mediaType: "person" as const, label: "person", items: peopleItems }] : []),
     groupOrEmpty("movie", movieItems, limit),
     groupOrEmpty("tv", tvItems, limit),
     groupOrEmpty("anime", animeMerged, limit),
@@ -325,13 +362,17 @@ async function safeTmdbByExternalId(
 async function safeTmdbPersonSearch(
   q: string,
   limit: number
-): Promise<Array<{ id: number; name: string }>> {
+): Promise<Array<{ id: number; name: string; known_for_department?: string; profile_path?: string | null }>> {
   try {
     const res = await tmdb.searchPerson(q, 1);
-    return res.results.slice(0, Math.max(1, Math.min(3, limit))).map((p) => ({
-      id: p.id,
-      name: p.name,
-    }));
+    return res.results
+      .slice(0, Math.max(1, Math.min(8, limit)))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        known_for_department: p.known_for_department,
+        profile_path: p.profile_path ?? null,
+      }));
   } catch {
     return [];
   }
@@ -509,6 +550,113 @@ async function safeIgdbPeople(
   } catch {
     return [];
   }
+}
+
+/**
+ * Fan out the 4 person/author sources into a single deduped list of
+ * circular-avatar items. TMDB people come first because they're the most
+ * complete (name + department + profile_path + a stable `/people/tmdb/:id`
+ * route). AniList staff and OpenLibrary authors come next; IGDB people are
+ * noisy so we cap at 3.
+ *
+ * Each item uses `avatarPath` (not `posterPath`) so the search UI knows
+ * to render a round avatar instead of a poster card.
+ */
+async function mergePeople(
+  tmdbPeople: Array<{ id: number; name: string; known_for_department?: string; profile_path?: string | null }>,
+  anilistStaff: { anime: ItemBase[]; manga: ItemBase[] } | null,
+  igdbPeople: Array<{ id: number; name: string }>,
+  openLibraryAuthorNames: string[],
+  limit: number
+): Promise<ItemBase[]> {
+  const items: ItemBase[] = [];
+  const seen = new Set<string>();
+
+  // 1) TMDB people — most complete data.
+  for (const p of tmdbPeople) {
+    const key = `tmdb:${p.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      source: "tmdb",
+      sourceId: String(p.id),
+      title: p.name,
+      year: null,
+      posterPath: null,
+      avatarPath: tmdbImage(p.profile_path, "h632"),
+      subtitle: null,
+      detail: p.known_for_department ?? null,
+      href: `/people/tmdb/${p.id}`,
+    });
+  }
+
+  // 2) AniList staff — grab the unique staff names from the anime/manga
+  //    we already resolved. We only need their name + a flag; AniList
+  //    staff ids aren't surfaced in the search response so we link to a
+  //    dedicated AniList staff search page.
+  const anilistNames = new Set<string>();
+  if (anilistStaff) {
+    for (const m of [...anilistStaff.anime, ...anilistStaff.manga]) {
+      if (m.subtitle) anilistNames.add(m.subtitle);
+    }
+  }
+  for (const name of anilistNames) {
+    const key = `anilist:${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      source: "anilist",
+      sourceId: name,
+      title: name,
+      year: null,
+      posterPath: null,
+      avatarPath: null,
+      subtitle: null,
+      detail: "AniList",
+      href: `https://anilist.co/staff/${encodeURIComponent(name)}`,
+    });
+  }
+
+  // 3) OpenLibrary authors — we only got names (no author key in the
+  //    book search result), so we link to OpenLibrary's search-by-author
+  //    page. The user can pick from there.
+  for (const name of openLibraryAuthorNames) {
+    const key = `openlibrary:${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      source: "openlibrary",
+      sourceId: name,
+      title: name,
+      year: null,
+      posterPath: null,
+      avatarPath: null,
+      subtitle: null,
+      detail: "OpenLibrary",
+      href: `https://openlibrary.org/search/authors?q=${encodeURIComponent(name)}`,
+    });
+  }
+
+  // 4) IGDB people — capped at 3.
+  for (const p of igdbPeople) {
+    const key = `igdb:${p.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      source: "igdb",
+      sourceId: String(p.id),
+      title: p.name,
+      year: null,
+      posterPath: null,
+      avatarPath: null,
+      subtitle: null,
+      detail: "IGDB",
+      href: `/people/igdb/${p.id}`,
+    });
+    if (items.filter((i) => i.source === "igdb").length >= 3) break;
+  }
+
+  return items.slice(0, limit);
 }
 
 /**

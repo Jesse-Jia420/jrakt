@@ -122,6 +122,7 @@ const zh = {
       clearFilter: "清除筛选",
       musicComingSoon: "即将上线 — 音乐追踪暂未接入",
       section: {
+        person: "作者",
         movie: "电影",
         tv: "电视",
         anime: "动画",
