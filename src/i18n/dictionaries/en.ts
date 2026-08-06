@@ -222,7 +222,20 @@ const en = {
     getDetail: { label: "Get detail", description: "Fetch TMDB metadata for a single title." },
     listLists: { label: "List collections", description: "Show the user's custom collections." },
     generateReport: { label: "Generate report", description: "Structured summary for a period." },
-    installHint: "Install with: pnpm dlx tsx /path/to/jrakt/mcp-server.ts"
+    installHint: "Install with: pnpm dlx tsx /path/to/jrakt/mcp-server.ts",
+    writeTools: {
+      sectionTitle: "Write tools",
+      intro: "Mutating tools — preview before destructive operations.",
+      tokenRequired: "Requires a JRAKT_TOKEN with write scope.",
+      deleteHistoryEntry: { label: "Delete history entry", description: "Remove a single WatchHistory row by id." },
+      dedupeHistory: { label: "Dedupe history", description: "Remove duplicate WatchHistory rows (Trakt imports). Supports a fuzzy window." },
+      upsertRating: { label: "Upsert rating", description: "Set a 1–10 score on any media item." },
+      markWatched: { label: "Mark watched", description: "Append a WatchHistory row for a movie/tv item." },
+      addToWatchlist: { label: "Add to watchlist", description: "Add an item to the user's default watchlist for its media type." },
+      removeFromWatchlist: { label: "Remove from watchlist", description: "Remove an item from the default watchlist." },
+      createList: { label: "Create list", description: "Create a new custom collection." },
+      addToList: { label: "Add to list", description: "Add a media item to a specific custom list." },
+    },
   },
   anime: {
     title: "Anime",
