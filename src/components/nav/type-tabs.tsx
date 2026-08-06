@@ -12,6 +12,14 @@ export interface TypeTabsProps {
   active: TypeTabsActive;
   /** Optional extra className applied to the scrolling row. */
   className?: string;
+  /**
+   * Optional client-side change handler. When set, the tabs become
+   * buttons (not anchors) so the parent can intercept the click — useful
+   * for pages that want to drive state without a full navigation
+   * round-trip (e.g. `/search`). When omitted, the tabs render as
+   * `<Link>` elements pointing at `?type=<key>`, the original behavior.
+   */
+  onChange?: (next: TypeTabsActive) => void;
 }
 
 const ORDER: ReadonlyArray<MediaKind> = [
@@ -32,7 +40,7 @@ const ORDER: ReadonlyArray<MediaKind> = [
  * <Link> elements are standard Next links so they behave like any server
  * navigation.
  */
-export function TypeTabs({ basePath, active, className }: TypeTabsProps) {
+export function TypeTabs({ basePath, active, className, onChange }: TypeTabsProps) {
   const t = useTranslations("library.typeTabs");
   const tCommon = useTranslations("common");
 
@@ -52,17 +60,31 @@ export function TypeTabs({ basePath, active, className }: TypeTabsProps) {
       {items.map(({ key, label }) => {
         const href = key === "all" ? basePath : `${basePath}?type=${key}`;
         const isActive = active === key;
+        const tabClass = cn(
+          "whitespace-nowrap rounded-full px-3 py-1 text-xs uppercase tracking-wide transition-colors",
+          isActive
+            ? "bg-primary text-primary-foreground shadow-sm"
+            : "border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+        );
+        if (onChange) {
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onChange(key)}
+              aria-pressed={isActive}
+              className={tabClass}
+            >
+              {label}
+            </button>
+          );
+        }
         return (
           <Link
             key={key}
             href={href}
             aria-current={isActive ? "page" : undefined}
-            className={cn(
-              "whitespace-nowrap rounded-full px-3 py-1 text-xs uppercase tracking-wide transition-colors",
-              isActive
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-            )}
+            className={tabClass}
           >
             {label}
           </Link>
