@@ -47,6 +47,11 @@ to hammer the endpoint).
 
 ## Response format
 
+> **Important:** In Radarr, pick **Lists → Add → Custom Lists** (implementation
+> `RadarrListImport`). That parser requires a numeric TMDB `id` on each object.
+> "StevenLu Custom" is a different list type that reads `imdb_id` instead.
+> jrakt emits both fields so either works.
+
 The endpoint returns a JSON array matching Radarr's **StevenLu Custom**
 schema (`StevenLuResponse`). Radarr's parser only reads `title` + `imdb_id`
 — without a non-empty `imdb_id` every entry is dropped and Radarr reports
