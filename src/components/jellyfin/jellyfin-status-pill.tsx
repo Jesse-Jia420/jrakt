@@ -1,9 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Activity, CheckCircle2, AlertCircle, Loader2, Pause } from "lucide-react";
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Pause,
+  Play,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { ticksToHMS } from "@/components/jellyfin/format-ticks";
 
 interface JellyfinConnection {
   id: string;
@@ -17,18 +25,41 @@ interface JellyfinConnection {
   lastSyncResumes: number;
 }
 
-const POLL_INTERVAL_MS = 30_000;
-const STALE_AFTER_MS = 30 * 60 * 1000; // 30 min — pill shows but loses the "fresh" ring
+interface ActiveSession {
+  id: string;
+  connectionId: string;
+  serverUrl: string;
+  username: string | null;
+  client: string | null;
+  deviceName: string | null;
+  mediaTitle: string;
+  mediaType: string;
+  seriesName: string | null;
+  seasonNumber: number | null;
+  episodeNumber: number | null;
+  positionTicks: number;
+  runtimeTicks: number;
+  isPaused: boolean;
+  lastActivityDate: string | null;
+}
 
-type Tone = "ok" | "auth_failed" | "not_found" | "unreachable" | "partial" | "no_sessions" | "no_user" | "idle" | "stale";
+const STATUS_POLL_MS = 30_000;
+const SESSION_POLL_ACTIVE_MS = 8_000;
+const SESSION_POLL_IDLE_MS = 30_000;
+const STALE_AFTER_MS = 30 * 60 * 1000;
+const MAX_SESSIONS_IN_POPUP = 3;
 
-/**
- * Maps a connection's last-known sync state to a UI tone. The pill is
- * always shown when an enabled connection exists (the user wants to see
- * "I have a connection and this is its current health"); the `stale`
- * tone is only used when a sync result is on file but is older than
- * STALE_AFTER_MS — it dims the ring but does NOT hide the pill.
- */
+type Tone =
+  | "ok"
+  | "auth_failed"
+  | "not_found"
+  | "unreachable"
+  | "partial"
+  | "no_sessions"
+  | "no_user"
+  | "idle"
+  | "stale";
+
 function toneFor(status: string | null, lastSyncedAt: string | null): Tone {
   if (!lastSyncedAt) return "idle";
   const ageMs = Date.now() - new Date(lastSyncedAt).getTime();
@@ -65,7 +96,6 @@ const TONE_STYLES: Record<Tone, { dot: string; ring: string }> = {
   stale: { dot: "bg-zinc-400", ring: "ring-zinc-400/30" },
 };
 
-// Translates a tone to its `jellyfinStatus*` key under settings.jellyfin.
 const TONE_I18N: Record<Tone, string> = {
   ok: "jellyfinStatusOk",
   auth_failed: "jellyfinStatusAuthFailed",
@@ -93,16 +123,71 @@ function Icon({ tone }: { tone: Tone }) {
   return <Activity className="h-3.5 w-3.5 text-muted-foreground" />;
 }
 
-// IntlMessages is declared in src/i18n/global.d.ts; we type as `string` here
-// to keep the component self-contained.
+function pickFeaturedSession(
+  sessions: ActiveSession[]
+): ActiveSession | null {
+  if (sessions.length === 0) return null;
+  const playing = sessions.filter((s) => !s.isPaused);
+  const pool = playing.length > 0 ? playing : sessions;
+  const sorted = [...pool].sort((a, b) => {
+    const at = a.lastActivityDate ? +new Date(a.lastActivityDate) : 0;
+    const bt = b.lastActivityDate ? +new Date(b.lastActivityDate) : 0;
+    return bt - at;
+  });
+  return sorted[0];
+}
+
+function SessionText({
+  session,
+  tSettings,
+}: {
+  session: ActiveSession;
+  tSettings: (
+    key: string,
+    values?: Record<string, string | number>
+  ) => string;
+}) {
+  const pos = ticksToHMS(session.positionTicks);
+  const total = ticksToHMS(session.runtimeTicks);
+  const isEpisode = session.mediaType === "Episode";
+  const episodeLabel =
+    isEpisode &&
+    session.seasonNumber != null &&
+    session.episodeNumber != null
+      ? ` · ${tSettings("jellyfinPillEpisode", {
+          season: session.seasonNumber,
+          episode: session.episodeNumber,
+        })}`
+      : "";
+  return (
+    <>
+      <span className="truncate font-medium">
+        {session.seriesName ?? session.mediaTitle}
+        {episodeLabel}
+      </span>
+      <span className="ml-1 inline-flex items-center gap-1 text-muted-foreground">
+        <span className="opacity-50">·</span>
+        <span className="font-mono">
+          {pos} / {total}
+        </span>
+      </span>
+    </>
+  );
+}
 
 /**
- * Header pill that surfaces the most recent Jellyfin sync result for the
- * signed-in user. Polls /api/jellyfin/status every 30s. Renders nothing
- * if the user has no enabled Jellyfin connections. Stale sync results
- * (older than STALE_AFTER_MS) keep the pill visible but dim it, so the
- * user can always tell "I have a connection and this is its current
- * health" without it disappearing mid-session.
+ * Header pill that surfaces real-time Jellyfin playback activity.
+ *
+ * Two polling loops run independently:
+ *   - /api/jellyfin/status every 30s — the "last sync result" tone & dot.
+ *   - /api/jellyfin/sessions every 8s while a session is active, every
+ *     30s when nothing is happening — the live "▶ Title · 0:45 / 2:28:00"
+ *     row plus the slim progress bar.
+ *
+ * When ≥1 session is active, the pill prefers showing the featured session
+ * over the last-sync status. When nothing is playing, it falls back 100%
+ * to the previous (commit f2dca8a) behavior so this change is fully
+ * backward-compatible for users with no live sessions.
  */
 export function JellyfinStatusPill() {
   const tSettings = useTranslations("settings.jellyfin");
@@ -110,12 +195,14 @@ export function JellyfinStatusPill() {
   const [conn, setConn] = React.useState<JellyfinConnection | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen] = React.useState(false);
+  const [sessions, setSessions] = React.useState<ActiveSession[]>([]);
 
+  // /api/jellyfin/status poller (unchanged behavior).
   React.useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    async function poll() {
+    async function pollStatus() {
       try {
         const res = await fetch("/api/jellyfin/status", { cache: "no-store" });
         if (!res.ok) {
@@ -127,7 +214,10 @@ export function JellyfinStatusPill() {
         const list = data.connections;
         const freshest = list
           .filter((c) => !!c.lastSyncedAt)
-          .sort((a, b) => +new Date(b.lastSyncedAt!) - +new Date(a.lastSyncedAt!))[0];
+          .sort(
+            (a, b) =>
+              +new Date(b.lastSyncedAt!) - +new Date(a.lastSyncedAt!)
+          )[0];
         setConn(freshest ?? list[0] ?? null);
         setLoading(false);
       } catch {
@@ -135,13 +225,54 @@ export function JellyfinStatusPill() {
       }
     }
 
-    poll();
-    timer = setInterval(poll, POLL_INTERVAL_MS);
+    pollStatus();
+    timer = setInterval(pollStatus, STATUS_POLL_MS);
     return () => {
       cancelled = true;
       if (timer) clearInterval(timer);
     };
   }, []);
+
+  // /api/jellyfin/sessions poller (adaptive 8s vs 30s).
+  React.useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let inFlight = false;
+
+    async function pollSessions() {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const res = await fetch("/api/jellyfin/sessions", { cache: "no-store" });
+        if (!res.ok) {
+          return;
+        }
+        const data = (await res.json()) as { sessions: ActiveSession[] };
+        if (cancelled) return;
+        setSessions(Array.isArray(data.sessions) ? data.sessions : []);
+      } catch {
+        // network blips are fine — keep the previous list
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    function schedule() {
+      const interval =
+        sessions.length > 0 ? SESSION_POLL_ACTIVE_MS : SESSION_POLL_IDLE_MS;
+      timer = setTimeout(async () => {
+        await pollSessions();
+        if (!cancelled) schedule();
+      }, interval);
+    }
+
+    pollSessions();
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [sessions.length]);
 
   if (loading) {
     return (
@@ -154,8 +285,10 @@ export function JellyfinStatusPill() {
     );
   }
   if (!conn) return null;
+
   const tone = toneFor(conn.lastSyncStatus, conn.lastSyncedAt);
   const styles = TONE_STYLES[tone];
+  const featured = pickFeaturedSession(sessions);
 
   const summary =
     tone === "ok" && conn.lastSyncSessions > 0
@@ -178,26 +311,74 @@ export function JellyfinStatusPill() {
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full bg-card/70 px-2.5 py-1 text-xs ring-1 ring-inset transition hover:bg-card",
           styles.ring,
-          // Stale (last sync > 30 min ago) pills get a dimmer treatment so
-          // users can tell at a glance whether the status is current.
           tone === "stale" && "opacity-60"
         )}
       >
-        <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />
-        <Icon tone={tone} />
-        <span className="font-medium">{tSettings("jellyfin")}</span>
-        {conn.lastSyncSessions > 0 && tone === "ok" ? (
-          <span className="ml-1 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-            +{conn.lastSyncSessions}
-          </span>
-        ) : null}
+        {featured ? (
+          <FeaturedSessionRow session={featured} tSettings={tSettings} />
+        ) : (
+          <>
+            <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />
+            <Icon tone={tone} />
+            <span className="font-medium">{tSettings("jellyfin")}</span>
+            {conn.lastSyncSessions > 0 && tone === "ok" ? (
+              <span className="ml-1 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                +{conn.lastSyncSessions}
+              </span>
+            ) : null}
+          </>
+        )}
       </button>
       {open ? (
         <div
           role="dialog"
           aria-label={tSettings("jellyfin")}
-          className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-border bg-card p-3 text-foreground shadow-xl ring-1 ring-black/5"
+          className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-border bg-card p-3 text-foreground shadow-xl ring-1 ring-black/5"
         >
+          {sessions.length > 0 ? (
+            <div className="mb-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs uppercase tracking-widest text-muted-foreground">
+                  {tSettings("jellyfinPillNowPlaying")}
+                </p>
+                <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                  {sessions.length}
+                </span>
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {sessions.slice(0, MAX_SESSIONS_IN_POPUP).map((s) => (
+                  <li
+                    key={s.id}
+                    className="flex items-center justify-between gap-2 rounded-md bg-muted/30 px-2 py-1 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium">
+                        {s.seriesName ?? s.mediaTitle}
+                      </div>
+                      <div className="truncate font-mono text-[10px] text-muted-foreground">
+                        {ticksToHMS(s.positionTicks)} / {ticksToHMS(s.runtimeTicks)}
+                        {s.username ? ` · ${s.username}` : ""}
+                      </div>
+                    </div>
+                    {s.isPaused ? (
+                      <Pause className="h-3 w-3 fill-current text-muted-foreground" />
+                    ) : (
+                      <Play className="h-3 w-3 fill-current text-emerald-500" />
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {sessions.length > MAX_SESSIONS_IN_POPUP ? (
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  +{sessions.length - MAX_SESSIONS_IN_POPUP} more
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="mb-3 text-[11px] text-muted-foreground">
+              {tSettings("jellyfinPillNoActiveSessions")}
+            </p>
+          )}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs uppercase tracking-widest text-muted-foreground">
@@ -223,11 +404,15 @@ export function JellyfinStatusPill() {
           <div className="mt-2 grid grid-cols-2 gap-2 text-[10px] uppercase tracking-widest text-muted-foreground">
             <div>
               <p>{tSettings("jellyfinPillSessions")}</p>
-              <p className="font-mono text-base text-foreground">{conn.lastSyncSessions}</p>
+              <p className="font-mono text-base text-foreground">
+                {conn.lastSyncSessions}
+              </p>
             </div>
             <div>
               <p>{tSettings("jellyfinPillResumes")}</p>
-              <p className="font-mono text-base text-foreground">{conn.lastSyncResumes}</p>
+              <p className="font-mono text-base text-foreground">
+                {conn.lastSyncResumes}
+              </p>
             </div>
           </div>
           {conn.lastSyncedAt ? (
@@ -246,5 +431,45 @@ export function JellyfinStatusPill() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function FeaturedSessionRow({
+  session,
+  tSettings,
+}: {
+  session: ActiveSession;
+  tSettings: (
+    key: string,
+    values?: Record<string, string | number>
+  ) => string;
+}) {
+  const ratio =
+    session.runtimeTicks > 0
+      ? Math.min(1, Math.max(0, session.positionTicks / session.runtimeTicks))
+      : 0;
+  const barColor = session.isPaused
+    ? "bg-zinc-400 dark:bg-zinc-500"
+    : "bg-emerald-500";
+  return (
+    <span className="flex min-w-0 max-w-[18rem] flex-col gap-1">
+      <span className="flex min-w-0 items-center gap-1">
+        {session.isPaused ? (
+          <Pause className="h-3 w-3 fill-current text-muted-foreground" />
+        ) : (
+          <Play className="h-3 w-3 fill-current text-emerald-500" />
+        )}
+        <SessionText session={session} tSettings={tSettings} />
+      </span>
+      <span
+        className="relative block h-1 w-full overflow-hidden rounded-full bg-muted/60 ring-1 ring-inset ring-border/60"
+        aria-hidden
+      >
+        <span
+          className={cn("absolute inset-y-0 left-0 rounded-full", barColor)}
+          style={{ width: `${ratio * 100}%` }}
+        />
+      </span>
+    </span>
   );
 }

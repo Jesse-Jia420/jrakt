@@ -21,7 +21,9 @@ describe("jellyfin status pill", () => {
     expect(existsSync(path)).toBe(true);
     const src = readFileSync(path, "utf8");
     expect(src).toMatch(/useTranslations/);
-    expect(src).toMatch(/POLL_INTERVAL_MS/);
+    // The status poller interval is now named STATUS_POLL_MS (alongside the
+    // new SESSION_POLL_* for live Jellyfin sessions).
+    expect(src).toMatch(/STATUS_POLL_MS\s*=\s*30_000/);
     expect(src).toMatch(/fetch\("\/api\/jellyfin\/status"/);
     // 30-min stale window (was 2 min — the pill no longer hides on
     // staleness, only dims so users can always see their connection
