@@ -15,6 +15,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:non-tmdb": "tsx prisma/seed-non-tmdb.ts",
     "db:seed:tmdb-classics": "tsx prisma/seed-tmdb-classics.ts",
+    "db:seed:tmdb-history": "tsx prisma/seed-tmdb-history.ts",
     "db:import-trakt": "tsx prisma/import-trakt.ts",
     "netflix:sync": "tsx worker/netflix-sync.ts",
     "periodic:sync": "tsx worker/periodic-sync.ts",
