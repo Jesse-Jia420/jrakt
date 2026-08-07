@@ -158,20 +158,32 @@ export function GlobalSearchBar() {
 }
 
 /**
- * Left flank of the search bar when active — a single icon button that
- * links back to whatever tab the user was on. Implemented as a hidden
- * `<Link>` to keep semantics clean while remaining visually compact.
+ * Left flank of the search bar when active — an icon button that
+ * navigates back to whatever tab the user was on before activating
+ * search. Clicking it deactivates search mode and routes to the
+ * captured `previousTabHref`.
  */
 function ActiveTabFlank({ href }: { href: string }) {
   const t = useTranslations("nav");
+  const deactivate = useSearchDeactivate();
   const { Icon, label } = React.useMemo(() => tabFor(href), [href]);
   return (
-    <span
-      aria-label={t(label)}
-      className="flex h-7 w-7 flex-none items-center justify-center text-primary"
+    <button
+      type="button"
+      onClick={() => {
+        deactivate();
+        // Defer navigation one tick so the dock collapses first —
+        // otherwise the snap-out animation races the route change.
+        setTimeout(() => {
+          window.location.assign(href);
+        }, 120);
+      }}
+      aria-label={t("backTo", { tab: t(label) })}
+      title={t(label)}
+      className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-primary transition-colors hover:bg-muted"
     >
       <Icon className="h-4 w-4" />
-    </span>
+    </button>
   );
 }
 
@@ -215,4 +227,15 @@ function useIsSearchActive(): boolean {
     () => searchModeStore.getSnapshot().isActive,
     () => searchModeStore.getServerSnapshot().isActive
   );
+}
+
+/**
+ * Returns the deactivate() function from the store without subscribing
+ * the calling component to re-renders. Useful for one-shot event
+ * handlers that don't need to react to subsequent state changes.
+ */
+function useSearchDeactivate(): () => void {
+  return React.useCallback(() => {
+    searchModeStore.deactivate();
+  }, []);
 }

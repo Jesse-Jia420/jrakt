@@ -16,6 +16,7 @@ import {
   ChevronRight,
   User,
   Home,
+  Star,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -137,8 +138,15 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
   // initial render frame is a no-op in Safari.
   React.useEffect(() => {
     // Activate dock mode so the bottom-tabs hide, matching the global
-    // search bar's active state on every other page.
-    searchModeStore.activate("/search");
+    // search bar's active state on every other page. We DON'T overwrite
+    // `previousTabHref` here — the floating global search bar already
+    // captured the user's real previous tab via `setPreviousTab` based
+    // on pathname, and the search page should respect that. Fall back
+    // to "/home" only if no tab was captured (cold direct visit).
+    const snap = searchModeStore.getSnapshot();
+    if (!snap.isActive) {
+      searchModeStore.activate(snap.previousTabHref || "/home");
+    }
     queueMicrotask(() => inputRef.current?.focus());
     return () => {
       // Tear down: if the user navigates away (back/forward/link), the
@@ -322,10 +330,19 @@ const SearchDock = React.forwardRef<HTMLInputElement, SearchDockProps>(
     { q, onQChange, onSubmit, onClose, onClear, t, tCommon, tNav },
     ref
   ) {
-    // Pick the icon to show on the left flank. /search has no "previous tab"
-    // in the dock sense — we use Home as the safe default; the X button on
-    // the right takes the user back to wherever they came from.
-    const flank = React.useMemo(() => dockFlank(), []);
+    // Pick the icon to show on the left flank. The active tab is
+    // whatever was captured by the global search bar (or this page's
+    // mount effect) — re-read from the store so dock mode and the
+    // global bar stay in sync.
+    const [previousTabHref, setPreviousTabHref] = React.useState(
+      () => searchModeStore.getSnapshot().previousTabHref || "/home"
+    );
+    React.useEffect(() => {
+      return searchModeStore.subscribe(() => {
+        setPreviousTabHref(searchModeStore.getSnapshot().previousTabHref);
+      });
+    }, []);
+    const flank = React.useMemo(() => dockFlank(previousTabHref), [previousTabHref]);
 
     return (
       <div
@@ -341,12 +358,22 @@ const SearchDock = React.forwardRef<HTMLInputElement, SearchDockProps>(
             "shadow-lg ring-1 ring-primary/10 backdrop-blur-xl"
           )}
         >
-          <span
-            aria-label={tNav(flank.label)}
-            className="flex h-7 w-7 flex-none items-center justify-center text-primary"
+          <button
+            type="button"
+            aria-label={tNav("backTo", { tab: tNav(flank.label) })}
+            title={tNav(flank.label)}
+            onClick={() => {
+              searchModeStore.deactivate();
+              // Defer one tick so the dock collapse animation has a
+              // moment to play before the route change.
+              setTimeout(() => {
+                window.location.assign(previousTabHref);
+              }, 120);
+            }}
+            className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-primary transition-colors hover:bg-muted"
           >
             <flank.Icon className="h-4 w-4" />
-          </span>
+          </button>
           <form onSubmit={onSubmit} className="min-w-0 flex-1">
             <input
               ref={ref}
@@ -384,11 +411,20 @@ const SearchDock = React.forwardRef<HTMLInputElement, SearchDockProps>(
   }
 );
 
-function dockFlank(): { Icon: LucideIcon; label: string } {
-  // On /search we don't have a previous tab to anchor to (the search
-  // bar is a destination, not a transient overlay), so we show a neutral
-  // icon. The X button on the right is the actual close affordance.
-  return { Icon: Home, label: "home" };
+function dockFlank(href: string): { Icon: LucideIcon; label: string } {
+  // Pick the icon matching whichever hub tab the user came from
+  // (captured by the global bar's `setPreviousTab` via `topLevelHref`).
+  switch (href) {
+    case "/library":
+      return { Icon: Sparkles, label: "discover" };
+    case "/lists":
+      return { Icon: Star, label: "favorites" };
+    case "/me":
+      return { Icon: User, label: "my" };
+    case "/home":
+    default:
+      return { Icon: Home, label: "home" };
+  }
 }
 
 interface ResultsBodyProps {

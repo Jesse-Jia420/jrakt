@@ -48,6 +48,30 @@ describe("search-bar dock mode", () => {
     expect(src).toMatch(/tabFor/);
   });
 
+  it("ActiveTabFlank navigates back to the captured previous tab on click", async () => {
+    const src = await readFile(
+      path.join(process.cwd(), "src/components/search/global-search-bar.tsx"),
+      "utf8"
+    );
+    // The flank must be a real interactive element (button or link),
+    // not a passive <span>.
+    expect(src).toMatch(/<button[\s\S]*ActiveTabFlank/);
+    // It must perform a navigation to the captured href, not just an icon.
+    expect(src).toMatch(/window\.location\.assign\(href\)/);
+  });
+
+  it("SearchDock's left flank navigates back to the previous tab", async () => {
+    const src = await readFile(
+      path.join(process.cwd(), "src/components/search/search-page-client.tsx"),
+      "utf8"
+    );
+    // The dock on /search renders a button (not a span) that reads the
+    // captured previousTabHref from the store and routes to it.
+    expect(src).toMatch(/window\.location\.assign\(previousTabHref\)/);
+    // dockFlank must accept an href arg so the icon matches the source.
+    expect(src).toMatch(/function dockFlank\(href: string\)/);
+  });
+
   it("BottomTabs subscribes to the search-mode store and fades out when active", async () => {
     const src = await readFile(
       path.join(process.cwd(), "src/components/nav/bottom-tabs.tsx"),
