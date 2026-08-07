@@ -98,10 +98,12 @@ model VerificationToken {
 // manual) leave `tmdbId = null` and populate `source` + `sourceId` instead.
 model MediaItem {
   id            String   @id @default(cuid())
-  tmdbId        Int // still required — NULL would break existing typed reads.
-  // v2 items from AniList/OpenLibrary set tmdbId = 0 as a
-  // marker (rare, the existence of the row is gated by
-  // the (source, sourceId) unique).
+  // v3: tmdbId is required for backward-compat with all the typed reads
+  // across the app (movie/show lists, Radarr sync, etc.). For non-TMDB
+  // sources (AniList/OpenLibrary/IGDB) we set tmdbId = 0 as a sentinel
+  // — the existence of the row is gated by the (source, sourceId) unique.
+  // Treat null-equivalent reads as `tmdbId <= 0`.
+  tmdbId        Int
   mediaType     String // "movie" | "tv" | "anime" | "manga" | "book" | ...
   title         String
   originalTitle String?
@@ -136,12 +138,144 @@ model MediaItem {
   mangaProgress   MangaProgress[]
   bookProgress    BookProgress[]
   gameProgresses  GameProgress[]
+  credits         Credit[]
+  companyCredits  CompanyCredit[]
 
   @@unique([source, sourceId])
   @@unique([tmdbId, mediaType])
   @@index([mediaType, popularity])
   @@index([mediaType, year])
   @@index([source, mediaType, popularity])
+}
+
+// --- Authors / companies (non-realtime cache) ----------------------------------
+//
+// These two tables cache people (director / actor / writer / composer / author)
+// and companies (studio / publisher / developer / distributor) so the rest
+// of the app can answer "this director's movies" or "books by this author"
+// without re-hitting TMDB / AniList / OpenLibrary / IGDB on every request.
+//
+// Identity follows the same (source, sourceId) convention as MediaItem: TMDB
+// persons use numeric ids, OpenLibrary uses OL...A author keys, IGDB uses
+// company ids, AniList uses staff ids.
+//
+// `freshnessUntil` lets read-paths answer "do I trust my cache?" without
+// re-validating. Long-lived fields like name + profile_path rarely change,
+// so a 7-30 day freshness window is plenty for most rows. Bio fields use
+// a longer window (1 year) because they almost never change.
+
+model Person {
+  id                 String   @id @default(cuid())
+  source             String   // "tmdb" | "anilist" | "openlibrary" | "igdb"
+  sourceId           String   // numeric for tmdb/igdb, OL...A for openlibrary, numeric for anilist
+  name               String
+  originalName       String?
+  profilePath        String?
+  knownForDepartment String?  // "Directing" | "Acting" | "Writing" | ...
+  biography          String?
+  birthday           String?  // ISO date, may be partial ("YYYY" or "YYYY-MM")
+  deathday           String?
+  placeOfBirth       String?
+  // JSON-encoded map of extra fields per source (homepage, gender, imdb, ...)
+  metadata           String?
+  // Cache management
+  cachedAt           DateTime @default(now())
+  // When this row should be considered stale. Most callers gate on
+  // `freshnessUntil > now()` and re-fetch on miss.
+  freshnessUntil     DateTime @default(now())
+
+  credits            Credit[]
+
+  @@unique([source, sourceId])
+  @@index([name])
+  @@index([knownForDepartment])
+}
+
+// Studios, distributors, publishers, developers, networks, record labels.
+model Company {
+  id           String   @id @default(cuid())
+  source       String   // "tmdb" | "igdb" | "openlibrary" | "anilist"
+  sourceId     String
+  name         String
+  logoPath     String?
+  description  String?
+  country      String?  // ISO 3166-1 alpha-2 (e.g. "US")
+  foundedYear  Int?
+  headquarters String?
+  homepage     String?
+  metadata     String?
+  cachedAt     DateTime @default(now())
+  freshnessUntil DateTime @default(now())
+
+  credits      CompanyCredit[]
+
+  @@unique([source, sourceId])
+  @@index([name])
+}
+
+// Person ↔ MediaItem edge. The canonical "what did X do on Y" relation.
+//
+// `role` is the high-level credit bucket, mirroring TMDB's job taxonomy:
+//   - "director"   — Director
+//   - "actor"      — Cast (starring, billed)
+//   - "writer"     — Screenplay / Novel / Story / Writer
+//   - "producer"   — Producer / Executive Producer
+//   - "composer"   — Original Music Composer
+//   - "cinematographer" — Director of Photography
+//   - "creator"    — Showrunner / Created By (TV)
+//   - "author"     — Book author (anime/manga/books)
+//   - "artist"     — Music performer
+//   - "developer"  — Game developer (typically a Company, but Person for solo devs)
+//   - "other"      — anything not in the above
+//
+// `characterName` holds the cast character (e.g. "Cobb"). For crew roles it
+// is null.
+//
+// `orderIndex` mirrors TMDB's billing order for cast, and is set to 0 for
+// crew. Lets the UI sort "main cast first" cheaply.
+//
+// `sourceCreditId` is the upstream id (TMDB credit_id, AniList staff role
+// id, etc.). Lets us dedupe across refreshes and look up the upstream row.
+//
+// `mediaItemType` ("movie" | "tv" | "anime" | "manga" | "book" | "game" |
+// "music") is denormalized so we can filter "this director's movies only"
+// without joining MediaItem. MediaItem's own mediaType is the source of
+// truth when both are present.
+model Credit {
+  id              String   @id @default(cuid())
+  personId        String
+  mediaItemId     String
+  role            String   // see enum above
+  characterName   String?
+  orderIndex      Int      @default(0)
+  sourceCreditId  String?
+  mediaItemType   String   // mirrors MediaItem.mediaType for cheap filtering
+  cachedAt        DateTime @default(now())
+
+  person    Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+
+  @@unique([personId, mediaItemId, role, sourceCreditId])
+  @@index([mediaItemId, role])
+  @@index([personId, role])
+  @@index([mediaItemType, role])
+}
+
+// Company ↔ MediaItem edge.
+model CompanyCredit {
+  id             String   @id @default(cuid())
+  companyId      String
+  mediaItemId    String
+  role           String   // "production" | "distribution" | "studio" | "network" | "publisher" | "developer" | "label"
+  sourceCreditId String?
+  cachedAt       DateTime @default(now())
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, mediaItemId, role, sourceCreditId])
+  @@index([mediaItemId, role])
+  @@index([companyId, role])
 }
 
 model WatchHistory {
@@ -195,6 +329,10 @@ model CustomList {
   description String?
   isPublic    Boolean  @default(false)
   isDefault   Boolean  @default(false)
+  // What kind of media this list holds. Null means "mixed / any kind"
+  // (legacy lists created before this field existed get backfilled to null).
+  //   "movie" | "tv" | "anime" | "manga" | "book" | "game" | "music" | null
+  mediaType   String?
   createdAt   DateTime @default(now())
 
   user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -202,6 +340,7 @@ model CustomList {
 
   @@unique([userId, name])
   @@index([userId, isDefault])
+  @@index([userId, mediaType])
 }
 
 model ListEntry {

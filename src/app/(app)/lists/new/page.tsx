@@ -69,6 +69,27 @@ export default async function NewListPage() {
           />
         </div>
 
+        <div className="space-y-2">
+          <label htmlFor="mediaType" className="block text-sm font-medium">
+            {t("mediaTypeLabel")}
+          </label>
+          <select
+            id="mediaType"
+            name="mediaType"
+            defaultValue=""
+            className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            <option value="">{t("mediaTypeAny")}</option>
+            <option value="movie">{tc("kind.movie")}</option>
+            <option value="tv">{tc("kind.tv")}</option>
+            <option value="anime">{tc("kind.anime")}</option>
+            <option value="manga">{tc("kind.manga")}</option>
+            <option value="book">{tc("kind.book")}</option>
+            <option value="game">{tc("kind.game")}</option>
+          </select>
+          <p className="text-xs text-muted-foreground">{t("mediaTypeHelp")}</p>
+        </div>
+
         <label className="flex items-start gap-3">
           <input
             type="checkbox"

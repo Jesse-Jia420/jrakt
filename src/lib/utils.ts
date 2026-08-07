@@ -11,9 +11,21 @@ export function formatYear(releaseDate?: string | null): string {
   return year || "—";
 }
 
+export type TmdbImageSize =
+  | "w45" // profile tiny
+  | "w92" // profile micro
+  | "w154" // profile small
+  | "w185" // poster + profile
+  | "w300"
+  | "w342"
+  | "w500"
+  | "h632" // profile big
+  | "w780"
+  | "original";
+
 export function tmdbImage(
   path: string | null | undefined,
-  size: "w185" | "w300" | "w342" | "w500" | "w780" | "original" = "w500"
+  size: TmdbImageSize = "w500"
 ): string | null {
   if (!path) return null;
   return `https://image.tmdb.org/t/p/${size}${path}`;

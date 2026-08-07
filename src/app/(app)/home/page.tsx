@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { getTranslations } from "next-intl/server";
 import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
@@ -155,6 +156,13 @@ export default async function HomePage({
       <section>
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("completion")}</h2>
+          <Link
+            href="/completion"
+            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+          >
+            {t("viewAll")}
+            <ChevronRight className="h-3 w-3" />
+          </Link>
         </header>
         {directorRows.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">

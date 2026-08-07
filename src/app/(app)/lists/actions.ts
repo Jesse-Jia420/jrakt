@@ -49,12 +49,23 @@ export async function createList(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim() || null;
   const isPublic = formData.get("isPublic") === "on" || formData.get("isPublic") === "true";
+  // Optional mediaType — null means "any kind / mixed". When set, the
+  // list will be filtered to that media type on the index page so users
+  // can keep their "movie lists" and "game lists" separate.
+  const mediaTypeRaw = String(formData.get("mediaType") ?? "").trim();
+  const mediaType = mediaTypeRaw === "" ? null : mediaTypeRaw;
 
   if (!name) throw new Error("Name is required");
   if (name.length > 80) throw new Error("Name is too long (max 80 chars)");
+  if (
+    mediaType !== null &&
+    !["movie", "tv", "anime", "manga", "book", "game", "music"].includes(mediaType)
+  ) {
+    throw new Error("Invalid mediaType");
+  }
 
   const list = await prisma.customList.create({
-    data: { userId: user.id, name, description, isPublic },
+    data: { userId: user.id, name, description, isPublic, mediaType },
   });
   revalidatePath("/lists");
   redirect(`/lists/${list.id}`);
@@ -68,12 +79,20 @@ export async function updateList(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim() || null;
   const isPublic = formData.get("isPublic") === "on" || formData.get("isPublic") === "true";
+  const mediaTypeRaw = String(formData.get("mediaType") ?? "").trim();
+  const mediaType = mediaTypeRaw === "" ? null : mediaTypeRaw;
+  if (
+    mediaType !== null &&
+    !["movie", "tv", "anime", "manga", "book", "game", "music"].includes(mediaType)
+  ) {
+    throw new Error("Invalid mediaType");
+  }
 
   if (!name) throw new Error("Name is required");
 
   await prisma.customList.update({
     where: { id: list.id },
-    data: { name, description, isPublic },
+    data: { name, description, isPublic, mediaType },
   });
 
   revalidatePath(`/lists/${listId}`);

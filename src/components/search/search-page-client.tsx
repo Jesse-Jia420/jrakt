@@ -15,6 +15,7 @@ import {
   BookText,
   Gamepad2,
   ChevronRight,
+  User,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
@@ -32,10 +33,12 @@ interface SearchItem {
   posterPath?: string | null;
   subtitle?: string | null;
   href: string;
+  avatarPath?: string | null;
+  detail?: string | null;
 }
 
 interface SearchGroup {
-  mediaType: SearchKind;
+  mediaType: SearchKind | "person";
   label: string;
   items: SearchItem[];
 }
@@ -54,6 +57,12 @@ const KIND_ICONS: Record<SearchKind, React.ComponentType<{ className?: string }>
   book: BookText,
   game: Gamepad2,
 };
+
+/** Per-group icon lookup that also covers the "person" group. */
+function groupIcon(t: SearchKind | "person"): React.ComponentType<{ className?: string }> | null {
+  if (t === "person") return User;
+  return KIND_ICONS[t];
+}
 
 const KIND_ORDER: ReadonlyArray<SearchKind> = [
   "movie",
@@ -216,9 +225,10 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
 
   const trimmedQ = q.trim();
   const showAllGroups = activeType === "all";
-  const visibleGroups = data?.groups.filter((g) =>
-    showAllGroups ? KIND_ORDER.includes(g.mediaType) : g.mediaType === activeType
-  ) ?? [];
+  const visibleGroups = data?.groups.filter((g) => {
+    if (g.mediaType === "person") return showAllGroups;
+    return showAllGroups ? KIND_ORDER.includes(g.mediaType) : g.mediaType === activeType;
+  }) ?? [];
   const totalItems = data?.groups.reduce((acc, g) => acc + g.items.length, 0) ?? 0;
 
   return (
@@ -304,6 +314,12 @@ interface ResultsBodyProps {
 
 function ResultsBody({ groups, query, showAllGroups }: ResultsBodyProps) {
   const t = useTranslations("search");
+  // Sort people first, then keep the rest in their declared order.
+  const ordered = [...groups].sort((a, b) => {
+    if (a.mediaType === "person" && b.mediaType !== "person") return -1;
+    if (b.mediaType === "person" && a.mediaType !== "person") return 1;
+    return 0;
+  });
   return (
     <div className="space-y-8">
       {!query && (
@@ -314,7 +330,7 @@ function ResultsBody({ groups, query, showAllGroups }: ResultsBodyProps) {
           </p>
         </header>
       )}
-      {groups.map((group) => (
+      {ordered.map((group) => (
         <ResultGroup
           key={group.mediaType}
           group={group}
@@ -336,16 +352,19 @@ function ResultGroup({
   showShowAll: boolean;
 }) {
   const t = useTranslations("search");
-  const Icon = KIND_ICONS[group.mediaType];
-  const showAllHref = KIND_HREF[group.mediaType](query);
+  const Icon = groupIcon(group.mediaType);
+  const isPerson = group.mediaType === "person";
+  const showAllHref: string | null = isPerson
+    ? null
+    : (KIND_HREF[group.mediaType as SearchKind](query) as string);
   return (
     <section className="space-y-3">
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          <Icon className="h-3.5 w-3.5" />
-          {t(`section.${group.mediaType}`)}
+          {Icon ? <Icon className="h-3.5 w-3.5" /> : null}
+          {isPerson ? t("section.person") : t(`section.${group.mediaType}`)}
         </div>
-        {showShowAll && query && (
+        {showShowAll && query && showAllHref && (
           <Link
             href={showAllHref}
             className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
@@ -359,6 +378,8 @@ function ResultGroup({
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-xs text-muted-foreground">
           {t("emptyForKind")}
         </div>
+      ) : isPerson ? (
+        <PersonRow items={group.items} />
       ) : (
         <ul
           className={cn(
@@ -374,6 +395,64 @@ function ResultGroup({
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * Horizontal strip of circular avatars. The row scrolls horizontally on
+ * small screens so we can show 8+ people without taking vertical space
+ * away from the media results below. Each avatar links to the author
+ * page (or external source URL when the source isn't yet routable).
+ */
+function PersonRow({ items }: { items: SearchItem[] }) {
+  return (
+    <ul className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
+      {items.map((it) => (
+        <li
+          key={`${it.source}-${it.sourceId}`}
+          className="flex w-24 flex-none snap-start flex-col items-center gap-1.5"
+        >
+          <PersonAvatar item={it} />
+          <p className="line-clamp-2 text-center text-[11px] leading-tight text-foreground/90">
+            {it.title}
+          </p>
+          {it.detail ? (
+            <p className="line-clamp-1 w-full text-center text-[10px] text-muted-foreground">
+              {it.detail}
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PersonAvatar({ item }: { item: SearchItem }) {
+  const isExternal = /^https?:\/\//.test(item.href);
+  return (
+    <Link
+      href={item.href}
+      target={isExternal ? "_blank" : undefined}
+      rel={isExternal ? "noopener noreferrer" : undefined}
+      className="group block"
+    >
+      <div className="relative h-16 w-16 overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/10 transition-transform group-hover:scale-105 group-hover:ring-primary/40">
+        {item.avatarPath ? (
+          <Image
+            src={item.avatarPath}
+            alt={item.title}
+            fill
+            sizes="64px"
+            className="object-cover"
+            unoptimized
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 text-sm font-medium text-muted-foreground">
+            {item.title.slice(0, 1).toUpperCase()}
+          </div>
+        )}
+      </div>
+    </Link>
   );
 }
 
