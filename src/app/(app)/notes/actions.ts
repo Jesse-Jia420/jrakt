@@ -3,8 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 async function requireUserId() {
   const session = await auth();
@@ -13,12 +12,10 @@ async function requireUserId() {
 }
 
 async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
-  let local = await findMediaItemByTmdb(tmdbId, mediaType);
-  if (!local) {
-    const detail = mediaType === "tv" ? await tmdb.tvDetail(tmdbId) : await tmdb.movieDetail(tmdbId);
-    local = await cacheMediaItem(detail, mediaType);
-  }
-  return local;
+  // Local-first: prefer the cached MediaItem, fetch from TMDB on miss.
+  const { item } = await getOrFetchMediaItem("tmdb", String(tmdbId), mediaType);
+  if (!item?.id) throw new Error(`Failed to resolve ${mediaType} ${tmdbId}`);
+  return item;
 }
 
 export async function upsertMediaNote(input: {

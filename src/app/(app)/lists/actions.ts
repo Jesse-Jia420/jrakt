@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItem, findMediaItemByTmdb, type MediaKind, type MediaSource } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
+import type { MediaKind, MediaSource } from "@/lib/cache/media-item-cache";
 
 /** Get the current user, else throw. */
 async function requireUser() {
@@ -23,23 +23,55 @@ async function requireOwnedList(listId: string) {
   return { user, list };
 }
 
-/** Ensure a MediaItem exists locally; create from TMDB detail if needed. */
+/**
+ * Resolve the MediaItem for any kind via the local-first dispatcher.
+ *
+ * The dispatcher prefers the cached row; on miss it fetches the row from
+ * the upstream API (TMDB / AniList / OpenLibrary / IGDB) and persists it.
+ * We propagate the failure so callers can decide whether to surface a
+ * user-facing error or fall back to a placeholder.
+ */
 async function ensureMedia(input: {
   tmdbId: number;
   mediaType: MediaKind;
   sourceId?: string;
 }) {
-  if (input.mediaType === "movie" || input.mediaType === "tv") {
-    const local = await findMediaItemByTmdb(input.tmdbId, input.mediaType);
-    if (local) return local;
-    const detail = input.mediaType === "tv" ? await tmdb.tvDetail(input.tmdbId) : await tmdb.movieDetail(input.tmdbId);
-    return cacheMediaItem(detail, input.mediaType);
+  let source: MediaSource;
+  let kindForDispatch: MediaKind;
+  let sourceId: string;
+  switch (input.mediaType) {
+    case "movie":
+    case "tv":
+      source = "tmdb";
+      kindForDispatch = input.mediaType;
+      sourceId = String(input.tmdbId);
+      break;
+    case "anime":
+    case "manga":
+      source = "anilist";
+      kindForDispatch = input.mediaType;
+      sourceId = input.sourceId ?? String(input.tmdbId);
+      break;
+    case "book":
+      source = "openlibrary";
+      kindForDispatch = "book";
+      sourceId = input.sourceId ?? String(input.tmdbId);
+      break;
+    case "game":
+      source = "igdb";
+      kindForDispatch = "game";
+      sourceId = input.sourceId ?? String(input.tmdbId);
+      break;
+    default:
+      throw new Error(`Unsupported mediaType: ${input.mediaType}`);
   }
-  const source: MediaSource = input.mediaType === "anime" || input.mediaType === "manga" ? "anilist" : input.mediaType === "book" ? "openlibrary" : "igdb";
-  const sourceId = input.sourceId ?? String(input.tmdbId);
-  const local = await findMediaItem(source, sourceId);
-  if (!local) throw new Error(`${input.mediaType} ${sourceId} not cached yet. Open the detail page first.`);
-  return local;
+  const { item } = await getOrFetchMediaItem(source, sourceId, kindForDispatch);
+  if (!item?.id) {
+    throw new Error(
+      `${input.mediaType} ${sourceId} not cached yet. Open the detail page first.`
+    );
+  }
+  return item;
 }
 
 // --- List CRUD ---------------------------------------------------------------

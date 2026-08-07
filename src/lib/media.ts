@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { normalizeTmdbItem, type TmdbMovie } from "@/lib/tmdb";
+import { normalizeTmdbItem, type TmdbMovieDetail } from "@/lib/tmdb";
 import type { MediaItem as PrismaMediaItem } from "@prisma/client";
 import { computeFreshness, DEFAULT_FRESHNESS_DAYS } from "@/lib/cache/freshness";
 
@@ -25,7 +25,7 @@ export type { PrismaMediaItem as MediaItem };
  * re-hit TMDB to discover it.
  */
 export async function cacheMediaItem(
-  item: TmdbMovie,
+  item: TmdbMovieDetail,
   mediaType: "movie" | "tv"
 ) {
   const n = normalizeTmdbItem(item, mediaType);

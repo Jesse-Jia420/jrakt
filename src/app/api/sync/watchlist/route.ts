@@ -3,10 +3,9 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb, findMediaItem, type MediaSource } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { findDefaultList, defaultListName } from "@/lib/default-lists";
-import type { MediaKind } from "@/lib/media";
+import type { MediaKind, MediaSource } from "@/lib/cache/media-item-cache";
 
 const ItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -140,26 +139,35 @@ async function resolveMediaItem(input: {
   mediaType: MediaKind;
   sourceId?: string;
 }) {
-  if (input.mediaType === "movie" || input.mediaType === "tv") {
-    if (!input.tmdbId) return null;
-    const local = await findMediaItemByTmdb(input.tmdbId, input.mediaType);
-    if (local) return local;
-    const detail =
-      input.mediaType === "tv"
-        ? await tmdb.tvDetail(input.tmdbId)
-        : await tmdb.movieDetail(input.tmdbId);
-    return cacheMediaItem(detail, input.mediaType);
+  // Route (source, sourceId, kind) into the local-first dispatcher.
+  // For TMDB-backed kinds we always have a tmdbId. For AniList / OpenLibrary
+  // / IGDB the dispatcher expects a sourceId; when the caller doesn't
+  // supply one (and we have no tmdbId to fall back to) we can't resolve.
+  let source: MediaSource;
+  switch (input.mediaType) {
+    case "movie":
+    case "tv":
+      if (!input.tmdbId) return null;
+      source = "tmdb";
+      break;
+    case "anime":
+    case "manga":
+      source = "anilist";
+      break;
+    case "book":
+      source = "openlibrary";
+      break;
+    case "game":
+      source = "igdb";
+      break;
+    default:
+      return null;
   }
-  const source: MediaSource =
-    input.mediaType === "anime" || input.mediaType === "manga"
-      ? "anilist"
-      : input.mediaType === "book"
-      ? "openlibrary"
-      : "igdb";
-  const sourceId = input.sourceId ?? (input.tmdbId ? String(input.tmdbId) : null);
+  const sourceId =
+    input.sourceId ?? (input.tmdbId != null ? String(input.tmdbId) : null);
   if (!sourceId) return null;
-  const local = await findMediaItem(source, sourceId);
-  return local ?? null;
+  const { item } = await getOrFetchMediaItem(source, sourceId, input.mediaType);
+  return item;
 }
 
 export async function POST(req: Request) {

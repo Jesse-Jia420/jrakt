@@ -3,7 +3,9 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
-import { findMediaItem, upsertMediaItem, type MediaSource } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
+import type { MediaSource } from "@/lib/cache/media-item-cache";
+import { upsertMediaItem } from "@/lib/media";
 
 const BodySchema = z.object({
   source: z.enum(["tmdb", "anilist", "openlibrary", "igdb", "manual"]),
@@ -66,7 +68,18 @@ export async function POST(req: Request) {
     );
   }
 
-  let media = await findMediaItem(body.source as MediaSource, body.sourceId);
+  // Resolve the MediaItem via the local-first dispatcher. mark-watched is
+  // restricted to source=tmdb + mediaType=movie|tv (validated above). On
+  // miss the dispatcher will try to fetch from TMDB; if that fails we
+  // fall back to a placeholder row (lazy-upsert) so callers can still
+  // record watch state for ids that haven't been indexed upstream yet.
+  let media = (
+    await getOrFetchMediaItem(
+      body.source as MediaSource,
+      body.sourceId,
+      body.mediaType
+    )
+  ).item;
   if (!media) {
     media = await upsertMediaItem({
       source: body.source as MediaSource,
@@ -74,6 +87,15 @@ export async function POST(req: Request) {
       mediaType: body.mediaType,
       title: `(${body.source} ${body.sourceId})`,
     });
+  }
+  if (!media) {
+    return NextResponse.json(
+      {
+        error: "media_not_cached",
+        message: `source=${body.source} sourceId=${body.sourceId} could not be resolved.`,
+      },
+      { status: 404 }
+    );
   }
 
   const watchedAt = body.watchedAt ? new Date(body.watchedAt) : new Date();

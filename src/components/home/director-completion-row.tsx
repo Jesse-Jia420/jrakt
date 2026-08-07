@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { tmdbImage } from "@/lib/utils";
+import { mediaImage } from "@/lib/utils";
 import type { DirectorCompletionRow } from "@/lib/director-completion";
 
 interface DirectorCompletionRowProps {
@@ -43,6 +43,7 @@ export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
               title={f.title}
               year={f.year}
               posterPath={f.posterPath}
+              localPosterPath={f.localPosterPath ?? null}
               watched={f.watched}
             />
           </div>
@@ -57,15 +58,21 @@ function DirectorPoster({
   title,
   year,
   posterPath,
+  localPosterPath,
   watched,
 }: {
   tmdbId: number;
   title: string;
   year: number | null;
   posterPath: string | null;
+  localPosterPath: string | null;
   watched: boolean;
 }) {
-  const cover = tmdbImage(posterPath, "w185");
+  const cover = mediaImage(
+    { posterPath, localPosterPath },
+    "poster",
+    "w185"
+  );
   return (
     <Link
       href={`/movies/${tmdbId}`}

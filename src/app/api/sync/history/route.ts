@@ -3,8 +3,8 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItem, findMediaItemByTmdb, upsertMediaItem } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
+import { upsertMediaItem } from "@/lib/media";
 
 // v2 media-type enum. `game` is included in the schema for forward
 // compatibility, but the REST endpoint currently has no game-history path
@@ -513,8 +513,13 @@ export async function POST(req: Request) {
 
   for (const item of body.items ?? []) {
     try {
-      const detail = item.mediaType === "tv" ? await tmdb.tvDetail(item.tmdbId) : await tmdb.movieDetail(item.tmdbId);
-      const media = await cacheMediaItem(detail, item.mediaType);
+      // Local-first read: prefer the cached MediaItem, hit TMDB on miss.
+      const { item: media } = await getOrFetchMediaItem(
+        "tmdb",
+        String(item.tmdbId),
+        item.mediaType
+      );
+      if (!media) throw new Error(`TMDB ${item.mediaType} ${item.tmdbId} not resolvable`);
       const watchedAt = item.watchedAt ? new Date(item.watchedAt) : new Date();
 
       const isEpisode =
@@ -584,12 +589,18 @@ export async function POST(req: Request) {
   for (const item of body.anilist ?? []) {
     try {
       const sourceId = String(item.anilistId);
-      const media = await upsertMediaItem({
-        source: "anilist",
-        sourceId,
-        mediaType: item.mediaType,
-        title: `(AniList ${item.anilistId})`,
-      });
+      // Local-first: prefer cached MediaItem, hit AniList on miss. Falls
+      // back to a placeholder row when the upstream is unavailable so the
+      // caller can still record progress (a future visit refreshes metadata).
+      let media = (await getOrFetchMediaItem("anilist", sourceId, item.mediaType)).item;
+      if (!media) {
+        media = await upsertMediaItem({
+          source: "anilist",
+          sourceId,
+          mediaType: item.mediaType,
+          title: `(AniList ${item.anilistId})`,
+        });
+      }
       const watchedAt = item.watchedAt ? new Date(item.watchedAt) : new Date();
 
       if (item.mediaType === "anime") {
@@ -704,8 +715,10 @@ export async function POST(req: Request) {
   // v2: IGDB game progress. mediaItemId is the IGDB source id.
   for (const item of body.games ?? []) {
     try {
-      const media = await findMediaItem("igdb", item.mediaItemId);
-      if (!media || media.mediaType !== "game") throw new Error(`IGDB game ${item.mediaItemId} is not cached`);
+      // Local-first: prefer cached MediaItem; on miss fetch from IGDB.
+      const { item: media } = await getOrFetchMediaItem("igdb", item.mediaItemId, "game");
+      if (!media || media.mediaType !== "game")
+        throw new Error(`IGDB game ${item.mediaItemId} is not cached`);
       const at = new Date(item.at);
       const existing = await prisma.gameProgress.findUnique({
         where: { userId_mediaItemId: { userId: ctx.user.id, mediaItemId: media.id } },

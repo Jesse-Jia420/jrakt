@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
+import { tmdb } from "@/lib/tmdb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
@@ -9,7 +9,8 @@ import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
 import { AuthorRow } from "@/components/media/author-row";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
+import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
@@ -35,16 +36,24 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   const t = await getTranslations("common");
   const ts = await getTranslations("shows");
 
+  // Local-first read: prefer the cached MediaItem; only hit TMDB on miss.
+  // `detail` (raw TMDB payload) is still fetched below for fields MediaItem
+  // doesn't carry (tagline, runtime, vote_count, season rollups). The plan
+  // explicitly leaves that "secondary metadata" call in this PR.
+  const { item: local } = await getOrFetchMediaItem("tmdb", String(id), "tv");
+  if (!local) notFound();
+
   let detail;
   try {
     detail = await tmdb.tvDetail(id);
   } catch {
     notFound();
   }
-  await cacheMediaItem(detail, "tv");
+
+  // Fire-and-forget local image cache for this TMDB item.
+  afterCacheTmdbImages(local, "tv");
 
   const session = await auth();
-  const local = await findMediaItemByTmdb(id, "tv");
 
   let inWatchlist = false;
   let watched = false;
@@ -56,7 +65,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let watchCountry = "US";
   let status = DEFAULT_STATUS;
 
-  if (session?.user?.id && local) {
+  if (session?.user?.id) {
     const [inDefault, rate, rev, progress, user, mediaNote, override] = await Promise.all([
       isInDefaultList({ userId: session.user.id, kind: "tv", mediaItemId: local.id }),
       prisma.rating.findUnique({
@@ -140,13 +149,12 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   const backdrop = tmdbImage(detail.backdrop_path, "w780");
   const poster = tmdbImage(detail.poster_path, "w500");
   const genres = detail.genres?.map((g) => g.name) ?? [];
-  const norm = normalizeTmdbItem(detail, "tv");
 
   // Pull cast & crew from local Credit cache; lazily ingest on miss.
   // We use `waitUntil` (when available) so the ingest survives the
   // response stream; otherwise it falls back to a fire-and-forget.
-  const credits = local ? await loadMediaItemCredits(local.id) : [];
-  if (credits.length === 0 && local) {
+  const credits = await loadMediaItemCredits(local.id);
+  if (credits.length === 0) {
     const ingestPromise = persistTvCredits(local.id, id).catch(() => {
       /* swallow — best-effort ingest */
     });
@@ -327,7 +335,21 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t("debug")}</summary>
         <pre className="mt-2 overflow-auto rounded bg-card p-3 text-[10px]">
-          {JSON.stringify(norm, null, 2)}
+          {JSON.stringify(
+            {
+              id: local.id,
+              title: local.title,
+              posterPath: local.posterPath,
+              backdropPath: local.backdropPath,
+              year: local.year,
+              rating: local.rating,
+              freshnessUntil: local.freshnessUntil,
+              localPosterPath: local.localPosterPath,
+              localBackdropPath: local.localBackdropPath,
+            },
+            null,
+            2
+          )}
         </pre>
       </details>
     </article>
