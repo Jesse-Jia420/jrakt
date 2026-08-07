@@ -1,24 +1,23 @@
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
 import { tmdbImage } from "@/lib/utils";
+// All upstream calls were removed in PR-C: getDirectorCompletions now
+// reads purely from the local Credit/Person cache. The import above is
+// kept solely for the `directorRowImage` helper exposed to the UI.
 
 /**
  * Director-completion feed for the home hub.
  *
- * For each director of the user's watched movies, fetch the rest of
- * their filmography from TMDB and compute what percentage the user
- * has already watched. Sort by completion % (descending), tie-break by
- * number of watched titles, then by filmography size.
+ * Pure SQL aggregation over the local `Credit` table — zero upstream
+ * API calls. The Tradeoff: only directors of movies that have already
+ * been indexed into the local Credit cache (via `persistMovieCredits`)
+ * show up here. As backfill progresses, the feed improves organically.
  *
- * Results are deliberately capped at top 5 — the home page is a glance
- * surface, not an exhaustive list.
+ * For each director the user has watched at least 2 movies of:
+ *   total  = distinct credits in the Credit table for that director
+ *   watched = distinct credits that overlap with the user's WatchHistory
  *
- * API-cost strategy:
- *   - `movieCredits` is cached at the TMDB layer for 7 days.
- *   - `personMovieCredits` is cached for 1 day.
- *   - We fetch credits for *only* the watched movies (not the full
- *     filmography of every director known to TMDB), then once per
- *     director encountered we expand the filmography.
+ * Sort: completion % desc, watched count desc, total desc. Top 5 by
+ * default — the home page is a glance surface, not an exhaustive list.
  */
 
 export interface DirectorCompletionRow {
@@ -51,103 +50,95 @@ export async function getDirectorCompletions(
   userId: string,
   limit = 5
 ): Promise<DirectorCompletionRow[]> {
-  // 1. Pull the user's watched movies.
-  const watched = await prisma.watchHistory.findMany({
-    where: { userId, mediaItem: { mediaType: "movie" } },
-    include: { mediaItem: true },
+  // 1. Pull the set of mediaItemIds the user has watched (any kind).
+  const watchedRows = await prisma.watchHistory.findMany({
+    where: { userId },
+    select: { mediaItemId: true },
   });
-  if (watched.length === 0) return [];
+  const watchedMediaItemIds = Array.from(
+    new Set(watchedRows.map((w) => w.mediaItemId))
+  );
+  if (watchedMediaItemIds.length === 0) return [];
 
-  // 2. Build a set of watched Tmdb IDs for fast lookup.
-  const watchedTmdbIds = new Set<number>();
-  for (const w of watched) {
-    if (w.mediaItem?.tmdbId) watchedTmdbIds.add(w.mediaItem.tmdbId);
+  // 2. Pull every local Credit row tagged "director" for any movie the
+  //    user has watched. From these we discover the candidate director
+  //    Person ids.
+  const watchedDirectorCredits = await prisma.credit.findMany({
+    where: {
+      role: "director",
+      mediaItem: { mediaType: "movie" },
+      mediaItemId: { in: watchedMediaItemIds },
+    },
+    select: { personId: true },
+  });
+  const candidateDirectorIds = Array.from(
+    new Set(watchedDirectorCredits.map((c) => c.personId))
+  );
+  if (candidateDirectorIds.length === 0) return [];
+
+  // 3. Now pull the FULL filmography of each candidate director from the
+  //    local cache — these are rows where role = "director" and the
+  //    mediaItem is a movie. We do NOT touch TMDB.
+  const watchedSet = new Set(watchedMediaItemIds);
+  const filmography = await prisma.credit.findMany({
+    where: {
+      role: "director",
+      mediaItem: { mediaType: "movie" },
+      personId: { in: candidateDirectorIds },
+    },
+    include: { person: true, mediaItem: true },
+  });
+
+  // 4. Group by director, compute stats.
+  type Accum = {
+    personId: string;
+    name: string;
+    profilePath: string | null;
+    filmsByMediaItemId: Map<string, DirectorCompletionFilm>;
+  };
+  const accum = new Map<string, Accum>();
+  for (const c of filmography) {
+    let a = accum.get(c.personId);
+    if (!a) {
+      a = {
+        personId: c.personId,
+        name: c.person.name,
+        profilePath: c.person.profilePath,
+        filmsByMediaItemId: new Map(),
+      };
+      accum.set(c.personId, a);
+    }
+    const watched = watchedSet.has(c.mediaItemId);
+    a.filmsByMediaItemId.set(c.mediaItemId, {
+      tmdbId: c.mediaItem.tmdbId,
+      title: c.mediaItem.title,
+      year: c.mediaItem.year,
+      posterPath: c.mediaItem.posterPath,
+      watched,
+    });
   }
-  if (watchedTmdbIds.size === 0) return [];
 
-  // 3. For each watched movie, fetch credits and collect director ids.
-  //    Done in parallel with bounded concurrency.
-  const directorIds = new Set<number>();
-  const creditsByMovie = new Map<number, number[]>();
-  await mapWithConcurrency(
-    Array.from(watchedTmdbIds),
-    6,
-    async (tmdbId) => {
-      try {
-        const credits = await tmdb.movieCredits(tmdbId);
-        const directors = credits.crew
-          .filter((c) => c.job === "Director" && c.department === "Directing")
-          .map((c) => c.id);
-        creditsByMovie.set(tmdbId, directors);
-        for (const d of directors) directorIds.add(d);
-      } catch {
-        // Ignore: TMDB errors should not break the home feed.
-      }
-    }
-  );
-
-  if (directorIds.size === 0) return [];
-
-  // 4. For each director, fetch their filmography + name + profile.
-  //    Build per-director completion stats.
+  // 5. Project + filter + sort.
   const rows: DirectorCompletionRow[] = [];
-  await mapWithConcurrency(
-    Array.from(directorIds),
-    4,
-    async (directorId) => {
-      try {
-        const [credits, person] = await Promise.all([
-          tmdb.personMovieCredits(directorId),
-          tmdb.person(directorId).catch(() => null),
-        ]);
-        // Only count *crew* entries where the job is "Director" — otherwise
-        // we'd record movies where the person acted/cameoed.
-        const directedRaw = (credits.crew ?? []).filter(
-          (c: any) => c.job === "Director" && c.department === "Directing"
-        );
-        if (directedRaw.length === 0) return;
+  for (const a of accum.values()) {
+    const films = sortFilms(Array.from(a.filmsByMediaItemId.values()));
+    const watched = films.filter((f) => f.watched).length;
+    if (watched < 2) continue; // match the old behavior (min 2 watched)
+    const total = films.length;
+    if (total === 0) continue;
+    const percent = Math.round((watched / total) * 100);
 
-        // /person/{id}/movie_credits does not include the person's name
-        // in the crew array, so we fetch /person/{id} explicitly.
-        const name = person?.name?.trim() || "Unknown";
-        const profilePath = person?.profile_path ?? null;
+    rows.push({
+      id: 0,
+      name: a.name,
+      profilePath: a.profilePath,
+      total,
+      watched,
+      percent,
+      films,
+    });
+  }
 
-        // Build the filmography list, deduped by tmdb id.
-        const seen = new Set<number>();
-        const films: DirectorCompletionFilm[] = [];
-        for (const m of directedRaw) {
-          if (seen.has(m.id)) continue;
-          seen.add(m.id);
-          films.push({
-            tmdbId: m.id,
-            title: m.title ?? m.name ?? "",
-            year: m.release_date ? Number(m.release_date.slice(0, 4)) : null,
-            posterPath: m.poster_path ?? null,
-            watched: watchedTmdbIds.has(m.id),
-          });
-        }
-
-        const watchedCount = films.filter((f) => f.watched).length;
-        if (watchedCount < 2) return; // min 2 watched to show up
-        const total = films.length;
-        const percent = Math.round((watchedCount / total) * 100);
-
-        rows.push({
-          id: directorId,
-          name,
-          profilePath,
-          total,
-          watched: watchedCount,
-          percent,
-          films: sortFilms(films),
-        });
-      } catch {
-        // Ignore per-director failures.
-      }
-    }
-  );
-
-  // 5. Sort by completion %, tie-break by watched count, then total.
   rows.sort((a, b) => {
     if (b.percent !== a.percent) return b.percent - a.percent;
     if (b.watched !== a.watched) return b.watched - a.watched;
@@ -171,24 +162,6 @@ function byYearDesc(a: DirectorCompletionFilm, b: DirectorCompletionFilm): numbe
   const ay = a.year ?? -Infinity;
   const by = b.year ?? -Infinity;
   return by - ay;
-}
-
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = [];
-  let idx = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (true) {
-      const i = idx++;
-      if (i >= items.length) break;
-      results.push(await fn(items[i]));
-    }
-  });
-  await Promise.all(workers);
-  return results;
 }
 
 /**

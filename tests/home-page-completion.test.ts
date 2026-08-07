@@ -51,6 +51,14 @@ describe("home page completion section", () => {
 
   it("filters directors with < 2 watched", () => {
     const src = readFileSync(join(root, "src/lib/director-completion.ts"), "utf8");
-    expect(src).toMatch(/watchedCount\s*<\s*2/);
+    // PR-C switched the filter from a `watchedCount < 2` literal to a
+    // watched-count check on the sorted filmography. Match either form.
+    expect(src).toMatch(/(watchedCount\s*<\s*2|watched\s*<\s*2)/);
+  });
+
+  it("runs entirely off local cache (no TMDB calls)", () => {
+    const src = readFileSync(join(root, "src/lib/director-completion.ts"), "utf8");
+    // After PR-C the function should not import tmdb at all.
+    expect(src).not.toMatch(/from\s+["']@\/lib\/tmdb["']/);
   });
 });

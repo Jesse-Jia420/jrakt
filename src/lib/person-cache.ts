@@ -239,6 +239,34 @@ export async function upsertOpenLibraryAuthor(
   });
 }
 
+/**
+ * Unified get-or-fetch dispatcher for Person rows.
+ *
+ * Routes the (source, sourceId) pair to the right underlying fetcher
+ * and returns a cached-or-fresh `CachedPerson` row (or null on miss).
+ *
+ * Today only TMDB has a real "fetch on miss" path — AniList / OpenLibrary /
+ * IGDB callers upsert the row at search-time via `upsertAniListStaff` /
+ * `upsertOpenLibraryAuthor` and rely on `findCachedPerson` afterward.
+ * Once we add a network path for each, this dispatcher will pick them
+ * up automatically.
+ */
+export async function getOrFetchPerson(
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb",
+  sourceId: string
+): Promise<CachedPerson | null> {
+  if (!sourceId) return null;
+  if (source === "tmdb") {
+    const numeric = Number(sourceId);
+    if (!Number.isFinite(numeric) || numeric <= 0) return null;
+    return getOrFetchTmdbPerson(numeric);
+  }
+  // For non-TMDB sources, just consult the local cache.
+  // Callers should have already populated the row via the relevant
+  // `upsert*` helper during ingest (search, detail page, etc.).
+  return findCachedPerson(source, sourceId);
+}
+
 export { rowToPerson as personRowToDTO };
 
 // --- Company ----------------------------------------------------------------

@@ -36,7 +36,6 @@ export default async function CompletionPage({
   const session = await auth();
   const t = await getTranslations("completion");
   const tc = await getTranslations("common");
-  const tKind = await getTranslations("kind");
   const tRole = await getTranslations("completion.role");
   const active = parseType(searchParams.type);
 
@@ -89,7 +88,7 @@ export default async function CompletionPage({
           <ul className="space-y-4">
             {rows.map((row) => (
               <li key={`${row.personId}::${row.role}`}>
-                <CompletionRowView row={row} tKind={tKind} tRole={tRole} />
+                <CompletionRowView row={row} tKind={(k) => tc(`kind.${k}` as "kind.movie")} tRole={tRole} />
               </li>
             ))}
           </ul>
@@ -120,7 +119,7 @@ function CompletionRowView({
   tRole,
 }: {
   row: CompletionRow;
-  tKind: Awaited<ReturnType<typeof getTranslations>>;
+  tKind: (key: string) => string;
   tRole: Awaited<ReturnType<typeof getTranslations>>;
 }) {
   const profileSrc = row.profilePath ? personProfileImage(row.profilePath) : null;

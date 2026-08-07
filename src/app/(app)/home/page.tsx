@@ -11,6 +11,7 @@ import { DirectorCompletionRowView } from "@/components/home/director-completion
 import { getUnifiedFeed, getUnifiedUpNext } from "@/lib/feed";
 import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { getDirectorCompletions } from "@/lib/director-completion";
+import { backfillUserMovieCredits } from "@/lib/completion";
 import { tmdbImage } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 
@@ -62,6 +63,18 @@ export default async function HomePage({
   // Pull all three data sources in parallel; cap each. Director completion
   // is gated to "all" / "movie" — nothing to do with anime/manga/etc.
   const directorCompletionEnabled = active === "all" || active === "movie";
+
+  // PR-C: the director completion section is now pure-SQL over the local
+  // Credit cache. Make sure the cache is at least primed for the user's
+  // watched movies before we query — this is a one-time backfill per
+  // user (idempotent), and runs in the background after the page
+  // responds if it errors.
+  if (directorCompletionEnabled) {
+    void backfillUserMovieCredits(session.user.id).catch(() => {
+      /* swallow: home feed should never break on backfill errors */
+    });
+  }
+
   const [upNextRaw, feedRaw, recsRaw, directorRows] = await Promise.all([
     getUnifiedUpNext(session.user.id, 30),
     getUnifiedFeed(session.user.id, { limit: 30 }),

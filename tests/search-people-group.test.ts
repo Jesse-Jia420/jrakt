@@ -32,13 +32,16 @@ describe("search people group", () => {
     expect(src).toMatch(/rounded-full/);
   });
 
-  it("stubs the /people/[source]/[id] route", () => {
+  it("renders the full /people/[source]/[id] page", () => {
     const src = readFileSync(
       resolve(__dirname, "../src/app/(app)/people/[source]/[id]/page.tsx"),
       "utf8"
     );
     expect(src).toContain("notFound()");
-    expect(src).toContain("Coming soon");
+    // The page now renders Person + Company bodies, not a stub.
+    expect(src).toMatch(/function PersonBody/);
+    expect(src).toMatch(/function CompanyBody/);
+    expect(src).toMatch(/getPersonFilmography/);
   });
 
   it("ships an Authors i18n label", () => {

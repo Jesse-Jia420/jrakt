@@ -7,6 +7,11 @@ import { tmdbImage } from "@/lib/utils";
 import * as anilist from "@/lib/sources/anilist";
 import * as openlibrary from "@/lib/sources/openlibrary";
 import * as igdb from "@/lib/sources/igdb";
+import {
+  upsertTmdbPersonShallow,
+  upsertAniListStaff,
+  upsertOpenLibraryAuthor,
+} from "@/lib/person-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -188,6 +193,12 @@ export async function GET(req: Request) {
     [...new Set([...bookAuthors, ...openLibAuthors])],
     12
   );
+
+  // Fire-and-forget: persist the people we surfaced so the next search
+  // hit (or the user clicking into /people/[id]) has a local row to
+  // pull from instead of going back to TMDB. We don't await — the search
+  // response should never block on cache writes.
+  void persistSearchPeople(tmdbPeople, anilistStaff, openLibAuthors);
 
   // ---- Stitch person-derived results into movie/tv groups -------------------
   const movieItems = await mergeWithTmdbPerson(
@@ -768,4 +779,55 @@ async function mergeWithTmdbPerson(
     }
   }
   return dedupe([...baseItems, ...extras], limit);
+}
+
+/**
+ * Fire-and-forget cache writes for the people that surfaced in this
+ * search round. Each source has its own shallow-upsert helper that
+ * avoids any per-person bio fetch — full bios are only fetched when the
+ * user opens the dedicated /people/[id] page.
+ *
+ * All errors are swallowed: a failed cache write should never surface
+ * to the user as a search failure.
+ */
+async function persistSearchPeople(
+  tmdbPeople: Array<{ id: number; name: string; known_for_department?: string; profile_path?: string | null }>,
+  anilistStaff: { anime: ItemBase[]; manga: ItemBase[] } | null,
+  openLibraryAuthorNames: string[]
+): Promise<void> {
+  try {
+    const tmdbRows = tmdbPeople.slice(0, 12).map((p) => ({
+      id: p.id,
+      name: p.name,
+      known_for_department: p.known_for_department,
+      profile_path: p.profile_path ?? null,
+    }));
+    if (tmdbRows.length > 0) {
+      await upsertTmdbPersonShallow(tmdbRows);
+    }
+
+    // AniList staff: derive names from the anime/manga results.
+    if (anilistStaff) {
+      const names = new Set<string>();
+      for (const m of [...anilistStaff.anime, ...anilistStaff.manga]) {
+        if (m.subtitle) names.add(m.subtitle);
+      }
+      if (names.size > 0) {
+        await upsertAniListStaff(
+          Array.from(names).slice(0, 12).map((name) => ({
+            id: 0,
+            name: { full: name },
+          }))
+        );
+      }
+    }
+
+    // OpenLibrary authors: we only have names. Hash the name as the
+    // sourceId so each unique author becomes its own Person row.
+    for (const name of openLibraryAuthorNames.slice(0, 8)) {
+      await upsertOpenLibraryAuthor(`name:${name.toLowerCase()}`, name);
+    }
+  } catch {
+    /* swallowed: cache writes are best-effort */
+  }
 }
