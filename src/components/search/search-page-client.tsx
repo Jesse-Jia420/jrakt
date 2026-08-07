@@ -5,7 +5,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Search,
   X,
   Loader2,
   Film,
@@ -16,11 +15,14 @@ import {
   Gamepad2,
   ChevronRight,
   User,
+  Home,
+  type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
 import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
+import { searchModeStore } from "@/lib/stores/search-mode";
 
 type SearchKind = MediaKind;
 type ActiveType = TypeTabsActive;
@@ -104,6 +106,7 @@ interface SearchPageClientProps {
 export function SearchPageClient({ initialQ, initialType }: SearchPageClientProps) {
   const t = useTranslations("search");
   const tCommon = useTranslations("common");
+  const tNav = useTranslations("nav");
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -133,7 +136,16 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
   // browser has had a chance to paint the layout — autofocusing in the
   // initial render frame is a no-op in Safari.
   React.useEffect(() => {
+    // Activate dock mode so the bottom-tabs hide, matching the global
+    // search bar's active state on every other page.
+    searchModeStore.activate("/search");
     queueMicrotask(() => inputRef.current?.focus());
+    return () => {
+      // Tear down: if the user navigates away (back/forward/link), the
+      // bottom-tabs come back. onClose() also calls deactivate() — both
+      // paths converge on the same store state.
+      searchModeStore.deactivate();
+    };
   }, []);
 
   // ---- Debounced fetch, keyed off the *trimmed* q and the active tab.
@@ -211,7 +223,11 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
   };
 
   const onClose = () => {
-    router.push("/library");
+    searchModeStore.deactivate();
+    // Send the user back to the previous tab they were on before opening
+    // search. Falls back to /home if no prior tab is recorded.
+    const prev = searchModeStore.getSnapshot().previousTabHref || "/home";
+    router.push(prev);
   };
 
   const onTypeChange = (next: ActiveType) => {
@@ -232,42 +248,7 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
   const totalItems = data?.groups.reduce((acc, g) => acc + g.items.length, 0) ?? 0;
 
   return (
-    <div className="space-y-6">
-      {/* Header: search input + close X */}
-      <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-card/80 px-3 py-2 backdrop-blur-xl shadow-lg">
-        <Search className="h-4 w-4 flex-none text-muted-foreground" />
-        <form onSubmit={onSubmit} className="min-w-0 flex-1">
-          <input
-            ref={inputRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t("placeholder")}
-            aria-label={t("placeholder")}
-            className="w-full bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
-            enterKeyHint="search"
-          />
-        </form>
-        {q.length > 0 && (
-          <button
-            type="button"
-            aria-label={tCommon("cancel")}
-            onClick={() => setQ("")}
-            className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-        <button
-          type="button"
-          aria-label={t("close")}
-          onClick={onClose}
-          className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <X className="h-4 w-4" />
-          <span className="sr-only">{t("close")}</span>
-        </button>
-      </div>
-
+    <div className="space-y-6 pb-32">
       {/* Type tabs */}
       <TypeTabs basePath="/search" active={activeType} onChange={onTypeChange} />
 
@@ -302,8 +283,112 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
           />
         )}
       </div>
+
+      {/* Bottom-docked search bar. Same UI as the active global search bar,
+          so the experience is consistent across every page. On /search the
+          global bar hides itself, so we render this one inline. */}
+      <SearchDock
+        ref={inputRef}
+        q={q}
+        onQChange={setQ}
+        onSubmit={onSubmit}
+        onClose={onClose}
+        onClear={() => setQ("")}
+        t={t}
+        tCommon={tCommon}
+        tNav={tNav}
+      />
     </div>
   );
+}
+
+// -----------------------------------------------------------------------------
+// Bottom-docked search bar (used by /search page only)
+// -----------------------------------------------------------------------------
+
+interface SearchDockProps {
+  q: string;
+  onQChange: (next: string) => void;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  onClose: () => void;
+  onClear: () => void;
+  t: ReturnType<typeof useTranslations>;
+  tCommon: ReturnType<typeof useTranslations>;
+  tNav: ReturnType<typeof useTranslations>;
+}
+
+const SearchDock = React.forwardRef<HTMLInputElement, SearchDockProps>(
+  function SearchDock(
+    { q, onQChange, onSubmit, onClose, onClear, t, tCommon, tNav },
+    ref
+  ) {
+    // Pick the icon to show on the left flank. /search has no "previous tab"
+    // in the dock sense — we use Home as the safe default; the X button on
+    // the right takes the user back to wherever they came from.
+    const flank = React.useMemo(() => dockFlank(), []);
+
+    return (
+      <div
+        className={cn(
+          "fixed left-0 right-0 z-50 px-2 transition-all duration-300",
+          "bottom-[env(safe-area-inset-bottom)] md:bottom-4",
+          "md:left-1/2 md:right-auto md:w-[36rem] md:-translate-x-1/2 md:px-0"
+        )}
+      >
+        <div
+          className={cn(
+            "flex items-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2",
+            "shadow-lg ring-1 ring-primary/10 backdrop-blur-xl"
+          )}
+        >
+          <span
+            aria-label={tNav(flank.label)}
+            className="flex h-7 w-7 flex-none items-center justify-center text-primary"
+          >
+            <flank.Icon className="h-4 w-4" />
+          </span>
+          <form onSubmit={onSubmit} className="min-w-0 flex-1">
+            <input
+              ref={ref}
+              value={q}
+              onChange={(e) => onQChange(e.target.value)}
+              placeholder={t("placeholder")}
+              aria-label={t("placeholder")}
+              className="w-full bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
+              enterKeyHint="search"
+              autoFocus
+            />
+          </form>
+          {q.length > 0 && (
+            <button
+              type="button"
+              aria-label={tCommon("cancel")}
+              onClick={onClear}
+              className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={tCommon("close")}
+            onClick={onClose}
+            className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+            <span className="sr-only">{tCommon("close")}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+);
+
+function dockFlank(): { Icon: LucideIcon; label: string } {
+  // On /search we don't have a previous tab to anchor to (the search
+  // bar is a destination, not a transient overlay), so we show a neutral
+  // icon. The X button on the right is the actual close affordance.
+  return { Icon: Home, label: "home" };
 }
 
 interface ResultsBodyProps {
