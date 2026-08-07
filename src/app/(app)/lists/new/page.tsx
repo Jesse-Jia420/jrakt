@@ -6,10 +6,22 @@ import { Input, Textarea } from "@/components/ui/input";
 import { createList } from "../actions";
 import { ListChecks, ArrowLeft } from "lucide-react";
 
-export default async function NewListPage() {
+const ALLOWED_KINDS = ["movie", "tv", "anime", "manga", "book", "game"] as const;
+
+function parseInitialMediaType(value: string | undefined): string {
+  if (!value) return "";
+  return (ALLOWED_KINDS as ReadonlyArray<string>).includes(value) ? value : "";
+}
+
+export default async function NewListPage({
+  searchParams,
+}: {
+  searchParams?: { type?: string };
+}) {
   const session = await auth();
   const t = await getTranslations("lists");
   const tc = await getTranslations("common");
+  const initialMediaType = parseInitialMediaType(searchParams?.type);
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
@@ -40,6 +52,13 @@ export default async function NewListPage() {
         <p className="text-sm text-muted-foreground">
           {t("newDescription")}
         </p>
+        {initialMediaType && (
+          <p className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs text-primary">
+            {t("preselectedHint", {
+              kind: tc(`kind.${initialMediaType}` as "kind.movie"),
+            })}
+          </p>
+        )}
       </header>
 
       <form action={createList} className="space-y-5 rounded-lg border border-border bg-card p-6">
@@ -76,7 +95,7 @@ export default async function NewListPage() {
           <select
             id="mediaType"
             name="mediaType"
-            defaultValue=""
+            defaultValue={initialMediaType}
             className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
           >
             <option value="">{t("mediaTypeAny")}</option>
