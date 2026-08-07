@@ -148,9 +148,7 @@ export function GlobalSearchBar() {
             >
               <X className="h-4 w-4" />
             </button>
-          ) : (
-            <span className="ml-auto text-[10px] text-muted-foreground/60">⌘K</span>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
