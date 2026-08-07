@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { PosterCard } from "@/components/poster/poster-card";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Globe, Lock, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Globe, Lock, Pencil, Trash2, AlertTriangle } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { deleteList } from "../actions";
 import { updateListEntryNote } from "@/app/(app)/notes/actions";
@@ -44,6 +44,15 @@ export default async function ListDetailPage({
 
   const isOwner = session?.user?.id === list.userId;
 
+  // Detect entries whose mediaType disagrees with the list's pinned
+  // mediaType. Should be impossible under normal usage, but legacy
+  // lists may have drifted. We surface a count + an info banner so
+  // the owner knows to clean them up.
+  const mismatchedEntries = list.mediaType
+    ? list.entries.filter((e) => e.mediaItem.mediaType !== list.mediaType)
+    : [];
+  const mismatchedCount = mismatchedEntries.length;
+
   // The Copy Radarr URL button needs the user's tokens (id + label + prefix
   // for display). The actual raw token lives only in the user's browser
   // localStorage — never on the server, since jrakt only stores hashes.
@@ -76,7 +85,17 @@ export default async function ListDetailPage({
       <header className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="font-serif text-4xl">{list.name}</h1>
+            <div className="flex items-center gap-3">
+              <h1 className="font-serif text-4xl">{list.name}</h1>
+              {list.mediaType && (
+                <span
+                  className="inline-flex items-center rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-primary"
+                  title={t("mediaTypeLabel")}
+                >
+                  {tc(`kind.${list.mediaType}` as "kind.movie")}
+                </span>
+              )}
+            </div>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
               <span>
                 by{" "}
@@ -148,6 +167,18 @@ export default async function ListDetailPage({
         </div>
       </header>
 
+      {isOwner && mismatchedCount > 0 && (
+        <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+          <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-amber-400" />
+          <p>
+            {t("mediaTypeMismatch", {
+              count: mismatchedCount,
+              kind: tc(`kind.${list.mediaType}` as "kind.movie"),
+            })}
+          </p>
+        </div>
+      )}
+
       {list.entries.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
           <h2 className="font-serif text-xl">{t("nothingYet")}</h2>
@@ -171,18 +202,31 @@ export default async function ListDetailPage({
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-x-2 gap-y-5 md:grid-cols-4 lg:grid-cols-6">
-          {list.entries.map((e) => (
+          {list.entries.map((e) => {
+            const isMismatch =
+              list.mediaType !== null && e.mediaItem.mediaType !== list.mediaType;
+            return (
             <div key={e.id} className="space-y-2">
-              <PosterCard
-                item={{
-                  tmdbId: e.mediaItem.tmdbId,
-                  mediaType: e.mediaItem.mediaType as "movie" | "tv",
-                  title: e.mediaItem.title,
-                  posterPath: e.mediaItem.posterPath,
-                  releaseDate: e.mediaItem.releaseDate,
-                  rating: e.mediaItem.rating,
-                }}
-              />
+              <div className="relative">
+                <PosterCard
+                  item={{
+                    tmdbId: e.mediaItem.tmdbId,
+                    mediaType: e.mediaItem.mediaType as "movie" | "tv",
+                    title: e.mediaItem.title,
+                    posterPath: e.mediaItem.posterPath,
+                    releaseDate: e.mediaItem.releaseDate,
+                    rating: e.mediaItem.rating,
+                  }}
+                />
+                {isMismatch && (
+                  <span
+                    title={t("entryMismatchTooltip")}
+                    className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/95 text-[10px] text-black shadow ring-1 ring-amber-200"
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                  </span>
+                )}
+              </div>
               {isOwner ? (
                 <form action={updateListEntryNote} className="space-y-1">
                   <input type="hidden" name="entryId" value={e.id} />
@@ -203,7 +247,8 @@ export default async function ListDetailPage({
                 <p className="text-[11px] text-muted-foreground">{e.note}</p>
               ) : null}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

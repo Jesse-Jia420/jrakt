@@ -80,21 +80,34 @@ export default async function ListsIndexPage({
   const defaultLists = allLists.filter((l) => l.isDefault);
   const manualLists = allLists.filter((l) => !l.isDefault);
 
-  // Determine which lists contain an entry of the filtered type.
+  // Determine which lists are eligible for the filtered type.
+  //
+  // Two-part rule:
+  //   (a) If a list has mediaType pinned (e.g. "movie"), it must match the
+  //       active tab — even if some entries inside don't match.
+  //   (b) Otherwise (mediaType === null, legacy mixed list) the list is
+  //       eligible only when at least one of its entries is the filtered
+  //       type — preserves the previous behavior for legacy lists.
   let lists = manualLists;
   let filteredDefaults = defaultLists;
   if (filterType !== "all") {
-    const listIdsWithType = await prisma.listEntry.findMany({
-      where: {
-        customListId: { in: allLists.map((l) => l.id) },
-        mediaItem: { mediaType: filterType },
-      },
-      select: { customListId: true },
-      distinct: ["customListId"],
-    });
-    const allowed = new Set(listIdsWithType.map((r) => r.customListId));
-    lists = manualLists.filter((l) => allowed.has(l.id));
-    filteredDefaults = defaultLists.filter((l) => allowed.has(l.id));
+    const mixedLists = allLists.filter((l) => l.mediaType === null);
+    let allowed = new Set<string>();
+    if (mixedLists.length > 0) {
+      const listIdsWithType = await prisma.listEntry.findMany({
+        where: {
+          customListId: { in: mixedLists.map((l) => l.id) },
+          mediaItem: { mediaType: filterType },
+        },
+        select: { customListId: true },
+        distinct: ["customListId"],
+      });
+      allowed = new Set(listIdsWithType.map((r) => r.customListId));
+    }
+    const pinMatches = (l: { mediaType: string | null }) =>
+      l.mediaType !== null && l.mediaType === filterType;
+    lists = manualLists.filter((l) => pinMatches(l) || allowed.has(l.id));
+    filteredDefaults = defaultLists.filter((l) => pinMatches(l) || allowed.has(l.id));
   }
 
   const dynamicPreviews = await Promise.all(
@@ -153,7 +166,14 @@ export default async function ListsIndexPage({
             </Link>
           </Button>
           <Button asChild>
-            <Link href="/lists/new" className="inline-flex items-center gap-2">
+            <Link
+              href={
+                filterType === "all"
+                  ? "/lists/new"
+                  : `/lists/new?type=${encodeURIComponent(filterType)}`
+              }
+              className="inline-flex items-center gap-2"
+            >
               <Plus className="h-4 w-4" /> {t("newList")}
             </Link>
           </Button>
