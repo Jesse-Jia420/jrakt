@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { tmdb, type TmdbMovie } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 export function startOfUtcDay(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -129,7 +129,13 @@ export async function refreshAiringCache(opts?: { tvPages?: number; moviePages?:
 
   for (const item of tvItems.slice(0, 80)) {
     try {
-      await cacheMediaItem(item, "tv");
+      // Local-first: ensure the MediaItem row exists via the dispatcher.
+      // On miss the dispatcher fetches the full TV detail (which is also
+      // what `tmdb.tvDetail` returns below); the list payload fields here
+      // already populate the basic columns, so a hit-fresh row is enough
+      // for the Airing upserts even though we still need tvDetail for
+      // season/episode dates.
+      await getOrFetchMediaItem("tmdb", String(item.id), "tv");
       const detail = await tmdb.tvDetail(item.id);
       const seasons =
         (
@@ -200,7 +206,7 @@ export async function refreshAiringCache(opts?: { tvPages?: number; moviePages?:
     const date = parseAirDate(item.release_date);
     if (!date || date < from || date > to) continue;
     try {
-      await cacheMediaItem(item, "movie");
+      await getOrFetchMediaItem("tmdb", String(item.id), "movie");
       await upsertAiring({
         tmdbId: item.id,
         mediaType: "movie",
@@ -348,8 +354,12 @@ export async function getMyShowsCalendar(userId: string, days = 14) {
   if (rows.length === 0 && tmdbIds.length > 0) {
     for (const tmdbId of tmdbIds.slice(0, 12)) {
       try {
+        // Local-first: ensure the MediaItem row exists via the dispatcher.
+        // On miss the dispatcher fetches the full TV detail; on hit-fresh we
+        // skip the upstream call but still need tvDetail below for the
+        // season list (which isn't stored in MediaItem).
+        await getOrFetchMediaItem("tmdb", String(tmdbId), "tv");
         const detail = await tmdb.tvDetail(tmdbId);
-        await cacheMediaItem(detail, "tv");
         const seasons =
           (
             detail as unknown as {

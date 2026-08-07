@@ -20,10 +20,9 @@
  */
 
 import { prisma } from "@/lib/db";
-import { tmdb, type TmdbMovieDetail } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { ensureDefaultList } from "@/lib/default-lists";
 import { rateLimit } from "@/lib/sync";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 const BASE = "https://api.trakt.tv";
 
@@ -121,15 +120,13 @@ export async function syncTraktForUser(
     fallbackTitle: string
   ): Promise<string | null> {
     if (!tmdbId) return null;
-    const existing = await findMediaItemByTmdb(tmdbId, mediaType);
-    if (existing) return existing.id;
     try {
-      const detail: TmdbMovieDetail =
-        mediaType === "movie"
-          ? await tmdb.movieDetail(tmdbId)
-          : await tmdb.tvDetail(tmdbId);
-      const cached = await cacheMediaItem(detail, mediaType);
-      return cached.id;
+      const { item } = await getOrFetchMediaItem("tmdb", String(tmdbId), mediaType);
+      if (!item) {
+        errors.push(`tmdb lookup failed for ${mediaType}:${tmdbId} (${fallbackTitle}): no row`);
+        return null;
+      }
+      return item.id;
     } catch (err) {
       errors.push(
         `tmdb lookup failed for ${mediaType}:${tmdbId} (${fallbackTitle}): ${

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
-import { cacheMediaItem } from "@/lib/media";
 import { tmdb, type TmdbMovieDetail } from "@/lib/tmdb";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 /**
  * A single recommendation shown on the Discover page.
@@ -254,32 +254,47 @@ export async function getRecommendations(
 
   scored.sort((a, b) => b.score - a.score);
 
-  // --- 6. Fetch detail for top N (bounded parallel) -----------------------
+  // --- 6. Resolve detail for top N (bounded parallel) ---------------------
+  // Local-first: ask the dispatcher for the MediaItem. If hit-fresh, read
+  // title/poster/releaseDate/rating straight off the cached row (no TMDB
+  // call). On miss or stale, the dispatcher fetches the detail and we use
+  // its fields.
   const top = scored.slice(0, limit);
   const detailed = await pooled(top, DETAIL_CONCURRENCY, async ({ c, score, reasons }) => {
     let detail: TmdbMovieDetail | null = null;
+    const { item: local, stale } = await getOrFetchMediaItem(
+      "tmdb",
+      String(c.tmdbId),
+      "movie"
+    );
+    if (local && !stale) {
+      // Pure local hit — no need to call upstream for fields we already have.
+      const item: DiscoverItem = {
+        tmdbId: c.tmdbId,
+        mediaType: "movie",
+        title: local.title ?? c.listTitle ?? "Untitled",
+        posterPath: local.posterPath ?? null,
+        releaseDate: local.releaseDate ?? null,
+        rating: local.rating ?? c.voteAverage ?? 0,
+        matchScore: score,
+        reasons: reasons.slice(0, 2),
+      };
+      return item;
+    }
     try {
       detail = await tmdb.movieDetail(c.tmdbId);
     } catch {
       // If the detail call fails (e.g., 404), we still return a minimal item
       // built from the list payload so the card isn't blank.
     }
-    if (detail) {
-      // Best-effort cache. Don't block the page if Prisma is slow.
-      try {
-        await cacheMediaItem(detail, "movie");
-      } catch {
-        // ignore cache failure
-      }
-    }
-    const title = detail?.title ?? c.listTitle ?? "Untitled";
-    const releaseDate = detail?.release_date ?? null;
-    const rating = detail?.vote_average ?? c.voteAverage ?? 0;
+    const title = detail?.title ?? local?.title ?? c.listTitle ?? "Untitled";
+    const releaseDate = detail?.release_date ?? local?.releaseDate ?? null;
+    const rating = detail?.vote_average ?? local?.rating ?? c.voteAverage ?? 0;
     const item: DiscoverItem = {
       tmdbId: c.tmdbId,
       mediaType: "movie",
       title,
-      posterPath: detail?.poster_path ?? null,
+      posterPath: detail?.poster_path ?? local?.posterPath ?? null,
       releaseDate,
       rating,
       matchScore: score,

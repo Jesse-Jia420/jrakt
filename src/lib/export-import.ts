@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { findMediaItemByTmdb } from "@/lib/media";
 import { serializeQuery, DynamicListQuerySchema } from "@/lib/dynamic-lists";
 import { ensureDefaultList } from "@/lib/default-lists";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 export const JRAKT_EXPORT_VERSION = 1;
 
@@ -233,10 +234,9 @@ function safeJson(raw: string): unknown {
 }
 
 async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
-  const local = await findMediaItemByTmdb(tmdbId, mediaType);
-  if (local) return local;
-  const detail = mediaType === "tv" ? await tmdb.tvDetail(tmdbId) : await tmdb.movieDetail(tmdbId);
-  return cacheMediaItem(detail, mediaType);
+  const { item } = await getOrFetchMediaItem("tmdb", String(tmdbId), mediaType);
+  if (!item) throw new Error(`Media item ${mediaType}/${tmdbId} not found`);
+  return item;
 }
 
 export interface ImportSummary {

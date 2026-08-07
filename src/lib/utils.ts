@@ -30,3 +30,36 @@ export function tmdbImage(
   if (!path) return null;
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
+
+/**
+ * Local-first image URL resolver.
+ *
+ *   1. If the item has a `localPosterPath` / `localBackdropPath` written
+ *      by the image-store cache, return `/api/image/...` so the route
+ *      streams the locally cached WebP.
+ *   2. Otherwise fall back to the TMDB remote URL — useful on first
+ *      visit before the background downloader has fired.
+ *
+ * Accepts a partial MediaItem — callers that only have `localPosterPath`
+ * + `posterPath` don't need to load the full row.
+ */
+export function mediaImage(
+  item: {
+    localPosterPath?: string | null;
+    localBackdropPath?: string | null;
+    posterPath?: string | null;
+    backdropPath?: string | null;
+  } | null | undefined,
+  variant: "poster" | "backdrop" = "poster",
+  size: TmdbImageSize = "w500"
+): string | null {
+  if (!item) return null;
+  const local =
+    variant === "backdrop" ? item.localBackdropPath : item.localPosterPath;
+  if (local) {
+    // The relative path is what we stored; route is always /api/image/...
+    return `/api/image/${local}`;
+  }
+  const remote = variant === "backdrop" ? item.backdropPath : item.posterPath;
+  return tmdbImage(remote, size);
+}
