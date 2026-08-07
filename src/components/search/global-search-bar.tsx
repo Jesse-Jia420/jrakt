@@ -42,6 +42,7 @@ export function GlobalSearchBar() {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [q, setQ] = React.useState("");
   const isActive = useIsSearchActive();
+  const hasBackButton = useHasBackButton();
 
   // Pick the tab that should stay visible on the left flank of the
   // bottom tabs when the search bar is active. We anchor the highlighted
@@ -90,15 +91,24 @@ export function GlobalSearchBar() {
       data-search-bar
       data-active={isActive ? "true" : "false"}
       data-prev-tab={previousTabHref}
+      data-has-back={hasBackButton ? "true" : "false"}
       className={cn(
         "fixed left-0 right-0 z-50 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0.0,1.0)]",
-        // Mobile idle: float above the bottom tabs.
+        // Mobile idle: float above the bottom tabs. When the global back
+        // button is rendered (secondary page), reserve a left gutter so
+        // they sit side-by-side without overlapping.
         !isActive &&
-          "bottom-[calc(env(safe-area-inset-bottom)+72px)] px-2 md:hidden",
-        // Mobile active: dock into the bottom footer, with a left gutter
-        // for the global back button so they sit side-by-side.
+          cn(
+            "bottom-[calc(env(safe-area-inset-bottom)+72px)] pr-2 md:hidden",
+            hasBackButton ? "pl-[3.75rem]" : "pl-2"
+          ),
+        // Mobile active: dock into the bottom footer, with the same
+        // conditional left gutter for the global back button.
         isActive &&
-          "bottom-[env(safe-area-inset-bottom)] pl-[3.75rem] pr-2 md:pl-0 md:pr-2 md:bottom-4",
+          cn(
+            "bottom-[env(safe-area-inset-bottom)] pr-2 md:bottom-4 md:pl-0 md:pr-2",
+            hasBackButton ? "pl-[3.75rem]" : "pl-2"
+          ),
         // Desktop: floating bottom-right when idle, centered wider pill when active.
         !isActive && "md:left-auto md:right-4 md:bottom-4 md:w-[28rem] md:px-0",
         isActive && "md:left-1/2 md:right-auto md:w-[36rem] md:-translate-x-1/2"
@@ -114,7 +124,7 @@ export function GlobalSearchBar() {
             : "rounded-2xl"
         )}
       >
-        <div className="flex items-center gap-2 px-3 py-2">
+        <div className="flex h-11 items-center gap-2 px-3 md:h-12">
           {isActive ? (
             <ActiveTabFlank href={previousTabHref} />
           ) : (
@@ -225,6 +235,19 @@ function useIsSearchActive(): boolean {
     searchModeStore.subscribe,
     () => searchModeStore.getSnapshot().isActive,
     () => searchModeStore.getServerSnapshot().isActive
+  );
+}
+
+/**
+ * Returns whether the global back button is currently visible. The
+ * search bar uses this to reserve a left gutter so the dock row
+ * doesn't overlap when navigating on a secondary page.
+ */
+function useHasBackButton(): boolean {
+  return React.useSyncExternalStore(
+    searchModeStore.subscribe,
+    () => searchModeStore.getSnapshot().hasBackButton,
+    () => searchModeStore.getServerSnapshot().hasBackButton
   );
 }
 

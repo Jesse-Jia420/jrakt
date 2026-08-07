@@ -34,10 +34,34 @@ describe("global back button", () => {
     expect(src).toMatch(/@\/components\/nav\/global-back-button/);
   });
 
-  it("search bar in dock mode leaves room for the back button on mobile", () => {
+  it("search bar conditionally reserves a left gutter only when back button is visible", () => {
     const path = join(root, "src/components/search/global-search-bar.tsx");
     const src = readFileSync(path, "utf8");
-    expect(src).toMatch(/pl-\[3\.75rem\]/);
+    expect(src).toMatch(/useHasBackButton/);
+    expect(src).toMatch(/hasBackButton \? "pl-\[3\.75rem\]" : "pl-2"/);
+  });
+
+  it("back button publishes its visibility via the search-mode store", () => {
+    const path = join(root, "src/components/nav/global-back-button.tsx");
+    const src = readFileSync(path, "utf8");
+    expect(src).toMatch(/searchModeStore\.setHasBackButton/);
+  });
+
+  it("search bar and back button share matching mobile/desktop heights", () => {
+    const bar = readFileSync(join(root, "src/components/search/global-search-bar.tsx"), "utf8");
+    const back = readFileSync(join(root, "src/components/nav/global-back-button.tsx"), "utf8");
+    // Both must use h-11 on mobile and h-12 on desktop so they sit in the
+    // same row as a unified dock strip.
+    expect(bar).toMatch(/h-11.*md:h-12/);
+    expect(back).toMatch(/h-11 w-11/);
+    expect(back).toMatch(/md:h-12 md:w-12/);
+  });
+
+  it("search mode store tracks hasBackButton", () => {
+    const path = join(root, "src/lib/stores/search-mode.ts");
+    const src = readFileSync(path, "utf8");
+    expect(src).toMatch(/hasBackButton/);
+    expect(src).toMatch(/setHasBackButton/);
   });
 
   it("no detail page renders the legacy BackButton anymore", () => {

@@ -10,6 +10,9 @@
  *      footer can keep that single button visible on the left flank.
  * When the close (X) button is tapped, both fields reset.
  *
+ * Also tracks `hasBackButton`, set by <GlobalBackButton> on secondary
+ * pages so the search bar can reserve a left gutter for it.
+ *
  * Designed for `useSyncExternalStore` so both the floating bar and the
  * bottom tabs can subscribe synchronously without prop drilling or a
  * React context that would force every consumer to re-render on every
@@ -21,11 +24,13 @@ type Listener = () => void;
 interface SearchModeState {
   isActive: boolean;
   previousTabHref: string;
+  hasBackButton: boolean;
 }
 
 let state: SearchModeState = {
   isActive: false,
   previousTabHref: "/home",
+  hasBackButton: false,
 };
 
 const listeners = new Set<Listener>();
@@ -49,12 +54,12 @@ export const searchModeStore = {
   },
   activate(previousTabHref: string) {
     if (state.isActive && state.previousTabHref === previousTabHref) return;
-    state = { isActive: true, previousTabHref };
+    state = { ...state, isActive: true, previousTabHref };
     emit();
   },
   deactivate() {
     if (!state.isActive) return;
-    state = { isActive: false, previousTabHref: state.previousTabHref };
+    state = { ...state, isActive: false };
     emit();
   },
   /**
@@ -64,6 +69,15 @@ export const searchModeStore = {
   setPreviousTab(href: string) {
     if (state.previousTabHref === href) return;
     state = { ...state, previousTabHref: href };
+    emit();
+  },
+  /**
+   * Set when the global back button is rendered (secondary page) so the
+   * search bar can reserve its left gutter.
+   */
+  setHasBackButton(value: boolean) {
+    if (state.hasBackButton === value) return;
+    state = { ...state, hasBackButton: value };
     emit();
   },
 };
