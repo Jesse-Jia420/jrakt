@@ -86,6 +86,26 @@ export default async function EditListPage({
             />
             <span className="text-sm">{t("publicToggle")}</span>
           </label>
+          <div className="space-y-2">
+            <label htmlFor="listMediaType" className="block text-sm font-medium">
+              {t("mediaTypeLabel")}
+            </label>
+            <select
+              id="listMediaType"
+              name="mediaType"
+              defaultValue={list.mediaType ?? ""}
+              className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="">{t("mediaTypeAny")}</option>
+              <option value="movie">{tc("kind.movie")}</option>
+              <option value="tv">{tc("kind.tv")}</option>
+              <option value="anime">{tc("kind.anime")}</option>
+              <option value="manga">{tc("kind.manga")}</option>
+              <option value="book">{tc("kind.book")}</option>
+              <option value="game">{tc("kind.game")}</option>
+            </select>
+            <p className="text-xs text-muted-foreground">{t("mediaTypeHelp")}</p>
+          </div>
           <Button type="submit">{t("saveChanges")}</Button>
         </form>
       </section>

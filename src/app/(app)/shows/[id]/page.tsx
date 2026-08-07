@@ -8,6 +8,7 @@ import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
+import { BackButton } from "@/components/nav/back-button";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
@@ -142,6 +143,9 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
 
   return (
     <article className="space-y-8">
+      <div className="sticky top-2 z-10 -mx-1">
+        <BackButton fallbackHref="/library?type=tv" />
+      </div>
       <div className="relative -mx-4 sm:mx-0 sm:rounded-lg">
         {backdrop && (
           <div className="absolute inset-0 overflow-hidden sm:rounded-lg">

@@ -255,6 +255,7 @@ export default async function ListsIndexPage({
                       description={list.description}
                       isPublic={list.isPublic}
                       itemCount={list._count.entries}
+                      mediaType={list.mediaType}
                       previewEntries={list.entries.map((e) => ({
                         posterPath: e.mediaItem.posterPath,
                         title: e.mediaItem.title,
@@ -333,6 +334,7 @@ function ListCard({
   description,
   isPublic,
   itemCount,
+  mediaType,
   previewEntries,
   t,
   tc,
@@ -342,10 +344,17 @@ function ListCard({
   description: string | null;
   isPublic: boolean;
   itemCount: number;
+  mediaType: string | null;
   previewEntries: { posterPath: string | null; title: string }[];
   t: Awaited<ReturnType<typeof getTranslations>>;
   tc: Awaited<ReturnType<typeof getTranslations>>;
 }) {
+  // When the list is pinned to a media type, we show a small kind
+  // badge so users can tell their "movie lists" from their "game lists"
+  // at a glance. `null` means the list accepts any kind (legacy).
+  const kindLabel = mediaType
+    ? tc(`kind.${mediaType}` as "kind.movie")
+    : null;
   return (
     <Link
       href={`/lists/${id}`}
@@ -358,6 +367,14 @@ function ListCard({
         >
           {name}
         </h3>
+        {kindLabel && (
+          <span
+            className="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary"
+            title={t("mediaTypeLabel")}
+          >
+            {kindLabel}
+          </span>
+        )}
         <span
           className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
           title={isPublic ? t("publicShare") : t("privateLabel")}
