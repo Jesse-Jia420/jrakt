@@ -214,6 +214,7 @@ export default async function ListDetailPage({
                     mediaType: e.mediaItem.mediaType as "movie" | "tv",
                     title: e.mediaItem.title,
                     posterPath: e.mediaItem.posterPath,
+                    localPosterPath: e.mediaItem.localPosterPath,
                     releaseDate: e.mediaItem.releaseDate,
                     rating: e.mediaItem.rating,
                   }}

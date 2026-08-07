@@ -19,8 +19,7 @@ import { prisma } from "@/lib/db";
 import { decrypt, encrypt } from "./crypto";
 import { mapToTmdb, parseNetflixTitle } from "./parser";
 import { scrapeNetflixActivity } from "./scraper";
-import { cacheMediaItem } from "@/lib/media";
-import { tmdb } from "@/lib/tmdb";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 export type SyncStatus =
   | "ok"
@@ -168,11 +167,12 @@ export async function runSyncForUser(userId: string): Promise<SyncResult> {
     let mediaItemId: string | null = null;
     if (mapped) {
       try {
-        const detail =
-          mapped.mediaType === "tv"
-            ? await tmdb.tvDetail(mapped.tmdbId)
-            : await tmdb.movieDetail(mapped.tmdbId);
-        const media = await cacheMediaItem(detail, mapped.mediaType);
+        const { item: media } = await getOrFetchMediaItem(
+          "tmdb",
+          String(mapped.tmdbId),
+          mapped.mediaType
+        );
+        if (!media) throw new Error(`TMDB ${mapped.tmdbId} not resolvable`);
         mediaItemId = media.id;
 
         if (mapped.mediaType === "tv" && mapped.seasonNumber && mapped.episodeNumber) {

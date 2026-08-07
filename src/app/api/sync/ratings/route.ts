@@ -3,8 +3,7 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 
 const ItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -117,9 +116,24 @@ export async function POST(req: Request) {
   }
 
   let added = 0;
+  const failed: { tmdbId: number; mediaType: string; error: string }[] = [];
   for (const item of body.items) {
-    const detail = item.mediaType === "tv" ? await tmdb.tvDetail(item.tmdbId) : await tmdb.movieDetail(item.tmdbId);
-    const media = await cacheMediaItem(detail, item.mediaType);
+    // Local-first: prefer the cached MediaItem; on miss the dispatcher
+    // fetches from TMDB and persists. We log a failure for items the
+    // dispatcher can't resolve so callers can retry.
+    const { item: media } = await getOrFetchMediaItem(
+      "tmdb",
+      String(item.tmdbId),
+      item.mediaType
+    );
+    if (!media) {
+      failed.push({
+        tmdbId: item.tmdbId,
+        mediaType: item.mediaType,
+        error: "media_not_resolved",
+      });
+      continue;
+    }
     await prisma.rating.upsert({
       where: { userId_mediaItemId: { userId: ctx.user.id, mediaItemId: media.id } },
       create: { userId: ctx.user.id, mediaItemId: media.id, score: item.rating },
@@ -128,5 +142,5 @@ export async function POST(req: Request) {
     added++;
   }
 
-  return NextResponse.json({ added });
+  return NextResponse.json({ added, failed });
 }

@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Star, Plus, Check } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn, formatYear, tmdbImage } from "@/lib/utils";
+import { cn, formatYear, mediaImage } from "@/lib/utils";
 import { StatusPill } from "@/components/media/status-pill";
 import type { Status } from "@/lib/status";
 
@@ -12,6 +12,10 @@ export interface PosterCardData {
   mediaType: "movie" | "tv";
   title: string;
   posterPath: string | null;
+  // Local-first cache knob (optional — callers that don't yet carry the
+  // `localPosterPath` column simply omit it and `mediaImage()` falls back
+  // to the TMDB remote URL).
+  localPosterPath?: string | null;
   releaseDate?: string | null;
   rating?: number | null;
   inWatchlist?: boolean;
@@ -30,7 +34,11 @@ export function PosterCard({
 }) {
   const t = useTranslations("actions");
   const href = item.mediaType === "tv" ? `/shows/${item.tmdbId}` : `/movies/${item.tmdbId}`;
-  const img = tmdbImage(item.posterPath, "w342");
+  // Prefer the local-first resolver — `mediaImage()` falls back to the
+  // TMDB remote URL itself when `localPosterPath` is null, so callers
+  // that don't yet carry the local cache columns behave identically to
+  // the previous `tmdbImage(item.posterPath, "w342")` call.
+  const img = mediaImage(item, "poster", "w342");
 
   return (
     <Link

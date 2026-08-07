@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { findMediaItemByTmdb } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { dispatchToUser } from "@/lib/notifications/dispatcher";
 
 /**
@@ -42,9 +42,16 @@ export async function POST(req: Request) {
   for (const a of airings) {
     const minutesAway = Math.max(1, Math.round((a.date.getTime() - now.getTime()) / 60_000));
 
-    // Find the local MediaItem (may not exist if airing is from a show
-    // we haven't yet cached into MediaItem; skip in that case).
-    const item = await findMediaItemByTmdb(a.tmdbId, a.mediaType as "movie" | "tv");
+    // Resolve via the local-first dispatcher. On a cache miss the
+    // dispatcher synchronously fetches from TMDB — this is acceptable
+    // here because the cron processes ~500 airings and the single-flight
+    // map dedupes concurrent (source, sourceId) fetches. If the upstream
+    // is unavailable the dispatcher returns null and we skip.
+    const { item } = await getOrFetchMediaItem(
+      "tmdb",
+      String(a.tmdbId),
+      a.mediaType as "movie" | "tv"
+    );
     if (!item) continue;
 
     // Find users tracking this item: anyone with it in their default list

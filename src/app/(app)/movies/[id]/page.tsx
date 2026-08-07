@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { tmdb, normalizeTmdbItem } from "@/lib/tmdb";
+import { tmdb } from "@/lib/tmdb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
@@ -8,7 +8,8 @@ import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
 import { AuthorRow } from "@/components/media/author-row";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
+import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
@@ -25,6 +26,13 @@ export default async function MovieDetailPage({ params }: { params: { id: string
 
   const t = await getTranslations("common");
 
+  // Local-first read: prefer the cached MediaItem; only hit TMDB on miss.
+  // `detail` (raw TMDB payload) is still fetched below for fields MediaItem
+  // doesn't carry (tagline, runtime, vote_count, release_date). The plan
+  // explicitly leaves that "secondary metadata" call in this PR.
+  const { item: local } = await getOrFetchMediaItem("tmdb", String(id), "movie");
+  if (!local) notFound();
+
   let detail;
   try {
     detail = await tmdb.movieDetail(id);
@@ -32,11 +40,10 @@ export default async function MovieDetailPage({ params }: { params: { id: string
     notFound();
   }
 
-  // Cache to local db
-  await cacheMediaItem(detail, "movie");
+  // Fire-and-forget local image cache for this TMDB item.
+  afterCacheTmdbImages(local, "movie");
 
   const session = await auth();
-  const local = await findMediaItemByTmdb(id, "movie");
 
   let inWatchlist = false;
   let watched = false;
@@ -46,7 +53,7 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let watchCountry = "US";
   let status = DEFAULT_STATUS;
 
-  if (session?.user?.id && local) {
+  if (session?.user?.id) {
     const [inDefault, hist, rate, rev, user, mediaNote, override, recentHist] = await Promise.all([
       isInDefaultList({ userId: session.user.id, kind: "movie", mediaItemId: local.id }),
       prisma.watchHistory.findFirst({
@@ -88,11 +95,13 @@ export default async function MovieDetailPage({ params }: { params: { id: string
     }
   }
 
+  // Image URLs — prefer the local-first resolver (poster+backdrop cached
+  // WebP via /api/image/...) and fall back to the TMDB CDN URL on a fresh
+  // visit before the background downloader has fired.
   const backdrop = tmdbImage(detail.backdrop_path, "w780");
   const poster = tmdbImage(detail.poster_path, "w500");
   const genres = detail.genres?.map((g) => g.name) ?? [];
   const year = formatYear(detail.release_date);
-  const norm = normalizeTmdbItem(detail, "movie");
 
   // Pull cast & crew from the local Credit cache. If the cache is
   // empty (first visit, never indexed), kick off a one-shot ingest
@@ -100,8 +109,8 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   // whatever credits are already in the local DB. The user sees an
   // empty AuthorRow for the first request; the next request (or page
   // reload) shows the populated row.
-  const credits = local ? await loadMediaItemCredits(local.id) : [];
-  if (credits.length === 0 && local) {
+  const credits = await loadMediaItemCredits(local.id);
+  if (credits.length === 0) {
     const ingestPromise = persistMovieCredits(local.id, id).catch(() => {
       /* swallow — best-effort ingest */
     });
@@ -226,7 +235,21 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t("debug")}</summary>
         <pre className="mt-2 overflow-auto rounded bg-card p-3 text-[10px]">
-          {JSON.stringify(norm, null, 2)}
+          {JSON.stringify(
+            {
+              id: local.id,
+              title: local.title,
+              posterPath: local.posterPath,
+              backdropPath: local.backdropPath,
+              year: local.year,
+              rating: local.rating,
+              freshnessUntil: local.freshnessUntil,
+              localPosterPath: local.localPosterPath,
+              localBackdropPath: local.localBackdropPath,
+            },
+            null,
+            2
+          )}
         </pre>
       </details>
     </article>

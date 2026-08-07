@@ -3,7 +3,9 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
-import { findMediaItem, upsertMediaItem, type MediaSource } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
+import { upsertMediaItem } from "@/lib/media";
+import type { MediaSource } from "@/lib/cache/media-item-cache";
 
 const BodySchema = z.object({
   source: z.enum(["tmdb", "anilist", "openlibrary", "igdb", "manual"]),
@@ -59,10 +61,19 @@ export async function POST(req: Request) {
     );
   }
 
-  // Find-or-create the MediaItem. We use the source tuple directly; if
-  // the caller has already cached full metadata via search/detail we'll
-  // hit findMediaItem. Otherwise we upsert with a placeholder title.
-  let media = await findMediaItem(body.source as MediaSource, body.sourceId);
+  // Resolve the MediaItem via the local-first dispatcher. Sync callers
+  // traditionally expected "lazy upsert" semantics — when the row isn't
+  // cached and the upstream can't (or won't) resolve the id, we still
+  // persist a placeholder row so callers can attach ratings/watch state
+  // for entries the user curates themselves (manual ids, brand-new TMDB
+  // ids the upstream hasn't indexed yet, etc.).
+  let media = (
+    await getOrFetchMediaItem(
+      body.source as MediaSource,
+      body.sourceId,
+      body.mediaType
+    )
+  ).item;
   if (!media) {
     media = await upsertMediaItem({
       source: body.source as MediaSource,
@@ -70,6 +81,15 @@ export async function POST(req: Request) {
       mediaType: body.mediaType,
       title: `(${body.source} ${body.sourceId})`,
     });
+  }
+  if (!media) {
+    return NextResponse.json(
+      {
+        error: "media_not_cached",
+        message: `source=${body.source} sourceId=${body.sourceId} could not be resolved.`,
+      },
+      { status: 404 }
+    );
   }
 
   const data = {

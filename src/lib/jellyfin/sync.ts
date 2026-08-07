@@ -22,8 +22,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem } from "@/lib/media";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import {
   getActiveSessions,
   getResumeItems,
@@ -108,11 +107,12 @@ async function writeItem(opts: {
   progressPct?: number | null;
 }): Promise<boolean> {
   try {
-    const detail =
-      opts.mediaType === "tv"
-        ? await tmdb.tvDetail(opts.tmdbId)
-        : await tmdb.movieDetail(opts.tmdbId);
-    const media = await cacheMediaItem(detail, opts.mediaType);
+    const { item: media } = await getOrFetchMediaItem(
+      "tmdb",
+      String(opts.tmdbId),
+      opts.mediaType
+    );
+    if (!media) return false;
 
     const isEpisode =
       opts.mediaType === "tv" &&

@@ -43,6 +43,10 @@ export interface DirectorCompletionFilm {
   title: string;
   year: number | null;
   posterPath: string | null;
+  /** When the local-first image store has cached this film's poster, this
+   * is the relative path under JRACT_IMAGE_DIR. `mediaImage()` will prefer
+   * it over `posterPath`. */
+  localPosterPath?: string | null;
   watched: boolean;
 }
 
@@ -114,6 +118,7 @@ export async function getDirectorCompletions(
       title: c.mediaItem.title,
       year: c.mediaItem.year,
       posterPath: c.mediaItem.posterPath,
+      localPosterPath: c.mediaItem.localPosterPath,
       watched,
     });
   }

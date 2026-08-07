@@ -26,6 +26,21 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
+// The routes imported below now pull in @/lib/cache/media-item-cache (the
+// local-first dispatcher), which in turn imports the per-kind cache writers
+// in src/app/(app)/{anime,manga,books,games}/actions.ts — those files import
+// @/lib/auth (next-auth). Under vitest's ESM resolution the
+// `next-auth → next/server` chain can't resolve `next/server` without a
+// `.js` extension, so the entire test suite fails to load. The same
+// workaround is already used in tests/media-item-cache.test.ts: stub out
+// @/lib/auth so the dispatcher chain stops at the auth boundary. None of
+// the routes exercised here read session state — they use
+// `authenticateSyncRequest` (sync tokens), which is mocked separately
+// above via `next/headers`.
+vi.mock("@/lib/auth", () => ({
+  auth: async () => null,
+}));
+
 // Now import the handlers.
 import { POST as deleteHistory } from "@/app/api/sync/history/delete/route";
 import { POST as dedupeHistory } from "@/app/api/sync/history/dedupe/route";

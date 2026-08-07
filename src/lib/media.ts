@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
-import { normalizeTmdbItem, type TmdbMovie } from "@/lib/tmdb";
+import { normalizeTmdbItem, type TmdbMovieDetail } from "@/lib/tmdb";
 import type { MediaItem as PrismaMediaItem } from "@prisma/client";
+import { computeFreshness, DEFAULT_FRESHNESS_DAYS } from "@/lib/cache/freshness";
 
 /**
  * Source-agnostic media types.
@@ -17,20 +18,36 @@ export type { PrismaMediaItem as MediaItem };
  * Upsert a TMDB item into our local cache. Returns the local MediaItem row.
  * Backward compatible — still works with the legacy `(tmdbId, mediaType)` path
  * by also writing `source = "tmdb"` and `sourceId = String(tmdbId)`.
+ *
+ * Also writes `freshnessUntil` so the dispatcher knows the row is hot; for
+ * movies we additionally stash the upstream `imdb_id` into `metadata` so
+ * downstream consumers (Radarr export, future cross-refs) don't have to
+ * re-hit TMDB to discover it.
  */
 export async function cacheMediaItem(
-  item: TmdbMovie,
+  item: TmdbMovieDetail,
   mediaType: "movie" | "tv"
 ) {
   const n = normalizeTmdbItem(item, mediaType);
+  const freshnessUntil = computeFreshness(DEFAULT_FRESHNESS_DAYS);
+  const metadata =
+    mediaType === "movie" && item.imdb_id
+      ? JSON.stringify({ imdb_id: item.imdb_id })
+      : null;
   return prisma.mediaItem.upsert({
     where: { source_sourceId: { source: "tmdb", sourceId: String(n.tmdbId) } },
     create: {
       ...n,
       source: "tmdb",
       sourceId: String(n.tmdbId),
+      metadata,
+      freshnessUntil,
     },
-    update: n,
+    update: {
+      ...n,
+      metadata,
+      freshnessUntil,
+    },
   });
 }
 
@@ -101,6 +118,7 @@ export async function upsertMediaItem(input: {
     popularity: input.popularity ?? null,
     genres: input.genres && input.genres.length ? JSON.stringify(input.genres) : null,
     metadata: input.metadata ? JSON.stringify(input.metadata) : null,
+    freshnessUntil: computeFreshness(DEFAULT_FRESHNESS_DAYS),
   };
   if (input.source === "tmdb") {
     const parsed = Number(input.sourceId);
