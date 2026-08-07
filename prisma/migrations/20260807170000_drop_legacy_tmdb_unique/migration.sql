@@ -12,7 +12,9 @@
 -- prisma/schema.prisma alongside this migration.
 
 DROP INDEX IF EXISTS "MediaItem_tmdbId_mediaType_key";
-CREATE UNIQUE INDEX "MediaItem_tmdb_source_unique"
+-- IF NOT EXISTS: safe to re-run after a partial apply where the index was
+-- created before a later statement (e.g. freshnessUntil backfill) failed.
+CREATE UNIQUE INDEX IF NOT EXISTS "MediaItem_tmdb_source_unique"
   ON "MediaItem"("tmdbId", "mediaType")
   WHERE "source" = 'tmdb';
 

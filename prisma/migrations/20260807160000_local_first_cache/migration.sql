@@ -157,14 +157,17 @@ INSERT INTO "new_MediaItem" (
     "localPosterPath", "localBackdropPath",
     "posterDownloadedAt", "backdropDownloadedAt"
 )
+-- New cache columns as NULL — do not SELECT them from old MediaItem (they
+-- only exist after a one-off `db push`). NULL = stale for the dispatcher;
+-- drop_legacy backfills freshnessUntil / bioFreshnessUntil afterward.
 SELECT
     "id", "tmdbId", "mediaType", "title", "originalTitle", "overview",
     "posterPath", "backdropPath", "releaseDate", "year", "runtime", "genres",
     "rating", "voteCount", "popularity", "source", "sourceId", "metadata",
     "cachedAt",
-    "freshnessUntil", "bioFreshnessUntil",
-    "localPosterPath", "localBackdropPath",
-    "posterDownloadedAt", "backdropDownloadedAt"
+    NULL, NULL,
+    NULL, NULL,
+    NULL, NULL
 FROM "MediaItem";
 
 DROP TABLE "MediaItem";
