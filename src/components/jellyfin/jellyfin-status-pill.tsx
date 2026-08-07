@@ -18,14 +18,21 @@ interface JellyfinConnection {
 }
 
 const POLL_INTERVAL_MS = 30_000;
-const RECENT_THRESHOLD_MS = 2 * 60 * 1000;
+const STALE_AFTER_MS = 30 * 60 * 1000; // 30 min — pill shows but loses the "fresh" ring
 
 type Tone = "ok" | "auth_failed" | "not_found" | "unreachable" | "partial" | "no_sessions" | "no_user" | "idle" | "stale";
 
+/**
+ * Maps a connection's last-known sync state to a UI tone. The pill is
+ * always shown when an enabled connection exists (the user wants to see
+ * "I have a connection and this is its current health"); the `stale`
+ * tone is only used when a sync result is on file but is older than
+ * STALE_AFTER_MS — it dims the ring but does NOT hide the pill.
+ */
 function toneFor(status: string | null, lastSyncedAt: string | null): Tone {
   if (!lastSyncedAt) return "idle";
   const ageMs = Date.now() - new Date(lastSyncedAt).getTime();
-  if (ageMs > RECENT_THRESHOLD_MS) return "stale";
+  if (ageMs > STALE_AFTER_MS) return "stale";
   switch (status) {
     case "ok":
       return "ok";
@@ -92,8 +99,10 @@ function Icon({ tone }: { tone: Tone }) {
 /**
  * Header pill that surfaces the most recent Jellyfin sync result for the
  * signed-in user. Polls /api/jellyfin/status every 30s. Renders nothing
- * if there are no enabled connections OR the most recent sync is older
- * than 2 minutes.
+ * if the user has no enabled Jellyfin connections. Stale sync results
+ * (older than STALE_AFTER_MS) keep the pill visible but dim it, so the
+ * user can always tell "I have a connection and this is its current
+ * health" without it disappearing mid-session.
  */
 export function JellyfinStatusPill() {
   const tSettings = useTranslations("settings.jellyfin");
@@ -146,7 +155,6 @@ export function JellyfinStatusPill() {
   }
   if (!conn) return null;
   const tone = toneFor(conn.lastSyncStatus, conn.lastSyncedAt);
-  if (tone === "stale") return null;
   const styles = TONE_STYLES[tone];
 
   const summary =
@@ -169,7 +177,10 @@ export function JellyfinStatusPill() {
         aria-label={tSettings("jellyfin")}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full bg-card/70 px-2.5 py-1 text-xs ring-1 ring-inset transition hover:bg-card",
-          styles.ring
+          styles.ring,
+          // Stale (last sync > 30 min ago) pills get a dimmer treatment so
+          // users can tell at a glance whether the status is current.
+          tone === "stale" && "opacity-60"
         )}
       >
         <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />

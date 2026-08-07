@@ -23,8 +23,13 @@ describe("jellyfin status pill", () => {
     expect(src).toMatch(/useTranslations/);
     expect(src).toMatch(/POLL_INTERVAL_MS/);
     expect(src).toMatch(/fetch\("\/api\/jellyfin\/status"/);
-    expect(src).toMatch(/RECENT_THRESHOLD_MS/);
+    // 30-min stale window (was 2 min — the pill no longer hides on
+    // staleness, only dims so users can always see their connection
+    // health).
+    expect(src).toMatch(/STALE_AFTER_MS\s*=\s*30\s*\*\s*60\s*\*\s*1000/);
     expect(src).toMatch(/stale/);
+    // The pill must NOT early-return on stale: it stays visible.
+    expect(src).not.toMatch(/if \(tone === "stale"\)\s+return null/);
   });
 
   it("mounts the pill in (app)/layout.tsx", () => {
