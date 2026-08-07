@@ -19,6 +19,7 @@
     "db:seed:watch-history": "tsx prisma/seed-watch-history.ts",
     "db:seed:progress": "tsx prisma/seed-progress-rating.ts",
     "db:seed:social": "tsx prisma/seed-social-engagement.ts",
+    "db:seed:final": "tsx prisma/seed-final-expansion.ts",
     "db:import-trakt": "tsx prisma/import-trakt.ts",
     "netflix:sync": "tsx worker/netflix-sync.ts",
     "periodic:sync": "tsx worker/periodic-sync.ts",
