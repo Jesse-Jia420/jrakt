@@ -5,6 +5,7 @@ import { Providers } from "../providers";
 import { GlobalSearchBar } from "@/components/search/global-search-bar";
 import { BottomTabs } from "@/components/nav/bottom-tabs";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
+import { JellyfinStatusPill } from "@/components/jellyfin/jellyfin-status-pill";
 import { getTranslations } from "next-intl/server";
 
 const navItems = [
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               ))}
             </nav>
             <div className="flex-1" />
+            <JellyfinStatusPill />
             <LanguageSwitcher />
             {session?.user ? (
               <form
@@ -75,6 +77,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             jrakt<span className="text-primary">.</span>
           </Link>
           <div className="flex-1" />
+          <JellyfinStatusPill />
           <LanguageSwitcher />
           {session?.user ? (
             <form

@@ -1,0 +1,50 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync, existsSync } from "fs";
+import { join } from "path";
+
+describe("jellyfin status pill", () => {
+  const root = join(__dirname, "..");
+
+  it("ships a /api/jellyfin/status route", () => {
+    const path = join(root, "src/app/api/jellyfin/status/route.ts");
+    expect(existsSync(path)).toBe(true);
+    const src = readFileSync(path, "utf8");
+    expect(src).toMatch(/export async function GET/);
+    expect(src).toMatch(/JellyfinConnection/);
+    expect(src).toMatch(/lastSyncStatus/);
+    expect(src).toMatch(/lastSyncSessions/);
+    expect(src).toMatch(/lastSyncResumes/);
+  });
+
+  it("ships a JellyfinStatusPill client component", () => {
+    const path = join(root, "src/components/jellyfin/jellyfin-status-pill.tsx");
+    expect(existsSync(path)).toBe(true);
+    const src = readFileSync(path, "utf8");
+    expect(src).toMatch(/useTranslations/);
+    expect(src).toMatch(/POLL_INTERVAL_MS/);
+    expect(src).toMatch(/fetch\("\/api\/jellyfin\/status"/);
+    expect(src).toMatch(/RECENT_THRESHOLD_MS/);
+    expect(src).toMatch(/stale/);
+  });
+
+  it("mounts the pill in (app)/layout.tsx", () => {
+    const path = join(root, "src/app/(app)/layout.tsx");
+    const src = readFileSync(path, "utf8");
+    expect(src).toMatch(/JellyfinStatusPill/);
+    expect(src).toMatch(/@\/components\/jellyfin\/jellyfin-status-pill/);
+  });
+
+  it("has i18n keys in both dictionaries", () => {
+    const zh = readFileSync(join(root, "src/i18n/dictionaries/zh.ts"), "utf8");
+    const en = readFileSync(join(root, "src/i18n/dictionaries/en.ts"), "utf8");
+    for (const key of [
+      "jellyfinPillTitle",
+      "jellyfinPillManage",
+      "jellyfinPillSessions",
+      "jellyfinPillResumes",
+    ]) {
+      expect(zh).toMatch(new RegExp(key + ":"));
+      expect(en).toMatch(new RegExp(key + ":"));
+    }
+  });
+});
