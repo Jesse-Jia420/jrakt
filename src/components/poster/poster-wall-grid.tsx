@@ -55,7 +55,7 @@ export function PosterWallGrid({ items }: { items: WallItem[] }) {
   return (
     <div
       ref={parentRef}
-      className="h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border bg-card p-3 scrollbar-thin md:p-4"
+      className="h-[calc(100dvh-220px)] overflow-auto rounded-lg border border-border bg-card p-3 scrollbar-thin md:h-[calc(100vh-180px)] md:p-4"
     >
       <div className="relative" style={{ height: rowVirtualizer.getTotalSize() }}>
         {rowVirtualizer.getVirtualItems().map((row) => {

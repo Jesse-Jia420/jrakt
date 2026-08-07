@@ -5,6 +5,7 @@ import { Providers } from "../providers";
 import { GlobalSearchBar } from "@/components/search/global-search-bar";
 import { BottomTabs } from "@/components/nav/bottom-tabs";
 import { GlobalBackButton } from "@/components/nav/global-back-button";
+import { MainShell } from "@/components/layout/main-shell";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { JellyfinStatusPill } from "@/components/jellyfin/jellyfin-status-pill";
 import { getTranslations } from "next-intl/server";
@@ -105,8 +106,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           )}
         </header>
 
-        {/* Page content; pb on mobile to clear bottom tab bar */}
-        <main className="container py-6 pb-24 md:pb-6">{children}</main>
+        {/* Page content; dynamic pb to clear bottom tabs + floating search bar */}
+        <MainShell>{children}</MainShell>
 
         <BottomTabs />
         <GlobalSearchBar />

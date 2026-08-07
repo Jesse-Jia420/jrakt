@@ -284,7 +284,53 @@ export function JellyfinStatusPill() {
       </span>
     );
   }
-  if (!conn) return null;
+  if (!conn) {
+    // No Jellyfin connection configured. Show an always-visible "Inactive"
+    // pill instead of hiding entirely — the user can open the popup for
+    // a pointer to the connection setup page.
+    return (
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={tSettings("jellyfinPillInactive")}
+          className="inline-flex items-center gap-1.5 rounded-full bg-card/70 px-2.5 py-1 text-xs ring-1 ring-inset ring-zinc-400/30 transition hover:bg-card"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
+          <Activity className="h-3 w-3 text-muted-foreground" />
+          <span className="font-medium">{tSettings("jellyfin")}</span>
+          <span className="text-muted-foreground">·</span>
+          <span className="text-muted-foreground">
+            {tSettings("jellyfinPillInactive")}
+          </span>
+        </button>
+        {open ? (
+          <div
+            role="dialog"
+            aria-label={tSettings("jellyfinPillTitle")}
+            className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border bg-card p-3 text-xs shadow-lg"
+          >
+            <p className="text-xs uppercase tracking-widest text-muted-foreground">
+              {tSettings("jellyfinPillTitle")}
+            </p>
+            <p className="mt-1.5 text-foreground/90">
+              {tSettings("jellyfinPillInactive")}
+            </p>
+            <p className="mt-2 text-muted-foreground">
+              {tSettings("jellyfinPillInactiveHint")}
+            </p>
+            <a
+              href="/settings/jellyfin"
+              className="mt-2 inline-block text-xs text-primary underline-offset-2 hover:underline"
+            >
+              {tSettings("jellyfinPillManage")}
+            </a>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   const tone = toneFor(conn.lastSyncStatus, conn.lastSyncedAt);
   const styles = TONE_STYLES[tone];
