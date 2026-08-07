@@ -1,0 +1,79 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
+import { join } from "path";
+
+/**
+ * Sanity checks that the cast/crew avatar row was wired into the
+ * detail pages after the E2E functional test caught it missing.
+ *
+ * These are static checks on source — they confirm the regression
+ * does not return without rendering a full runtime test against a
+ * browser.
+ */
+
+describe("detail page author row", () => {
+  const root = join(__dirname, "..");
+
+  it("renders <AuthorRow> on /movies/[id]", () => {
+    const src = readFileSync(
+      join(root, "src/app/(app)/movies/[id]/page.tsx"),
+      "utf8"
+    );
+    expect(src).toMatch(/import\s+\{[^}]*AuthorRow/);
+    expect(src).toMatch(/<AuthorRow/);
+    // Should be placed after the Overview section, before WatchProviders.
+    const overviewIdx = src.indexOf("overview");
+    const authorIdx = src.indexOf("<AuthorRow");
+    const wpIdx = src.indexOf("WatchProviders tmdbId");
+    expect(authorIdx).toBeGreaterThan(overviewIdx);
+    expect(authorIdx).toBeLessThan(wpIdx);
+  });
+
+  it("renders <AuthorRow> on /shows/[id]", () => {
+    const src = readFileSync(
+      join(root, "src/app/(app)/shows/[id]/page.tsx"),
+      "utf8"
+    );
+    expect(src).toMatch(/import\s+\{[^}]*AuthorRow/);
+    expect(src).toMatch(/<AuthorRow/);
+  });
+
+  it("loads + lazily persists credits via loadMediaItemCredits / persistMovieCredits", () => {
+    const movieSrc = readFileSync(
+      join(root, "src/app/(app)/movies/[id]/page.tsx"),
+      "utf8"
+    );
+    expect(movieSrc).toMatch(/loadMediaItemCredits/);
+    expect(movieSrc).toMatch(/persistMovieCredits/);
+  });
+
+  it("has i18n keys in both dictionaries", () => {
+    const en = readFileSync(
+      join(root, "src/i18n/dictionaries/en.ts"),
+      "utf8"
+    );
+    const zh = readFileSync(
+      join(root, "src/i18n/dictionaries/zh.ts"),
+      "utf8"
+    );
+    expect(en).toMatch(/castAndCrew:\s*"Cast & Crew"/);
+    expect(en).toMatch(/director:\s*"Director"/);
+    expect(en).toMatch(/actor:\s*"Cast"/);
+    expect(en).toMatch(/writer:\s*"Writer"/);
+    expect(zh).toMatch(/castAndCrew:\s*"演职人员"/);
+    expect(zh).toMatch(/director:\s*"导演"/);
+    expect(zh).toMatch(/actor:\s*"演员"/);
+    expect(zh).toMatch(/writer:\s*"编剧"/);
+  });
+
+  it("fixes the kind namespace fallthrough in /people/[source]/[id]", () => {
+    const src = readFileSync(
+      join(root, "src/app/(app)/people/[source]/[id]/page.tsx"),
+      "utf8"
+    );
+    // After the fix, the page should resolve `kind.*` keys via the
+    // common translator instead of asking for a top-level "kind"
+    // namespace that doesn't exist.
+    expect(src).toMatch(/tc\(`kind\.\$\{mt\}/);
+  });
+});

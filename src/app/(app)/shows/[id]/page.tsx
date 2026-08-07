@@ -9,10 +9,12 @@ import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
 import { BackButton } from "@/components/nav/back-button";
+import { AuthorRow } from "@/components/media/author-row";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
+import { loadMediaItemCredits, persistMovieCredits } from "@/lib/person-cache";
 import { getTranslations } from "next-intl/server";
 import { Star, Tv, ChevronRight, Play } from "lucide-react";
 
@@ -141,6 +143,14 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   const genres = detail.genres?.map((g) => g.name) ?? [];
   const norm = normalizeTmdbItem(detail, "tv");
 
+  // Pull cast & crew from local Credit cache; lazily ingest on miss.
+  const credits = local ? await loadMediaItemCredits(local.id) : [];
+  if (credits.length === 0 && local) {
+    void persistMovieCredits(local.id, id).catch(() => {
+      /* swallow — best-effort ingest */
+    });
+  }
+
   return (
     <article className="space-y-8">
       <div className="sticky top-2 z-10 -mx-1">
@@ -221,6 +231,19 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
           <h2 className="font-serif text-xl">{t("overview")}</h2>
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
+      )}
+
+      {credits.length > 0 && (
+        <AuthorRow
+          credits={credits}
+          labels={{
+            sectionTitle: t("castAndCrew"),
+            director: t("director"),
+            actor: t("actor"),
+            writer: t("writer"),
+            more: t("more"),
+          }}
+        />
       )}
 
       <WatchProviders tmdbId={id} mediaType="tv" country={watchCountry} />

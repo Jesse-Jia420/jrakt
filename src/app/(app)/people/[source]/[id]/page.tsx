@@ -52,7 +52,10 @@ export default async function PersonPage({
   const session = await auth();
   const t = await getTranslations("people");
   const tc = await getTranslations("common");
-  const tKind = await getTranslations("kind");
+  // `common.kind.*` is the canonical namespace for media-type labels —
+  // there's no top-level "kind" namespace. Keep this alias so the
+  // PeopleBody call site reads naturally.
+  const tKind = tc;
 
   // Person lookup — try cache first; for TMDB, fall back to a network
   // refresh so we always have *something* to show.
@@ -270,6 +273,7 @@ function PersonBody(props: PersonBodyProps) {
           completion={completion}
           t={t}
           tKind={tKind}
+          tc={tc}
         />
       )}
     </div>
@@ -478,10 +482,12 @@ function CompletionSection({
   completion,
   t,
   tKind,
+  tc,
 }: {
   completion: { total: number; watched: number; percent: number; watchedMediaTypes: string[] };
   t: Awaited<ReturnType<typeof getTranslations>>;
   tKind: Awaited<ReturnType<typeof getTranslations>>;
+  tc: Awaited<ReturnType<typeof getTranslations>>;
 }) {
   return (
     <section className="space-y-3 rounded-lg border border-border bg-card p-5">
@@ -509,7 +515,7 @@ function CompletionSection({
               className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-primary"
             >
               <KindIcon type={mt} className="h-3 w-3" />
-              {tKind(mt as Parameters<typeof tKind>[0])}
+              {tc(`kind.${mt}` as `kind.movie`)}
             </span>
           ))}
         </div>

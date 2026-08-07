@@ -8,10 +8,12 @@ import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
 import { BackButton } from "@/components/nav/back-button";
+import { AuthorRow } from "@/components/media/author-row";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
+import { loadMediaItemCredits, persistMovieCredits } from "@/lib/person-cache";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Star, Clock } from "lucide-react";
@@ -92,6 +94,19 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   const genres = detail.genres?.map((g) => g.name) ?? [];
   const year = formatYear(detail.release_date);
   const norm = normalizeTmdbItem(detail, "movie");
+
+  // Pull cast & crew from the local Credit cache. If the cache is
+  // empty (first visit, never indexed), kick off a one-shot ingest
+  // from TMDB in the background — render proceeds immediately with
+  // whatever credits are already in the local DB. The user sees an
+  // empty AuthorRow for the first request; the next request (or page
+  // reload) shows the populated row.
+  const credits = local ? await loadMediaItemCredits(local.id) : [];
+  if (credits.length === 0 && local) {
+    void persistMovieCredits(local.id, id).catch(() => {
+      /* swallow — best-effort ingest */
+    });
+  }
 
   return (
     <article className="space-y-8">
@@ -182,6 +197,20 @@ export default async function MovieDetailPage({ params }: { params: { id: string
           <h2 className="font-serif text-xl">{t("overview")}</h2>
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
+      )}
+
+      {/* Cast & Crew */}
+      {credits.length > 0 && (
+        <AuthorRow
+          credits={credits}
+          labels={{
+            sectionTitle: t("castAndCrew"),
+            director: t("director"),
+            actor: t("actor"),
+            writer: t("writer"),
+            more: t("more"),
+          }}
+        />
       )}
 
       <WatchProviders tmdbId={id} mediaType="movie" country={watchCountry} />
