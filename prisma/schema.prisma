@@ -126,6 +126,14 @@ model MediaItem {
   // JSON-encoded source-specific extras (AniList meanScore, OpenLibrary authors, etc.)
   metadata      String?
   cachedAt      DateTime @default(now())
+  // Local-first cache surface. `freshnessUntil` gates eager refresh; the
+  // dispatcher treats `freshnessUntil IS NULL` or `< now()` as stale.
+  freshnessUntil     DateTime?
+  bioFreshnessUntil  DateTime?
+  localPosterPath    String?
+  localBackdropPath  String?
+  posterDownloadedAt DateTime?
+  backdropDownloadedAt DateTime?
 
   watchHistory    WatchHistory[]
   ratings         Rating[]
@@ -142,7 +150,7 @@ model MediaItem {
   companyCredits  CompanyCredit[]
 
   @@unique([source, sourceId])
-  @@unique([tmdbId, mediaType])
+  @@index([tmdbId, mediaType])
   @@index([mediaType, popularity])
   @@index([mediaType, year])
   @@index([source, mediaType, popularity])

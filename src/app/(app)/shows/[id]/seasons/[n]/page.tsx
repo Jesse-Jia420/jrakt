@@ -3,12 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { tmdb } from "@/lib/tmdb";
-import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { EpisodeCard } from "@/components/shows/episode-card";
 import { SeasonActions } from "@/components/shows/season-actions";
-import { tmdbImage } from "@/lib/utils";
+import { tmdbImage, mediaImage } from "@/lib/utils";
+import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
 import { getLocale } from "next-intl/server";
@@ -26,16 +26,16 @@ export default async function SeasonPage({
   const seasonNumber = Number(params.n);
   if (!Number.isFinite(tvId) || !Number.isFinite(seasonNumber)) notFound();
 
-  // Fetch show detail first (we need the title for the header).
-  let showDetail;
-  try {
-    showDetail = await tmdb.tvDetail(tvId);
-  } catch {
-    notFound();
-  }
-  await cacheMediaItem(showDetail, "tv");
+  // Local-first: ensure the TV row is in the cache. On hit we read from
+  // the row; on miss the dispatcher fetches + caches and we use the
+  // metadata we already have. Either way no direct cacheMediaItem() call.
+  const showResult = await getOrFetchMediaItem("tmdb", String(tvId), "tv");
+  const local = showResult.item;
+  if (!local) notFound();
 
-  // Fetch the season episodes from TMDB.
+  // Season/episode data is always fetched fresh from TMDB — it isn't
+  // part of the local-first surface (changes weekly). The dispatcher's
+  // job is the show row, not its episodes.
   let season;
   try {
     season = await tmdb.tvSeason(tvId, seasonNumber);
@@ -44,7 +44,6 @@ export default async function SeasonPage({
   }
 
   const session = await auth();
-  const local = await findMediaItemByTmdb(tvId, "tv");
 
   // Load user's progress + ratings for this season.
   const watchedSet = new Set<string>();
@@ -81,7 +80,7 @@ export default async function SeasonPage({
   const allWatched = totalEpisodes > 0 && watchedCount === totalEpisodes;
   const highlightEp = searchParams.highlight ? Number(searchParams.highlight) : null;
 
-  const backdrop = tmdbImage(showDetail.backdrop_path, "w780");
+  const backdrop = mediaImage(local, "backdrop", "w780");
 
   return (
     <article className="space-y-8">
@@ -103,7 +102,7 @@ export default async function SeasonPage({
           <div>
             <p className="text-xs uppercase tracking-widest text-muted-foreground">
               <Link href={`/shows/${tvId}`} className="hover:text-foreground">
-                {showDetail.name}
+                {local.title}
               </Link>
             </p>
             <h1 className="mt-2 font-serif text-3xl leading-tight sm:text-4xl md:text-5xl">
