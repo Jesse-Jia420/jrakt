@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterPill } from "@/components/library/filter-pill";
 import { TrendingRow } from "@/components/library/trending-row";
 import Link from "next/link";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const revalidate = 3600;
 
@@ -82,6 +83,20 @@ export default async function ShowsBrowseView({
       const s = status.get(`${i.tmdbId}-${i.mediaType}`);
       return { ...i, inWatchlist: !!s?.inWatchlist, watched: !!s?.watched };
     });
+
+  // Fire-and-forget prewarm: cache every surfaced TV show so /shows/[id]
+  // renders from the local cache on the first click.
+  schedulePrewarm(
+    [
+      ...popularItems,
+      ...topItems,
+      ...onAirItems,
+      ...trendingItems,
+    ]
+      .filter((m) => m.tmdbId > 0)
+      .map((m) => ({ source: "tmdb" as const, sourceId: String(m.tmdbId), kind: "tv" as const })),
+    { concurrency: 4 }
+  );
 
   const matches = (it: PosterCardData, q: string) =>
     q.length === 0 || (it.title ?? "").toLowerCase().includes(q.toLowerCase());

@@ -14,6 +14,7 @@ import {
   type AniListMedia,
 } from "@/lib/sources/anilist";
 import Link from "next/link";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,14 @@ export default async function MangaBrowseView({
 
   const allIds = [...popularItems, ...topItems, ...trendingItems, ...searchResults].map((c) => c.anilistId);
   const status = await loadPersonalStatus(session?.user?.id, allIds);
+
+  // Fire-and-forget prewarm: cache every surfaced manga MediaItem.
+  schedulePrewarm(
+    [...popularItems, ...topItems, ...trendingItems, ...searchResults]
+      .filter((m) => m.anilistId > 0)
+      .map((m) => ({ source: "anilist" as const, sourceId: String(m.anilistId), kind: "manga" as const })),
+    { concurrency: 4 }
+  );
 
   return (
     <div className="space-y-10">

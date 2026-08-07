@@ -8,6 +8,7 @@ import { GamePosterGrid, type GameCard } from "@/components/games/game-poster-gr
 import { GamePosterCard } from "@/components/games/game-poster-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Link from "next/link";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,14 @@ export default async function GamesBrowseView({
   }
   const ids = [...popularGames, ...topGames, ...upcomingGames, ...trendingGames, ...results].map((game) =>
     String(game.id)
+  );
+
+  // Fire-and-forget prewarm: cache every surfaced game MediaItem.
+  schedulePrewarm(
+    [...popularGames, ...topGames, ...upcomingGames, ...trendingGames, ...results]
+      .filter((g) => g.id > 0)
+      .map((g) => ({ source: "igdb" as const, sourceId: String(g.id), kind: "game" as const })),
+    { concurrency: 4 }
   );
   const statuses = new Map<number, string>();
   if (session?.user?.id && ids.length) {

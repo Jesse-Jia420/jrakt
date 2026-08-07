@@ -16,6 +16,7 @@ import { tmdb } from "@/lib/tmdb";
 import { trending as anilistTrending, type AniListMedia } from "@/lib/sources/anilist";
 import { trending as olTrending, type OpenLibraryDoc } from "@/lib/sources/openlibrary";
 import { trending as igdbTrending, type IGDBGame } from "@/lib/sources/igdb";
+import { schedulePrewarm, type PrewarmItem } from "@/lib/prewarm";
 
 export const revalidate = 3600;
 
@@ -131,6 +132,20 @@ export default async function LibraryAllView() {
       []
     ),
   ]);
+
+  // Fire-and-forget prewarm: visiting the All tab caches each surfaced
+  // item (MediaItem + Credits + Persons for TMDB rows) so subsequent
+  // detail-page visits are instant. Limited to 60 items total, 4
+  // concurrent upstream calls.
+  const prewarmItems: PrewarmItem[] = [
+    ...movies.map((m) => ({ source: "tmdb" as const, sourceId: String(m.tmdbId), kind: "movie" as const })),
+    ...tv.map((m) => ({ source: "tmdb" as const, sourceId: String(m.tmdbId), kind: "tv" as const })),
+    ...anime.map((a) => ({ source: "anilist" as const, sourceId: String(a.anilistId), kind: "anime" as const })),
+    ...manga.map((a) => ({ source: "anilist" as const, sourceId: String(a.anilistId), kind: "manga" as const })),
+    ...books.map((b) => ({ source: "openlibrary" as const, sourceId: b.sourceId, kind: "book" as const })),
+    ...games.map((g) => ({ source: "igdb" as const, sourceId: String(g.igdbId), kind: "game" as const })),
+  ].filter((it) => it.sourceId);
+  schedulePrewarm(prewarmItems, { concurrency: 4 });
 
   return (
     <div className="space-y-8">
