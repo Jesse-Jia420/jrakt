@@ -15,11 +15,6 @@ interface AuthorRowProps {
   };
 }
 
-interface AvatarGroup {
-  role: CreditRow["role"];
-  items: CreditRow[];
-}
-
 const ROLE_RANK: Record<CreditRow["role"], number> = {
   director: 0,
   writer: 1,
@@ -29,19 +24,14 @@ const ROLE_RANK: Record<CreditRow["role"], number> = {
   other: 5,
 };
 
-function groupCredits(credits: CreditRow[]): AvatarGroup[] {
-  const buckets = new Map<CreditRow["role"], CreditRow[]>();
-  for (const c of credits) {
-    let list = buckets.get(c.role);
-    if (!list) {
-      list = [];
-      buckets.set(c.role, list);
-    }
-    list.push(c);
-  }
-  return Array.from(buckets.entries())
-    .sort(([a], [b]) => ROLE_RANK[a] - ROLE_RANK[b])
-    .map(([role, items]) => ({ role, items }));
+/**
+ * Order credits as a single stream: directors → writers → actors →
+ * producers → composers → other. Within a role, the order from
+ * `persistMovieCredits` / `persistTvCredits` is preserved (billing
+ * order, with credits-by-season merged for TV).
+ */
+function flattenCredits(credits: CreditRow[]): CreditRow[] {
+  return [...credits].sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role]);
 }
 
 function avatarHref(c: CreditRow): string {
@@ -74,68 +64,80 @@ function roleLabel(role: CreditRow["role"], labels: AuthorRowProps["labels"]): s
 }
 
 /**
- * Render the cast/crew of a media item as horizontally scrollable
- * circular avatars, grouped by role (directors, then writers, then
- * actors). Each avatar links to the corresponding /people/[source]/[id]
- * page.
+ * Short role badge rendered under each avatar so the user can tell what
+ * job the person did (导演 / 编剧 / 演员). For actors, the badge
+ * gracefully defers to the character name (since that's more
+ * recognizable to readers than the bare role).
+ */
+function subtitleFor(c: CreditRow, labels: AuthorRowProps["labels"]): string | null {
+  if (c.role === "actor") return c.characterName || labels.actor;
+  if (c.role === "director") return labels.director;
+  if (c.role === "writer") return labels.writer;
+  return null;
+}
+
+/**
+ * Render the cast/crew of a media item as a SINGLE horizontally
+ * scrollable row. From left to right: directors → writers → actors.
+ * Each avatar links to the corresponding /people/[source]/[id] page
+ * and shows a tiny role / character subtitle underneath.
  */
 export function AuthorRow({ credits, labels }: AuthorRowProps) {
-  const groups = groupCredits(credits);
-  if (groups.length === 0) return null;
+  const items = flattenCredits(credits);
+  if (items.length === 0) return null;
+
+  // Cap the visible avatars so the row stays focused; the "more" pill
+  // signals overflow.
+  const MAX_VISIBLE = 30;
+  const visible = items.slice(0, MAX_VISIBLE);
+  const overflow = items.length - visible.length;
 
   return (
     <section data-author-row aria-label={labels.sectionTitle}>
       <h2 className="font-serif text-xl">{labels.sectionTitle}</h2>
-      <div className="mt-3 space-y-4">
-        {groups.map((g) => (
-          <div key={g.role}>
-            <p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">
-              {roleLabel(g.role, labels)}
-            </p>
-            <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-              {g.items.slice(0, 24).map((c) => {
-                const href = avatarHref(c);
-                const url = avatarUrl(c);
-                return (
-                  <Link
-                    key={`${c.personId}-${c.role}`}
-                    href={href}
-                    className="group flex w-20 shrink-0 flex-col items-center text-center"
-                  >
-                    <span className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-white/10 transition group-hover:ring-primary/50">
-                      {url ? (
-                        <Image
-                          src={url}
-                          alt={c.name}
-                          fill
-                          sizes="64px"
-                          className="object-cover"
-                        />
-                      ) : (
-                        <span className="font-serif text-lg text-muted-foreground">
-                          {avatarFallback(c.name)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-1.5 line-clamp-2 text-xs leading-tight text-foreground/90 group-hover:text-primary">
-                      {c.name}
-                    </span>
-                    {c.role === "actor" && c.characterName ? (
-                      <span className="line-clamp-1 text-[10px] italic text-muted-foreground">
-                        {c.characterName}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-              {g.items.length > 24 ? (
-                <span className="flex w-16 shrink-0 items-center justify-center text-xs text-muted-foreground">
-                  {labels.more}
+      <div className="-mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+        {visible.map((c) => {
+          const href = avatarHref(c);
+          const url = avatarUrl(c);
+          const subtitle = subtitleFor(c, labels);
+          return (
+            <Link
+              key={`${c.personId}-${c.role}`}
+              href={href}
+              data-author-role={c.role}
+              className="group flex w-20 shrink-0 flex-col items-center text-center"
+            >
+              <span className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-white/10 transition group-hover:ring-primary/50">
+                {url ? (
+                  <Image
+                    src={url}
+                    alt={c.name}
+                    fill
+                    sizes="64px"
+                    className="object-cover"
+                  />
+                ) : (
+                  <span className="font-serif text-lg text-muted-foreground">
+                    {avatarFallback(c.name)}
+                  </span>
+                )}
+              </span>
+              <span className="mt-1.5 line-clamp-2 text-xs leading-tight text-foreground/90 group-hover:text-primary">
+                {c.name}
+              </span>
+              {subtitle ? (
+                <span className="line-clamp-1 text-[10px] text-muted-foreground">
+                  {subtitle}
                 </span>
               ) : null}
-            </div>
-          </div>
-        ))}
+            </Link>
+          );
+        })}
+        {overflow > 0 ? (
+          <span className="flex w-16 shrink-0 items-center justify-center text-xs text-muted-foreground">
+            {labels.more}
+          </span>
+        ) : null}
       </div>
     </section>
   );

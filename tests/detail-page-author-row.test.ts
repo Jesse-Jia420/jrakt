@@ -96,4 +96,26 @@ describe("detail page author row", () => {
     expect(tmdb).toMatch(/tvCredits:/);
     expect(tmdb).toMatch(/aggregate_credits/);
   });
+
+  it("AuthorRow renders directors → writers → actors in ONE horizontally scrollable row", () => {
+    const src = readFileSync(
+      join(root, "src/components/media/author-row.tsx"),
+      "utf8"
+    );
+    // Single scrollable strip: one overflow-x-auto container.
+    expect(src).toMatch(/overflow-x-auto/);
+    expect((src.match(/overflow-x-auto/g) || []).length).toBe(1);
+    // The old per-role grouping helper is gone.
+    expect(src).not.toMatch(/function\s+groupCredits/);
+    expect(src).not.toMatch(/AvatarGroup/);
+    // The flatten helper orders directors before writers before actors.
+    expect(src).toMatch(/ROLE_RANK\[a\.role\]\s*-\s*ROLE_RANK\[b\.role\]/);
+    expect(src).toMatch(/director:\s*0/);
+    expect(src).toMatch(/writer:\s*1/);
+    expect(src).toMatch(/actor:\s*2/);
+    // Each avatar renders a role tag for non-actor roles so the user
+    // can tell what job they did in the unified row.
+    expect(src).toMatch(/subtitleFor/);
+    expect(src).toMatch(/data-author-role/);
+  });
 });
