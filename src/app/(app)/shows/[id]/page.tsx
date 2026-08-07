@@ -14,7 +14,7 @@ import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { DEFAULT_STATUS, isStatus } from "@/lib/status";
-import { loadMediaItemCredits, persistMovieCredits } from "@/lib/person-cache";
+import { loadMediaItemCredits, persistTvCredits } from "@/lib/person-cache";
 import { getTranslations } from "next-intl/server";
 import { Star, Tv, ChevronRight, Play } from "lucide-react";
 
@@ -144,11 +144,22 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   const norm = normalizeTmdbItem(detail, "tv");
 
   // Pull cast & crew from local Credit cache; lazily ingest on miss.
+  // We use `waitUntil` (when available) so the ingest survives the
+  // response stream; otherwise it falls back to a fire-and-forget.
   const credits = local ? await loadMediaItemCredits(local.id) : [];
   if (credits.length === 0 && local) {
-    void persistMovieCredits(local.id, id).catch(() => {
+    const ingestPromise = persistTvCredits(local.id, id).catch(() => {
       /* swallow — best-effort ingest */
     });
+    // `unstable_after` keeps the promise alive past the response in
+    // Next 14 server components. Falls through silently on older runtimes.
+    try {
+      const after = (globalThis as { unstable_after?: (cb: () => Promise<unknown>) => void }).unstable_after;
+      if (typeof after === "function") after(() => ingestPromise);
+      else void ingestPromise;
+    } catch {
+      void ingestPromise;
+    }
   }
 
   return (

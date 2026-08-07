@@ -185,6 +185,20 @@ export const tmdb = {
       revalidate: 86400,
       tags: [`tmdb:tv:${id}`],
     }),
+  /**
+   * TMDB /tv/{id}/aggregate_credits — full cast + crew across all
+   * seasons. Used by `persistTvCredits` to populate the local Credit
+   * cache so the AuthorRow on `/shows/[id]` has something to render.
+   */
+  tvCredits: (id: number) =>
+    tmdbFetch<{
+      id: number;
+      cast: { id: number; name: string; original_name: string; character: string; order: number; profile_path: string | null }[];
+      crew: { id: number; name: string; original_name: string; job: string; department: string; profile_path: string | null }[];
+    }>(`/tv/${id}/aggregate_credits`, undefined, {
+      revalidate: 86400 * 7,
+      tags: [`tmdb:tv:${id}:aggregate_credits`],
+    }),
   tvSeason: (tvId: number, seasonNumber: number) =>
     tmdbFetch<TmdbSeason>(`/tv/${tvId}/season/${seasonNumber}`, undefined, {
       revalidate: 86400 * 7, // 7 days — season data rarely changes

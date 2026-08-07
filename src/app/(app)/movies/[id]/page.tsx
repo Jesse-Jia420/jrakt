@@ -103,9 +103,17 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   // reload) shows the populated row.
   const credits = local ? await loadMediaItemCredits(local.id) : [];
   if (credits.length === 0 && local) {
-    void persistMovieCredits(local.id, id).catch(() => {
+    const ingestPromise = persistMovieCredits(local.id, id).catch(() => {
       /* swallow — best-effort ingest */
     });
+    // Keep the promise alive past the response via Next's `unstable_after`.
+    try {
+      const after = (globalThis as { unstable_after?: (cb: () => Promise<unknown>) => void }).unstable_after;
+      if (typeof after === "function") after(() => ingestPromise);
+      else void ingestPromise;
+    } catch {
+      void ingestPromise;
+    }
   }
 
   return (

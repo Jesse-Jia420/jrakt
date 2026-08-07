@@ -532,6 +532,165 @@ export async function persistMovieCredits(
 }
 
 /**
+ * Materialize credits for a TV show into the local cache.
+ *
+ * Mirrors `persistMovieCredits` but pulls from `/tv/{id}/aggregate_credits`
+ * instead of `/movie/{id}/credits`. Aggregate credits dedup the same
+ * person across multiple episodes / seasons (so Kit Harington for Game
+ * of Thrones appears once even though he's in 30+ episodes).
+ *
+ * Idempotent — calling twice yields the same final state.
+ *
+ * `mediaItemId` must already point at a persisted MediaItem row with
+ * mediaType "tv".
+ */
+export async function persistTvCredits(
+  mediaItemId: string,
+  tmdbId: number
+): Promise<void> {
+  const detail = await tmdb.tvCredits(tmdbId);
+  const crew = ((detail as { crew?: TmdbCreditCrew[] }).crew ?? []).filter(
+    Boolean
+  ) as TmdbCreditCrew[];
+  const cast = ((detail as { cast?: TmdbCreditCast[] }).cast ?? []).filter(
+    Boolean
+  ) as TmdbCreditCast[];
+
+  // 1. Filter crew to roles we care about for the author strip:
+  //    Creator, Director, Writer, Screenplay, Story, Novel.
+  const wantedCrewJobs = new Set<string>([
+    "Director",
+    "Writer",
+    "Screenplay",
+    "Story",
+    "Novel",
+    "Creator",
+    "Showrunner",
+  ]);
+
+  const roleMap: Record<string, string> = {
+    Director: "director",
+    Creator: "creator",
+    Showrunner: "creator",
+    Writer: "writer",
+    Screenplay: "writer",
+    Story: "writer",
+    Novel: "writer",
+  };
+
+  // 2. Aggregate crew by person — aggregate_credits lists a person
+  //    multiple times if they wore multiple hats. We collapse to one
+  //    Credit row per (person, role) for the show as a whole.
+  const personIdsToUpsert = new Map<
+    string,
+    { tmdbId: number; name: string; knownForDepartment: string }
+  >();
+
+  for (const c of crew) {
+    if (!c.id || !wantedCrewJobs.has(c.job ?? "")) continue;
+    personIdsToUpsert.set(`tmdb:${c.id}`, {
+      tmdbId: c.id,
+      name: c.name ?? "Unknown",
+      knownForDepartment: c.department ?? "Writing",
+    });
+  }
+
+  // 3. Top-billed cast (aggregate_credits already collapses
+  //    recurring roles into one entry per character/actor).
+  const sortedCast = [...cast].sort(
+    (a, b) => (a.order ?? 999) - (b.order ?? 999)
+  );
+  const mainCast = sortedCast.slice(0, 10);
+  for (const a of mainCast) {
+    if (!a.id) continue;
+    personIdsToUpsert.set(`tmdb:${a.id}`, {
+      tmdbId: a.id,
+      name: a.name ?? "Unknown",
+      knownForDepartment: "Acting",
+    });
+  }
+
+  if (personIdsToUpsert.size === 0) return;
+
+  await upsertTmdbPersonShallow(
+    Array.from(personIdsToUpsert.values()).map((p) => ({
+      id: p.tmdbId,
+      name: p.name,
+      known_for_department: p.knownForDepartment,
+      profile_path: null,
+    }))
+  );
+
+  // 4. Resolve person local ids once.
+  const tmdbIds = Array.from(personIdsToUpsert.keys()).map((k) =>
+    Number(k.replace(/^tmdb:/, ""))
+  );
+  const personRows = await prisma.person.findMany({
+    where: { source: "tmdb", sourceId: { in: tmdbIds.map(String) } },
+    select: { id: true, sourceId: true },
+  });
+  const personIdByTmdb = new Map<string, string>();
+  for (const p of personRows) personIdByTmdb.set(p.sourceId, p.id);
+
+  // 5. Write crew credits (one per (person, role)).
+  for (const c of crew) {
+    if (!c.id || !wantedCrewJobs.has(c.job ?? "")) continue;
+    const role = roleMap[c.job ?? ""] ?? "other";
+    const personId = personIdByTmdb.get(String(c.id));
+    if (!personId) continue;
+    await prisma.credit.upsert({
+      where: {
+        personId_mediaItemId_role_sourceCreditId: {
+          personId,
+          mediaItemId,
+          role,
+          sourceCreditId: c.credit_id ?? "",
+        },
+      },
+      create: {
+        personId,
+        mediaItemId,
+        role,
+        sourceCreditId: c.credit_id ?? null,
+        mediaItemType: "tv",
+        orderIndex: 0,
+      },
+      update: {},
+    });
+  }
+
+  // 6. Write cast credits.
+  for (const a of mainCast) {
+    if (!a.id) continue;
+    const personId = personIdByTmdb.get(String(a.id));
+    if (!personId) continue;
+    await prisma.credit.upsert({
+      where: {
+        personId_mediaItemId_role_sourceCreditId: {
+          personId,
+          mediaItemId,
+          role: "actor",
+          sourceCreditId: a.credit_id ?? "",
+        },
+      },
+      create: {
+        personId,
+        mediaItemId,
+        role: "actor",
+        characterName: a.character ?? null,
+        sourceCreditId: a.credit_id ?? null,
+        mediaItemType: "tv",
+        orderIndex: a.order ?? 0,
+      },
+      update: {
+        characterName: a.character ?? null,
+        orderIndex: a.order ?? 0,
+      },
+    });
+  }
+}
+
+/**
  * Load the people strip for a given media item. Used by detail pages.
  *
  * Returns the union of distinct (person, role) pairs, sorted so that

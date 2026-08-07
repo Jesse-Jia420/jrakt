@@ -76,4 +76,24 @@ describe("detail page author row", () => {
     // namespace that doesn't exist.
     expect(src).toMatch(/tc\(`kind\.\$\{mt\}/);
   });
+
+  it("/shows/[id] uses persistTvCredits (not the movie variant)", () => {
+    const src = readFileSync(
+      join(root, "src/app/(app)/shows/[id]/page.tsx"),
+      "utf8"
+    );
+    expect(src).toMatch(/persistTvCredits/);
+    expect(src).not.toMatch(/persistMovieCredits/);
+  });
+
+  it("person-cache exposes persistTvCredits and tmdb exposes tvCredits", () => {
+    const cache = readFileSync(
+      join(root, "src/lib/person-cache.ts"),
+      "utf8"
+    );
+    const tmdb = readFileSync(join(root, "src/lib/tmdb.ts"), "utf8");
+    expect(cache).toMatch(/export\s+async\s+function\s+persistTvCredits/);
+    expect(tmdb).toMatch(/tvCredits:/);
+    expect(tmdb).toMatch(/aggregate_credits/);
+  });
 });
