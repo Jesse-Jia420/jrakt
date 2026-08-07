@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterPill } from "@/components/library/filter-pill";
 import { TrendingRow } from "@/components/library/trending-row";
 import Link from "next/link";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const revalidate = 3600;
 
@@ -119,6 +120,21 @@ export default async function MoviesBrowseView({
     ...classicsItems,
     ...trendingItems,
   ]);
+
+  // Fire-and-forget prewarm: cache every surfaced movie (MediaItem +
+  // Director/Writer cast) so the detail pages render instantly on click.
+  schedulePrewarm(
+    [
+      ...popularItems,
+      ...topItems,
+      ...upcomingItems,
+      ...classicsItems,
+      ...trendingItems,
+    ]
+      .filter((m) => m.tmdbId > 0)
+      .map((m) => ({ source: "tmdb" as const, sourceId: String(m.tmdbId), kind: "movie" as const })),
+    { concurrency: 4 }
+  );
   const decorate = (arr: PosterCardData[]) =>
     arr.map((i) => {
       const s = status.get(`${i.tmdbId}-${i.mediaType}`);

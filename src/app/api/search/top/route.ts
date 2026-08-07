@@ -5,6 +5,7 @@ import { tmdbImage } from "@/lib/utils";
 import * as anilist from "@/lib/sources/anilist";
 import * as igdb from "@/lib/sources/igdb";
 import * as openlibrary from "@/lib/sources/openlibrary";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,10 @@ export async function GET(req: Request) {
     groupOrEmpty("book", bookRes, limit),
     groupOrEmpty("game", gameRes, limit),
   ];
+
+  // Prewarm: the "top" endpoint is the default render on /search, so
+  // cache every surfaced item so its detail page is instant on click.
+  schedulePrewarm(buildTopPrewarm(groups), { concurrency: 4 });
 
   return NextResponse.json({
     query: "",
@@ -209,4 +214,40 @@ function groupOrEmpty(
     label: mediaType,
     items: res.status === "fulfilled" ? res.value.slice(0, limit) : [],
   };
+}
+
+function buildTopPrewarm(
+  groups: Group[]
+): {
+  source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+  sourceId: string;
+  kind: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+}[] {
+  const out: {
+    source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+    sourceId: string;
+    kind: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  }[] = [];
+  for (const g of groups) {
+    for (const it of g.items) {
+      if (it.source === "tmdb") {
+        out.push({
+          source: "tmdb",
+          sourceId: it.sourceId,
+          kind: g.mediaType === "tv" ? "tv" : "movie",
+        });
+      } else if (it.source === "anilist") {
+        out.push({
+          source: "anilist",
+          sourceId: it.sourceId,
+          kind: g.mediaType === "manga" ? "manga" : "anime",
+        });
+      } else if (it.source === "openlibrary") {
+        out.push({ source: "openlibrary", sourceId: it.sourceId, kind: "book" });
+      } else if (it.source === "igdb") {
+        out.push({ source: "igdb", sourceId: it.sourceId, kind: "game" });
+      }
+    }
+  }
+  return out;
 }

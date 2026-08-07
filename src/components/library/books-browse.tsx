@@ -13,6 +13,7 @@ import {
   type OpenLibraryDoc,
 } from "@/lib/sources/openlibrary";
 import Link from "next/link";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +102,14 @@ export default async function BooksBrowseView({
 
   const allIds = [...popularItems, ...trendingItems, ...searchResults].map((c) => c.sourceId);
   const status = await loadPersonalStatus(session?.user?.id, allIds);
+
+  // Fire-and-forget prewarm: cache every surfaced book MediaItem.
+  schedulePrewarm(
+    [...popularItems, ...trendingItems, ...searchResults]
+      .filter((b) => !!b.sourceId)
+      .map((b) => ({ source: "openlibrary" as const, sourceId: b.sourceId, kind: "book" as const })),
+    { concurrency: 4 }
+  );
 
   return (
     <div className="space-y-10">

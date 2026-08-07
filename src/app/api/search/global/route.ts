@@ -12,6 +12,7 @@ import {
   upsertAniListStaff,
   upsertOpenLibraryAuthor,
 } from "@/lib/person-cache";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const dynamic = "force-dynamic";
 
@@ -280,6 +281,11 @@ export async function GET(req: Request) {
     groupOrEmpty("game", gameMerged, limit),
     groupOrEmpty("music", musicItems, limit),
   ];
+
+  // Prewarm: cache the surfaced media items (and their credits) so the
+  // detail page renders from the local DB on the first click. Best-effort,
+  // deduped, bounded concurrency.
+  schedulePrewarm(buildSearchPrewarm(groups), { concurrency: 4 });
 
   return NextResponse.json({
     query: trimmed,
@@ -714,6 +720,46 @@ function groupOrEmpty(
     label: mediaType,
     items: items.slice(0, limit),
   };
+}
+
+/**
+ * Walk the assembled search groups and convert each surfaced item into
+ * a `PrewarmItem` for the cache layer. Music items (iTunes) are skipped
+ * because we don't track music yet. People are skipped here — they're
+ * persisted by `persistSearchPeople` above.
+ */
+function buildSearchPrewarm(
+  groups: Group[]
+): { source: "tmdb" | "anilist" | "openlibrary" | "igdb"; sourceId: string; kind: "movie" | "tv" | "anime" | "manga" | "book" | "game" }[] {
+  const out: {
+    source: "tmdb" | "anilist" | "openlibrary" | "igdb";
+    sourceId: string;
+    kind: "movie" | "tv" | "anime" | "manga" | "book" | "game";
+  }[] = [];
+  for (const g of groups) {
+    if (g.mediaType === "person" || g.mediaType === "music") continue;
+    for (const it of g.items) {
+      if (it.source === "itunes") continue;
+      if (it.source === "tmdb") {
+        if (g.mediaType === "movie") {
+          out.push({ source: "tmdb", sourceId: it.sourceId, kind: "movie" });
+        } else if (g.mediaType === "tv") {
+          out.push({ source: "tmdb", sourceId: it.sourceId, kind: "tv" });
+        }
+      } else if (it.source === "anilist") {
+        if (g.mediaType === "anime") {
+          out.push({ source: "anilist", sourceId: it.sourceId, kind: "anime" });
+        } else if (g.mediaType === "manga") {
+          out.push({ source: "anilist", sourceId: it.sourceId, kind: "manga" });
+        }
+      } else if (it.source === "openlibrary" && g.mediaType === "book") {
+        out.push({ source: "openlibrary", sourceId: it.sourceId, kind: "book" });
+      } else if (it.source === "igdb" && g.mediaType === "game") {
+        out.push({ source: "igdb", sourceId: it.sourceId, kind: "game" });
+      }
+    }
+  }
+  return out;
 }
 
 function dedupe(items: ItemBase[], limit: number): ItemBase[] {

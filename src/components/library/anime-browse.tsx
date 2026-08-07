@@ -16,6 +16,7 @@ import {
 import { AnimePosterGrid, AnimePosterCard, type AniCard } from "@/components/anime/anime-poster-grid";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import Link from "next/link";
+import { schedulePrewarm } from "@/lib/prewarm";
 
 export const dynamic = "force-dynamic";
 
@@ -109,6 +110,20 @@ export default async function AnimeBrowseView({
     ...searchResults,
   ].map((c) => c.anilistId);
   const status = await loadPersonalStatus(session?.user?.id, allIds);
+
+  // Fire-and-forget prewarm: cache every surfaced anime MediaItem.
+  schedulePrewarm(
+    [
+      ...popularItems,
+      ...topItems,
+      ...seasonalItems,
+      ...trendingItems,
+      ...searchResults,
+    ]
+      .filter((a) => a.anilistId > 0)
+      .map((a) => ({ source: "anilist" as const, sourceId: String(a.anilistId), kind: "anime" as const })),
+    { concurrency: 4 }
+  );
 
   return (
     <div className="space-y-10">
