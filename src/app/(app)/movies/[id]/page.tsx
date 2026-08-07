@@ -7,7 +7,6 @@ import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { StatusPill } from "@/components/media/status-pill";
-import { BackButton } from "@/components/nav/back-button";
 import { AuthorRow } from "@/components/media/author-row";
 import { cacheMediaItem, findMediaItemByTmdb } from "@/lib/media";
 import { isInDefaultList } from "@/lib/default-lists";
@@ -118,9 +117,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
 
   return (
     <article className="space-y-8">
-      <div className="sticky top-2 z-10 -mx-1">
-        <BackButton fallbackHref="/library?type=movie" />
-      </div>
       {/* Hero */}
       <div className="relative -mx-4 sm:mx-0 sm:rounded-lg">
         {backdrop && (

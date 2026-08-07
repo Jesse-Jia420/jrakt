@@ -8,7 +8,6 @@ import { cacheMangaItem } from "@/app/(app)/manga/actions";
 import { MangaActions } from "@/components/manga/manga-actions";
 import { MangaProgressPanel } from "@/components/manga/manga-progress-panel";
 import { isInDefaultList } from "@/lib/default-lists";
-import { BackButton } from "@/components/nav/back-button";
 
 export const dynamic = "force-dynamic";
 
@@ -75,9 +74,6 @@ export default async function MangaDetailPage({ params }: { params: { id: string
 
   return (
     <article className="space-y-8">
-      <div className="sticky top-2 z-10 -mx-1">
-        <BackButton fallbackHref="/library?type=manga" />
-      </div>
       <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg">
         {normalized.backdropPath && (
           <div className="absolute inset-0">

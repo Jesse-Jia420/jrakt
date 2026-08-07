@@ -4,6 +4,7 @@ import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
 import { GlobalSearchBar } from "@/components/search/global-search-bar";
 import { BottomTabs } from "@/components/nav/bottom-tabs";
+import { GlobalBackButton } from "@/components/nav/global-back-button";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { JellyfinStatusPill } from "@/components/jellyfin/jellyfin-status-pill";
 import { getTranslations } from "next-intl/server";
@@ -109,6 +110,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
         <BottomTabs />
         <GlobalSearchBar />
+        <GlobalBackButton />
       </div>
     </Providers>
   );

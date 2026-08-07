@@ -95,9 +95,10 @@ export function GlobalSearchBar() {
         // Mobile idle: float above the bottom tabs.
         !isActive &&
           "bottom-[calc(env(safe-area-inset-bottom)+72px)] px-2 md:hidden",
-        // Mobile active: dock into the bottom footer, full-width.
+        // Mobile active: dock into the bottom footer, with a left gutter
+        // for the global back button so they sit side-by-side.
         isActive &&
-          "bottom-[env(safe-area-inset-bottom)] md:bottom-4",
+          "bottom-[env(safe-area-inset-bottom)] pl-[3.75rem] pr-2 md:pl-0 md:pr-2 md:bottom-4",
         // Desktop: floating bottom-right when idle, centered wider pill when active.
         !isActive && "md:left-auto md:right-4 md:bottom-4 md:w-[28rem] md:px-0",
         isActive && "md:left-1/2 md:right-auto md:w-[36rem] md:-translate-x-1/2"

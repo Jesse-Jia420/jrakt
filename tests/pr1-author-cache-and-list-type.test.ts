@@ -45,41 +45,28 @@ describe("PR-1 author cache + list type", () => {
     expect(persistBlock).toMatch(/Writer|Screenplay/);
   });
 
-  it("BackButton is wired into every detail page", () => {
-    const movies = readFileSync(
-      resolve(__dirname, "../src/app/(app)/movies/[id]/page.tsx"),
+  it("BackButton is unified globally, not per detail page", () => {
+    const layout = readFileSync(
+      resolve(__dirname, "../src/app/(app)/layout.tsx"),
       "utf8"
     );
-    const shows = readFileSync(
-      resolve(__dirname, "../src/app/(app)/shows/[id]/page.tsx"),
-      "utf8"
-    );
-    const anime = readFileSync(
-      resolve(__dirname, "../src/app/(app)/anime/[id]/page.tsx"),
-      "utf8"
-    );
-    const manga = readFileSync(
-      resolve(__dirname, "../src/app/(app)/manga/[id]/page.tsx"),
-      "utf8"
-    );
-    const books = readFileSync(
-      resolve(__dirname, "../src/app/(app)/books/[id]/page.tsx"),
-      "utf8"
-    );
-    const games = readFileSync(
-      resolve(__dirname, "../src/app/(app)/games/[id]/page.tsx"),
-      "utf8"
-    );
-    for (const [name, src] of [
-      ["movies", movies],
-      ["shows", shows],
-      ["anime", anime],
-      ["manga", manga],
-      ["books", books],
-      ["games", games],
-    ] as const) {
-      expect(src, `${name} must import BackButton`).toContain("BackButton");
-      expect(src, `${name} must render BackButton`).toMatch(/<BackButton /);
+    expect(layout, "layout must mount GlobalBackButton").toContain("GlobalBackButton");
+    // Every detail page used to import & render the legacy BackButton. Now
+    // they don't, since the back affordance is unified in the layout.
+    const pages = [
+      "src/app/(app)/movies/[id]/page.tsx",
+      "src/app/(app)/shows/[id]/page.tsx",
+      "src/app/(app)/anime/[id]/page.tsx",
+      "src/app/(app)/manga/[id]/page.tsx",
+      "src/app/(app)/books/[id]/page.tsx",
+      "src/app/(app)/games/[id]/page.tsx",
+    ] as const;
+    for (const rel of pages) {
+      const src = readFileSync(resolve(__dirname, "..", rel), "utf8");
+      expect(src, `${rel} must not import legacy BackButton`).not.toContain(
+        'from "@/components/nav/back-button"'
+      );
+      expect(src, `${rel} must not render <BackButton`).not.toMatch(/<BackButton\b/);
     }
   });
 
