@@ -7,7 +7,6 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
-import { StatusPill } from "@/components/media/status-pill";
 import { AuthorRow } from "@/components/media/author-row";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
@@ -223,14 +222,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
                   rating={rating}
                   review={review}
                 />
-                <div>
-                  <StatusPill
-                    tmdbId={id}
-                    mediaType="tv"
-                    current={status}
-                    scope="show"
-                  />
-                </div>
               </div>
             ) : (
               <p className="mt-6 text-sm text-muted-foreground">

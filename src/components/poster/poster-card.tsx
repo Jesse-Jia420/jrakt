@@ -4,7 +4,6 @@ import Link from "next/link";
 import { Star, Plus, Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn, formatYear, mediaImage } from "@/lib/utils";
-import { StatusPill } from "@/components/media/status-pill";
 import type { Status } from "@/lib/status";
 
 export interface PosterCardData {
@@ -60,22 +59,6 @@ export function PosterCard({
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-4 text-center text-xs text-muted-foreground">
             {item.title}
-          </div>
-        )}
-
-        {/* Status pill (mobile + desktop) */}
-        {showStatus && item.status && (
-          <div className="absolute left-1.5 top-1.5">
-            {/* Wrap in span so the Link's prefetch doesn't swallow the click */}
-            <span onClick={(e) => e.stopPropagation()} className="inline-block">
-              <StatusPill
-                tmdbId={item.tmdbId}
-                mediaType={item.mediaType}
-                current={item.status}
-                scope={item.mediaType === "tv" ? "show" : "movie"}
-                size="sm"
-              />
-            </span>
           </div>
         )}
 
