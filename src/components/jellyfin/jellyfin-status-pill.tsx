@@ -191,7 +191,20 @@ function SessionText({
  */
 export function JellyfinStatusPill() {
   const tSettings = useTranslations("settings.jellyfin");
+  // `settings.jellyfin` does not own the brand label — the "Jellyfin"
+  // string lives directly under `settings.jellyfin`, so we resolve it
+  // through `settings` here. Without this, the pill would render the
+  // raw key path `settings.jellyfin.jellyfin` when no connection is
+  // configured or when the featured-session row is empty.
+  const tSettingsRoot = useTranslations("settings");
   const tCommon = useTranslations("common");
+  const brandLabel = (() => {
+    try {
+      return tSettingsRoot("jellyfin");
+    } catch {
+      return "Jellyfin";
+    }
+  })();
   const [conn, setConn] = React.useState<JellyfinConnection | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen] = React.useState(false);
@@ -299,7 +312,7 @@ export function JellyfinStatusPill() {
         >
           <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
           <Activity className="h-3 w-3 text-muted-foreground" />
-          <span className="font-medium">{tSettings("jellyfin")}</span>
+          <span className="font-medium">{brandLabel}</span>
           <span className="text-muted-foreground">·</span>
           <span className="text-muted-foreground">
             {tSettings("jellyfinPillInactive")}
@@ -353,7 +366,7 @@ export function JellyfinStatusPill() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label={tSettings("jellyfin")}
+        aria-label={brandLabel}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full bg-card/70 px-2.5 py-1 text-xs ring-1 ring-inset transition hover:bg-card",
           styles.ring,
@@ -366,7 +379,7 @@ export function JellyfinStatusPill() {
           <>
             <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />
             <Icon tone={tone} />
-            <span className="font-medium">{tSettings("jellyfin")}</span>
+            <span className="font-medium">{brandLabel}</span>
             {conn.lastSyncSessions > 0 && tone === "ok" ? (
               <span className="ml-1 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                 +{conn.lastSyncSessions}
@@ -378,7 +391,7 @@ export function JellyfinStatusPill() {
       {open ? (
         <div
           role="dialog"
-          aria-label={tSettings("jellyfin")}
+          aria-label={brandLabel}
           className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-border bg-card p-3 text-foreground shadow-xl ring-1 ring-black/5"
         >
           {sessions.length > 0 ? (

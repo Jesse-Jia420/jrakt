@@ -11,7 +11,6 @@ import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
-import { DEFAULT_STATUS, isStatus } from "@/lib/status";
 import { loadMediaItemCredits, persistMovieCredits } from "@/lib/person-cache";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -50,10 +49,9 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let review: string | null = null;
   let note: string | null = null;
   let watchCountry = "US";
-  let status = DEFAULT_STATUS;
 
   if (session?.user?.id) {
-    const [inDefault, hist, rate, rev, user, mediaNote, override, recentHist] = await Promise.all([
+    const [inDefault, hist, rate, rev, user, mediaNote] = await Promise.all([
       isInDefaultList({ userId: session.user.id, kind: "movie", mediaItemId: local.id }),
       prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
@@ -72,14 +70,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       prisma.mediaItemNote.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
-      prisma.showStatus.findUnique({
-        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
-      }),
-      prisma.watchHistory.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-        orderBy: { watchedAt: "desc" },
-        select: { status: true },
-      }),
     ]);
     inWatchlist = inDefault;
     watched = !!hist;
@@ -87,11 +77,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
-    if (override && isStatus(override.status)) {
-      status = override.status;
-    } else if (recentHist && isStatus(recentHist.status)) {
-      status = recentHist.status;
-    }
   }
 
   // Image URLs — prefer the local-first resolver (poster+backdrop cached

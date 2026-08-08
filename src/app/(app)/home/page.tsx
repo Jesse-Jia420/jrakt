@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
 import {
@@ -12,6 +13,7 @@ import { getUnifiedFeed, getUnifiedUpNext } from "@/lib/feed";
 import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { getDirectorCompletions } from "@/lib/director-completion";
 import { backfillUserMovieCredits } from "@/lib/completion";
+import { computeStats } from "@/lib/stats";
 import { tmdbImage } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 
@@ -75,14 +77,50 @@ export default async function HomePage({
     });
   }
 
-  const [upNextRaw, feedRaw, recsRaw, directorRows] = await Promise.all([
+  const [upNextRaw, feedRaw, recsRaw, directorRows, topRatingsRaw, historyForStats, ratingsForStats] = await Promise.all([
     getUnifiedUpNext(session.user.id, 30),
     getUnifiedFeed(session.user.id, { limit: 30 }),
     getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
     directorCompletionEnabled
       ? getDirectorCompletions(session.user.id, 5).catch(() => [])
       : Promise.resolve([]),
+    prisma.rating.findMany({
+      where: { userId: session.user.id },
+      orderBy: [{ score: "desc" }, { ratedAt: "desc" }],
+      take: 16,
+      include: {
+        mediaItem: {
+          select: {
+            tmdbId: true,
+            mediaType: true,
+            title: true,
+            posterPath: true,
+            localPosterPath: true,
+            releaseDate: true,
+          },
+        },
+      },
+    }),
+    prisma.watchHistory.findMany({
+      where: { userId: session.user.id },
+      include: {
+        mediaItem: { select: { title: true, genres: true, year: true, releaseDate: true } },
+      },
+      orderBy: { watchedAt: "desc" },
+      take: 200,
+    }),
+    prisma.rating.findMany({
+      where: { userId: session.user.id },
+      include: {
+        mediaItem: { select: { title: true, genres: true, year: true } },
+      },
+      orderBy: { ratedAt: "desc" },
+      take: 200,
+    }),
   ]);
+
+  // --- Stats summary (KPIs) ---
+  const stats = computeStats(historyForStats, ratingsForStats);
 
   // Filter by selected type if not "all".
   const filterType = (kind: MediaKind | string) =>
@@ -211,6 +249,81 @@ export default async function HomePage({
           </div>
         )}
       </section>
+
+      {/* Poster wall preview — top-rated, mirrors /poster-wall */}
+      {(() => {
+        const wallItems = topRatingsRaw
+          .filter((r) => {
+            const mt = r.mediaItem.mediaType as MediaKind;
+            return filterType(mt);
+          })
+          .filter((r) => r.mediaItem.tmdbId != null)
+          .map((r): PosterCardData => ({
+            tmdbId: r.mediaItem.tmdbId!,
+            mediaType: r.mediaItem.mediaType === "tv" ? "tv" : "movie",
+            title: r.mediaItem.title,
+            posterPath: r.mediaItem.posterPath,
+            localPosterPath: r.mediaItem.localPosterPath ?? null,
+            releaseDate: r.mediaItem.releaseDate,
+            rating: r.score,
+          }));
+        if (wallItems.length === 0) return null;
+        return (
+          <section>
+            <header className="mb-3 flex items-end justify-between">
+              <h2 className="font-serif text-2xl">{t("posterWall")}</h2>
+              <Link
+                href="/poster-wall"
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                {t("viewAll")}
+                <ChevronRight className="h-3 w-3" />
+              </Link>
+            </header>
+            <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+              {wallItems.map((it, idx) => (
+                <div
+                  key={`wall-${idx}-${it.tmdbId}`}
+                  className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+                >
+                  <PosterCard item={it} />
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Stats summary — mirrors /stats KPIs */}
+      {stats.total > 0 && (
+        <section>
+          <header className="mb-3 flex items-end justify-between">
+            <h2 className="font-serif text-2xl">{t("stats")}</h2>
+            <Link
+              href="/stats"
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              {t("viewAll")}
+              <ChevronRight className="h-3 w-3" />
+            </Link>
+          </header>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Kpi label={t("kpiTotal")} value={String(stats.total)} />
+            <Kpi label={t("kpiThisYear")} value={String(stats.thisYear)} />
+            <Kpi label={t("kpiAvgRating")} value={stats.avgRating?.toFixed(2) ?? "—"} />
+            <Kpi label={t("kpiFavoriteDecade")} value={stats.favoriteDecade ?? "—"} />
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Kpi({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-border bg-card p-5">
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-2 font-serif text-3xl">{value}</p>
     </div>
   );
 }

@@ -12,7 +12,6 @@ import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
-import { DEFAULT_STATUS, isStatus } from "@/lib/status";
 import { loadMediaItemCredits, persistTvCredits } from "@/lib/person-cache";
 import { getTranslations } from "next-intl/server";
 import { Star, Tv, ChevronRight, Play } from "lucide-react";
@@ -62,10 +61,9 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let seasons: SeasonRow[] = [];
   let upNext: { seasonNumber: number; episodeNumber: number } | null = null;
   let watchCountry = "US";
-  let status = DEFAULT_STATUS;
 
   if (session?.user?.id) {
-    const [inDefault, rate, rev, progress, user, mediaNote, override] = await Promise.all([
+    const [inDefault, rate, rev, progress, user, mediaNote] = await Promise.all([
       isInDefaultList({ userId: session.user.id, kind: "tv", mediaItemId: local.id }),
       prisma.rating.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
@@ -84,9 +82,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
       prisma.mediaItemNote.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
-      prisma.showStatus.findUnique({
-        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
-      }),
     ]);
     inWatchlist = inDefault;
     watched = progress.length > 0;
@@ -94,9 +89,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
-    if (override && isStatus(override.status)) {
-      status = override.status;
-    }
 
     // Build per-season rollups from TMDB season metadata + local progress.
     const tmdbSeasons = (detail as unknown as { seasons?: { id: number; season_number: number; name: string; episode_count: number }[] }).seasons ?? [];
