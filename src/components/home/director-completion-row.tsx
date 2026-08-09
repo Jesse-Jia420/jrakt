@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { mediaImage, tmdbImage } from "@/lib/utils";
+import { mediaImage, personImage } from "@/lib/utils";
+import { afterCachePersonProfile } from "@/lib/cache/after-image-cache";
 import type { DirectorCompletionRow } from "@/lib/director-completion";
 
 interface DirectorCompletionRowProps {
@@ -15,8 +16,19 @@ interface DirectorCompletionRowProps {
  * and a darker pill at the corner marks them as "not watched".
  */
 export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
-  const profileSrc = row.profilePath ? tmdbImage(row.profilePath, "w185") : null;
+  const profileSrc = personImage({
+    localProfilePath: row.localProfilePath,
+    profilePath: row.profilePath,
+  });
   const personHref = `/people/${row.source}/${encodeURIComponent(row.sourceId)}`;
+  // Background-cache the profile picture on first render.
+  afterCachePersonProfile({
+    id: row.personId,
+    source: row.source,
+    sourceId: row.sourceId,
+    profilePath: row.profilePath,
+    localProfilePath: row.localProfilePath,
+  });
   return (
     <article className="space-y-2">
       <header className="flex items-end justify-between gap-3 px-1">

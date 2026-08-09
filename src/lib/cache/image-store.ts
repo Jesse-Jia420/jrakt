@@ -3,30 +3,39 @@ import path from "node:path";
 import sharp from "sharp";
 import type { MediaSource, MediaKind } from "@/lib/cache/media-item-cache";
 
-export type ImageVariant = "poster" | "backdrop";
+/**
+ * `MediaKind` is "movie" | "tv" | "anime" | "manga" | "book" | "game".
+ * Person avatars are not a media kind but share the same image-store
+ * machinery, so we extend it here. Kept loose so the helper signatures
+ * stay compatible with both MediaItem rows and Person rows.
+ */
+export type ImageKind = MediaKind | "person";
+
+export type ImageVariant = "poster" | "backdrop" | "profile";
 
 /**
- * Local-first image store for posters and backdrops.
+ * Local-first image store for posters, backdrops, and profile pictures.
  *
  * Layout under JRACT_IMAGE_DIR (default ./data/images):
  *
  *   <kind>/<source>/<sourceId>_<variant>.webp
  *
  * The same `local*` relative path is stored on MediaItem.localPosterPath /
- * MediaItem.localBackdropPath. The /api/image/[...path] route streams it
- * with `Cache-Control: public, max-age=31536000, immutable`.
+ * MediaItem.localBackdropPath / Person.localProfilePath. The
+ * /api/image/[...path] route streams it with
+ * `Cache-Control: public, max-age=31536000, immutable`.
  *
  * Failed downloads return null — the caller falls back to the upstream URL
- * via `mediaImage()`. The MediaItem.posterDownloadedAt / backdropDownloadedAt
- * fields let the runtime throttle retries (Phase 3's `downloadImagesForItem`
- * uses those to skip recently-attempted variants).
+ * via `mediaImage()` / `personImage()`. The MediaItem.posterDownloadedAt /
+ * backdropDownloadedAt fields (and Person.profileDownloadedAt) let the
+ * runtime throttle retries.
  */
 
 const IMAGE_ROOT =
   process.env.JRACT_IMAGE_DIR?.trim() || path.resolve(process.cwd(), "data/images");
 
 function relativePath(
-  kind: MediaKind,
+  kind: ImageKind,
   source: MediaSource,
   sourceId: string,
   variant: ImageVariant
@@ -35,7 +44,7 @@ function relativePath(
 }
 
 function absolutePath(
-  kind: MediaKind,
+  kind: ImageKind,
   source: MediaSource,
   sourceId: string,
   variant: ImageVariant
@@ -44,11 +53,12 @@ function absolutePath(
 }
 
 /**
- * Compute the relative path the caller should store on MediaItem.localPosterPath
- * or MediaItem.localBackdropPath. Pure function — no filesystem check.
+ * Compute the relative path the caller should store on MediaItem.localPosterPath,
+ * MediaItem.localBackdropPath, or Person.localProfilePath. Pure function — no
+ * filesystem check.
  */
 export function localImagePath(
-  kind: MediaKind,
+  kind: ImageKind,
   source: MediaSource,
   sourceId: string,
   variant: ImageVariant
@@ -88,7 +98,7 @@ function singleFlight(
  */
 export async function downloadAndCacheImage(
   url: string,
-  kind: MediaKind,
+  kind: ImageKind,
   source: MediaSource,
   sourceId: string,
   variant: ImageVariant
@@ -142,7 +152,7 @@ export async function downloadAndCacheImage(
  * DB.
  */
 export async function deleteLocalImage(
-  kind: MediaKind,
+  kind: ImageKind,
   source: MediaSource,
   sourceId: string,
   variant: ImageVariant

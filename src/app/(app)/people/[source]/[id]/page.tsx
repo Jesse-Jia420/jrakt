@@ -3,7 +3,8 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { getTranslations } from "next-intl/server";
-import { tmdbImage } from "@/lib/utils";
+import { tmdbImage, personImage } from "@/lib/utils";
+import { afterCachePersonProfile } from "@/lib/cache/after-image-cache";
 import { ArrowLeft, Globe, Calendar, MapPin, Film, Tv, BookOpen, Gamepad2, Music, Sparkles, BookText, Pencil } from "lucide-react";
 import {
   findCachedPerson,
@@ -94,6 +95,8 @@ export default async function PersonPage({
         rawId={rawId}
         name={person.name}
         profilePath={person.profilePath}
+        localProfilePath={person.localProfilePath ?? null}
+        personLocalId={person.id}
         knownForDepartment={person.knownForDepartment}
         biography={person.biography}
         birthday={person.birthday}
@@ -153,6 +156,10 @@ interface PersonBodyProps {
   rawId: string;
   name: string;
   profilePath: string | null;
+  /** Local-cached profile image path (preferred over `profilePath`). */
+  localProfilePath: string | null;
+  /** Local Person.id — used to schedule the background image cache. */
+  personLocalId: string;
   knownForDepartment: string | null;
   biography: string | null;
   birthday: string | null;
@@ -175,6 +182,10 @@ function PersonBody(props: PersonBodyProps) {
   const {
     name,
     profilePath,
+    localProfilePath,
+    personLocalId,
+    source,
+    rawId,
     knownForDepartment,
     biography,
     birthday,
@@ -187,7 +198,19 @@ function PersonBody(props: PersonBodyProps) {
     tc,
     tKind,
   } = props;
-  const profileSrc = personProfileImage(profilePath);
+  const profileSrc = personImage({ localProfilePath, profilePath });
+
+  // Schedule a background download of the TMDB profile picture into the
+  // local image store on first visit. Best-effort: the page already
+  // renders fine via the upstream CDN URL, and the next visit will
+  // hit the cached WebP.
+  afterCachePersonProfile({
+    id: personLocalId,
+    source,
+    sourceId: rawId,
+    profilePath,
+    localProfilePath,
+  });
 
   // Render-friendly date strings (just the year is enough — TMDB gives
   // us ISO strings; we keep the prefix of the prefix).

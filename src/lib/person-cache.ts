@@ -60,6 +60,10 @@ interface CachedPerson {
   metadata: string | null;
   cachedAt: Date;
   freshnessUntil: Date;
+  /** Local image cache — see lib/cache/image-store. */
+  localProfilePath: string | null;
+  /** Last download attempt timestamp (success or failure). */
+  profileDownloadedAt: Date | null;
 }
 
 function rowToPerson(row: CachedPerson) {

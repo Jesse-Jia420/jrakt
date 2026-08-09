@@ -63,3 +63,23 @@ export function mediaImage(
   const remote = variant === "backdrop" ? item.backdropPath : item.posterPath;
   return tmdbImage(remote, size);
 }
+
+/**
+ * Local-first image URL resolver for Person avatars. Mirrors
+ * `mediaImage()` — prefers `localProfilePath` over the upstream
+ * `profilePath`.
+ *
+ * Accepts a partial Person row: callers only need to read
+ * `localProfilePath` + `profilePath`.
+ */
+export function personImage(
+  person: {
+    localProfilePath?: string | null;
+    profilePath?: string | null;
+  } | null | undefined,
+  size: TmdbImageSize = "w185"
+): string | null {
+  if (!person) return null;
+  if (person.localProfilePath) return `/api/image/${person.localProfilePath}`;
+  return tmdbImage(person.profilePath, size);
+}
