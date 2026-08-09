@@ -186,6 +186,14 @@ model Person {
   placeOfBirth       String?
   // JSON-encoded map of extra fields per source (homepage, gender, imdb, ...)
   metadata           String?
+  // Local-first image cache — relative path under JRACT_IMAGE_DIR
+  // (served by /api/image/[...path]). When set, takes precedence
+  // over `profilePath` in `personImage()`.
+  localProfilePath     String?
+  // Last attempt at downloading the profile image, regardless of
+  // outcome. Used to throttle retries (mirrors MediaItem's
+  // posterDownloadedAt).
+  profileDownloadedAt  DateTime?
   // Cache management
   cachedAt           DateTime @default(now())
   // When this row should be considered stale. Most callers gate on

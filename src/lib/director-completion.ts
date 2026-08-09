@@ -36,6 +36,10 @@ export interface DirectorCompletionRow {
   sourceId: string;
   name: string;
   profilePath: string | null;
+  /** Local-cached profile image path. `personImage()` prefers this over
+   *  `profilePath`. May be null until the first request triggers
+   *  `afterCachePersonProfile`. */
+  localProfilePath: string | null;
   /** Total number of films in the director's filmography (>= 1). */
   total: number;
   /** Number of films the user has watched. */
@@ -134,6 +138,7 @@ export async function getDirectorCompletions(
     upstreamId: number;
     name: string;
     profilePath: string | null;
+    localProfilePath: string | null;
     filmsByMediaItemId: Map<string, DirectorCompletionFilm>;
   };
   const accum = new Map<string, Accum>();
@@ -147,6 +152,8 @@ export async function getDirectorCompletions(
         upstreamId: Number(c.person.sourceId),
         name: c.person.name,
         profilePath: c.person.profilePath,
+        localProfilePath: (c.person as { localProfilePath?: string | null })
+          .localProfilePath ?? null,
         filmsByMediaItemId: new Map(),
       };
       accum.set(c.personId, a);
@@ -179,6 +186,7 @@ export async function getDirectorCompletions(
       sourceId: a.sourceId,
       name: a.name,
       profilePath: a.profilePath,
+      localProfilePath: a.localProfilePath,
       total,
       watched,
       percent,

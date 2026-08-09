@@ -112,3 +112,82 @@ async function cacheVariantIfMissing(
       /* swallow — best-effort write */
     });
 }
+
+// ---------------------------------------------------------------------------
+// Person profile avatars
+// ---------------------------------------------------------------------------
+
+/**
+ * Minimum payload we need from a Person row to drive the image cache.
+ * Lets callers pass either a full Prisma row or a hand-picked subset.
+ */
+export interface CacheablePerson {
+  id: string;
+  source: string;
+  sourceId: string;
+  profilePath: string | null;
+  localProfilePath: string | null;
+}
+
+/**
+ * Schedule a fire-and-forget background task that downloads `local`'s
+ * TMDB profile picture into the local image store and writes the
+ * resulting relative path back to `Person.localProfilePath`.
+ *
+ * Mirrors `afterCacheTmdbImages` — same single-flight, same best-effort
+ * error handling. Throttled via `profileDownloadedAt`.
+ *
+ * No-op when:
+ *   - the runtime doesn't expose `globalThis.unstable_after`
+ *   - the item already has `localProfilePath`
+ *   - the upstream `profilePath` is null
+ *   - the source is not TMDB (other sources don't expose a profile CDN we
+ *     currently know how to fetch — fall through to the upstream URL via
+ *     `personImage()`)
+ */
+export function afterCachePersonProfile(
+  local: CacheablePerson,
+  opts: AfterRunOptions = {}
+): void {
+  const after = (globalThis as {
+    unstable_after?: (cb: () => Promise<unknown>) => void;
+  }).unstable_after;
+  if (typeof after !== "function") return;
+  if (local.source !== "tmdb") return;
+
+  after(async () => {
+    if (!local.profilePath || local.localProfilePath) return;
+
+    const url = `https://image.tmdb.org/t/p/original${local.profilePath}`;
+    const relative = await downloadAndCacheImage(
+      url,
+      "person",
+      "tmdb",
+      local.sourceId,
+      "profile"
+    );
+    if (!relative) {
+      await prisma.person
+        .update({
+          where: { id: local.id },
+          data: { profileDownloadedAt: (opts.now ?? (() => new Date()))() },
+        })
+        .catch(() => {
+          /* swallow — best-effort throttling hint */
+        });
+      return;
+    }
+
+    await prisma.person
+      .update({
+        where: { id: local.id },
+        data: {
+          localProfilePath: relative,
+          profileDownloadedAt: (opts.now ?? (() => new Date()))(),
+        },
+      })
+      .catch(() => {
+        /* swallow — best-effort write */
+      });
+  });
+}
