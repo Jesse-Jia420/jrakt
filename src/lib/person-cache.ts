@@ -472,31 +472,37 @@ export async function persistMovieCredits(
   for (const c of crew) {
     if (!c.id || !wantedCrewJobs.has(c.job ?? "")) continue;
     const role = roleMap[c.job ?? ""] ?? "other";
+    const personId = (
+      await prisma.person.findUniqueOrThrow({
+        where: {
+          source_sourceId: { source: "tmdb", sourceId: String(c.id) },
+        },
+        select: { id: true },
+      })
+    ).id;
+    // Skip if any Credit row already exists for this (person, media, role)
+    // regardless of sourceCreditId. The compound unique constraint
+    // [personId, mediaItemId, role, sourceCreditId] does NOT dedupe NULL
+    // values (SQL NULL semantics), and TMDB can return the same person
+    // multiple times in a movie's crew array with different credit_ids
+    // for different jobs (e.g. Story + Writer) that both map to the same
+    // role bucket.
+    const existing = await prisma.credit.findFirst({
+      where: { personId, mediaItemId, role },
+      select: { id: true },
+    });
+    if (existing) continue;
     await prisma.credit.upsert({
       where: {
         personId_mediaItemId_role_sourceCreditId: {
-          personId: (
-            await prisma.person.findUniqueOrThrow({
-              where: {
-                source_sourceId: { source: "tmdb", sourceId: String(c.id) },
-              },
-              select: { id: true },
-            })
-          ).id,
+          personId,
           mediaItemId,
           role,
           sourceCreditId: c.credit_id ?? "",
         },
       },
       create: {
-        personId: (
-          await prisma.person.findUniqueOrThrow({
-            where: {
-              source_sourceId: { source: "tmdb", sourceId: String(c.id) },
-            },
-            select: { id: true },
-          })
-          ).id,
+        personId,
         mediaItemId,
         role,
         sourceCreditId: c.credit_id ?? null,
@@ -515,6 +521,13 @@ export async function persistMovieCredits(
       },
       select: { id: true },
     });
+    // Skip if any Credit row already exists for this (person, media, role)
+    // regardless of sourceCreditId — see crew loop above for rationale.
+    const existing = await prisma.credit.findFirst({
+      where: { personId: person.id, mediaItemId, role: "actor" },
+      select: { id: true },
+    });
+    if (existing) continue;
     await prisma.credit.upsert({
       where: {
         personId_mediaItemId_role_sourceCreditId: {
@@ -648,6 +661,14 @@ export async function persistTvCredits(
     const role = roleMap[c.job ?? ""] ?? "other";
     const personId = personIdByTmdb.get(String(c.id));
     if (!personId) continue;
+    // Skip if any Credit row already exists for this (person, media, role)
+    // regardless of sourceCreditId. See persistMovieCredits for the
+    // underlying rationale (compound unique doesn't dedupe NULLs).
+    const existing = await prisma.credit.findFirst({
+      where: { personId, mediaItemId, role },
+      select: { id: true },
+    });
+    if (existing) continue;
     await prisma.credit.upsert({
       where: {
         personId_mediaItemId_role_sourceCreditId: {
@@ -674,6 +695,13 @@ export async function persistTvCredits(
     if (!a.id) continue;
     const personId = personIdByTmdb.get(String(a.id));
     if (!personId) continue;
+    // Skip if any Credit row already exists for this (person, media, role)
+    // regardless of sourceCreditId. See persistMovieCredits for rationale.
+    const existing = await prisma.credit.findFirst({
+      where: { personId, mediaItemId, role: "actor" },
+      select: { id: true },
+    });
+    if (existing) continue;
     await prisma.credit.upsert({
       where: {
         personId_mediaItemId_role_sourceCreditId: {

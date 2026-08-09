@@ -177,8 +177,15 @@ async function seedTmdbClassicsAndPeople(): Promise<{ media: number; people: num
           where: { source: "tmdb", sourceId: tmdbId, mediaType: t.mediaType },
         });
         if (!item) continue;
+        // Skip if any Credit row already exists for this (person, media,
+        // role) regardless of sourceCreditId. The compound unique
+        // constraint [personId, mediaItemId, role, sourceCreditId] does
+        // not dedupe NULL values (SQL NULL semantics), so seeding once
+        // and then again — or seeding after persistMovieCredits has
+        // already populated a row with a real TMDB credit_id — would
+        // otherwise land a duplicate.
         const existing = await prisma.credit.findFirst({
-          where: { personId: person.id, mediaItemId: item.id, role: t.role, sourceCreditId: null },
+          where: { personId: person.id, mediaItemId: item.id, role: t.role },
         });
         if (existing) continue;
         await prisma.credit.create({
