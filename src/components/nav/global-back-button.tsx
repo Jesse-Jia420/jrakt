@@ -86,7 +86,11 @@ export function GlobalBackButton() {
         // (idle: floating pill above bottom tabs; active: docked into the
         // footer). The GlobalSearchBar shrinks and shifts right to leave
         // a gutter for this button.
-        "fixed left-2 z-40 flex h-11 w-11 items-center justify-center",
+        // z-60 (above search bar's z-50) so click events reach this
+        // button instead of being captured by the search bar's wrapper
+        // div, which sits at `left-0 right-0` and would otherwise swallow
+        // the entire 0-52px hit area.
+        "fixed left-2 z-[60] flex h-11 w-11 items-center justify-center",
         "rounded-2xl border border-border/60 bg-card/80 text-foreground",
         "shadow-md backdrop-blur transition-all",
         "hover:bg-card active:scale-95",
