@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth";
 import { getTranslations } from "next-intl/server";
 import { tmdbImage, personImage } from "@/lib/utils";
 import { afterCachePersonProfile } from "@/lib/cache/after-image-cache";
-import { ArrowLeft, Globe, Calendar, MapPin, Film, Tv, BookOpen, Gamepad2, Music, Sparkles, BookText, Pencil } from "lucide-react";
+import { Globe, Calendar, MapPin, Film, Tv, BookOpen, Gamepad2, Music, Sparkles, BookText, Pencil } from "lucide-react";
 import {
   findCachedPerson,
   getOrFetchTmdbPerson,
@@ -72,7 +72,6 @@ export default async function PersonPage({
     // We have neither — render a friendly 404 with the URL echoed back.
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-4">
-        <BackToSearch />
         <h1 className="font-serif text-3xl">{t("notFound")}</h1>
         <p className="text-sm text-muted-foreground">
           {t("notFoundBody", { source, id: rawId })}
@@ -135,17 +134,6 @@ export default async function PersonPage({
   notFound();
 }
 
-function BackToSearch() {
-  return (
-    <Link
-      href="/search"
-      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-    >
-      <ArrowLeft className="h-4 w-4" />
-      <span>Back</span>
-    </Link>
-  );
-}
 
 // -----------------------------------------------------------------------------
 // Person body
@@ -222,8 +210,6 @@ function PersonBody(props: PersonBodyProps) {
 
   return (
     <div className="space-y-8">
-      <BackToSearch />
-
       <header className="flex flex-col gap-6 sm:flex-row sm:items-start">
         <div className="mx-auto h-40 w-40 flex-none overflow-hidden rounded-full bg-ink-800 ring-2 ring-white/10 sm:mx-0">
           {profileSrc ? (
@@ -589,8 +575,6 @@ function CompanyBody(props: CompanyBodyProps) {
   const { name, logoPath, description, country, foundedYear, headquarters, homepage, t } = props;
   return (
     <div className="space-y-8">
-      <BackToSearch />
-
       <header className="flex flex-col gap-6 sm:flex-row sm:items-start">
         <div className="mx-auto flex h-32 w-32 flex-none items-center justify-center overflow-hidden rounded-lg bg-ink-800 ring-1 ring-white/10 sm:mx-0">
           {logoPath ? (
