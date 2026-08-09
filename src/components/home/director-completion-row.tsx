@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { mediaImage } from "@/lib/utils";
+import { mediaImage, tmdbImage } from "@/lib/utils";
 import type { DirectorCompletionRow } from "@/lib/director-completion";
 
 interface DirectorCompletionRowProps {
@@ -9,22 +9,47 @@ interface DirectorCompletionRowProps {
 /**
  * Single director's completion-progress row.
  *
- * Layout: director name + "watched X / total" label + a horizontal
- * scrolling poster strip. Watched posters are full color and link
- * through to the movie page; unwatched posters are grayscale and a
- * darker pill at the corner marks them as "not watched".
+ * Layout: director avatar (round) + name + "watched X / total" label +
+ * a horizontal scrolling poster strip. Watched posters are full color
+ * and link through to the movie page; unwatched posters are grayscale
+ * and a darker pill at the corner marks them as "not watched".
  */
 export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
+  const profileSrc = row.profilePath ? tmdbImage(row.profilePath, "w185") : null;
+  const personHref = `/people/${row.source}/${encodeURIComponent(row.sourceId)}`;
   return (
     <article className="space-y-2">
       <header className="flex items-end justify-between gap-3 px-1">
-        <div className="min-w-0">
-          <h3 className="truncate text-base font-semibold" title={row.name}>
-            {row.name}
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            {row.watched} / {row.total} · {row.percent}%
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href={personHref}
+            className="block h-10 w-10 flex-none overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/10 transition-transform hover:scale-105"
+            title={row.name}
+          >
+            {profileSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profileSrc}
+                alt={row.name}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 text-xs font-medium text-muted-foreground">
+                {row.name.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+          </Link>
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-semibold" title={row.name}>
+              <Link href={personHref} className="hover:underline">
+                {row.name}
+              </Link>
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {row.watched} / {row.total} · {row.percent}%
+            </p>
+          </div>
         </div>
         <CompletionBar percent={row.percent} />
       </header>

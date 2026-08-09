@@ -24,8 +24,16 @@ import { scheduleDirectorFilmography } from "@/lib/person-filmography";
  */
 
 export interface DirectorCompletionRow {
-  /** TMDB person id. */
+  /** TMDB person id. Kept as `id` for backward compatibility with callers
+   *  that only need the upstream id; `personId` is the local cuid that
+   *  `/people/{source}/{sourceId}` resolves to. */
   id: number;
+  /** Local Person.id (cuid). */
+  personId: string;
+  /** Person source ("tmdb", "anilist", ...). Used to build the people page URL. */
+  source: string;
+  /** Person sourceId. Used to build the people page URL. */
+  sourceId: string;
   name: string;
   profilePath: string | null;
   /** Total number of films in the director's filmography (>= 1). */
@@ -121,6 +129,9 @@ export async function getDirectorCompletions(
   // 4. Group by director, compute stats.
   type Accum = {
     personId: string;
+    source: string;
+    sourceId: string;
+    upstreamId: number;
     name: string;
     profilePath: string | null;
     filmsByMediaItemId: Map<string, DirectorCompletionFilm>;
@@ -131,6 +142,9 @@ export async function getDirectorCompletions(
     if (!a) {
       a = {
         personId: c.personId,
+        source: c.person.source,
+        sourceId: c.person.sourceId,
+        upstreamId: Number(c.person.sourceId),
         name: c.person.name,
         profilePath: c.person.profilePath,
         filmsByMediaItemId: new Map(),
@@ -159,7 +173,10 @@ export async function getDirectorCompletions(
     const percent = Math.round((watched / total) * 100);
 
     rows.push({
-      id: 0,
+      id: Number.isInteger(a.upstreamId) ? a.upstreamId : 0,
+      personId: a.personId,
+      source: a.source,
+      sourceId: a.sourceId,
       name: a.name,
       profilePath: a.profilePath,
       total,
