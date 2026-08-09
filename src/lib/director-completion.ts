@@ -1,8 +1,11 @@
 import { prisma } from "@/lib/db";
 import { tmdbImage } from "@/lib/utils";
-// All upstream calls were removed in PR-C: getDirectorCompletions now
-// reads purely from the local Credit/Person cache. The import above is
-// kept solely for the `directorRowImage` helper exposed to the UI.
+import { scheduleDirectorFilmography } from "@/lib/person-filmography";
+// getDirectorCompletions reads from the local Credit/Person cache. For
+// directors the user has watched >= 2 films of, we lazily schedule a
+// background filmography backfill so that `total` reflects the
+// director's full catalog — without it, every row collapses to 100%
+// because total = watched.
 
 /**
  * Director-completion feed for the home hub.
@@ -66,7 +69,7 @@ export async function getDirectorCompletions(
 
   // 2. Pull every local Credit row tagged "director" for any movie the
   //    user has watched. From these we discover the candidate director
-  //    Person ids.
+  //    Person ids (and their TMDB ids, for filmography backfill).
   const watchedDirectorCredits = await prisma.credit.findMany({
     where: {
       role: "director",
@@ -74,11 +77,33 @@ export async function getDirectorCompletions(
       mediaItemId: { in: watchedMediaItemIds },
     },
     select: { personId: true },
+    distinct: ["personId"],
   });
   const candidateDirectorIds = Array.from(
     new Set(watchedDirectorCredits.map((c) => c.personId))
   );
   if (candidateDirectorIds.length === 0) return [];
+
+  // 2a. Schedule a background filmography backfill for each candidate
+  //     director so subsequent calls have real "total" data. Best-effort
+  //     — the aggregation below still works on whatever is in the local
+  //     cache right now. Swallow any prisma errors so the completion
+  //     feed still renders when this path is unavailable (e.g. tests
+  //     that mock a slimmed-down prisma surface).
+  try {
+    const candidatePeople = await prisma.person.findMany({
+      where: { id: { in: candidateDirectorIds }, source: "tmdb" },
+      select: { id: true, sourceId: true },
+    });
+    for (const p of candidatePeople) {
+      const tmdbId = Number(p.sourceId);
+      if (Number.isInteger(tmdbId) && tmdbId > 0) {
+        scheduleDirectorFilmography(p.id, tmdbId);
+      }
+    }
+  } catch {
+    /* scheduleDirectorFilmography is best-effort — see comment above */
+  }
 
   // 3. Now pull the FULL filmography of each candidate director from the
   //    local cache — these are rows where role = "director" and the

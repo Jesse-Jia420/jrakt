@@ -82,7 +82,7 @@ export default async function HomePage({
     getUnifiedFeed(session.user.id, { limit: 30 }),
     getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
     directorCompletionEnabled
-      ? getDirectorCompletions(session.user.id, 5).catch(() => [])
+      ? getDirectorCompletions(session.user.id, 20).catch(() => [])
       : Promise.resolve([]),
     prisma.rating.findMany({
       where: { userId: session.user.id },

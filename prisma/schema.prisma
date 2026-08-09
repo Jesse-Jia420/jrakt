@@ -191,6 +191,12 @@ model Person {
   // When this row should be considered stale. Most callers gate on
   // `freshnessUntil > now()` and re-fetch on miss.
   freshnessUntil     DateTime @default(now())
+  // When the director's full filmography was last pulled from TMDB.
+  // Drives `getDirectorCompletions` — without this, the completion %
+  // collapses to 100% because the local Credit cache only carries
+  // movies the user has already visited. Throttled to one fetch every
+  // 30 days per person.
+  filmographyFetchedAt DateTime?
 
   credits            Credit[]
 
