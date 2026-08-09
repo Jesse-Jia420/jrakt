@@ -748,8 +748,12 @@ export async function loadMediaItemCredits(
         composer: 4,
         other: 5,
       };
-      const r = roleRank[a.role] - roleRank[b.role];
-      if (r !== 0) return r;
+      // Tolerate un-bucketed role strings (legacy "writing" / "acting"
+      // data) by falling back to the "other" bucket — otherwise the
+      // comparator produces NaN and the order becomes undefined.
+      const ra = roleRank[a.role] ?? roleRank.other;
+      const rb = roleRank[b.role] ?? roleRank.other;
+      if (ra !== rb) return ra - rb;
       return a.orderIndex - b.orderIndex;
     });
 }

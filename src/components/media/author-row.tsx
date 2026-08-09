@@ -29,9 +29,19 @@ const ROLE_RANK: Record<CreditRow["role"], number> = {
  * producers → composers → other. Within a role, the order from
  * `persistMovieCredits` / `persistTvCredits` is preserved (billing
  * order, with credits-by-season merged for TV).
+ *
+ * Roles outside the canonical union (e.g. legacy "writing" / "acting"
+ * before a normalize migration) fall back to rank `other` so we don't
+ * produce `NaN` in the comparator (which is undefined behavior in
+ * `Array.prototype.sort`).
  */
 function flattenCredits(credits: CreditRow[]): CreditRow[] {
-  return [...credits].sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role]);
+  return [...credits].sort((a, b) => {
+    const ra = ROLE_RANK[a.role] ?? ROLE_RANK.other;
+    const rb = ROLE_RANK[b.role] ?? ROLE_RANK.other;
+    if (ra !== rb) return ra - rb;
+    return (a.orderIndex ?? 0) - (b.orderIndex ?? 0);
+  });
 }
 
 function avatarHref(c: CreditRow): string {
@@ -70,10 +80,15 @@ function roleLabel(role: CreditRow["role"], labels: AuthorRowProps["labels"]): s
  * recognizable to readers than the bare role).
  */
 function subtitleFor(c: CreditRow, labels: AuthorRowProps["labels"]): string | null {
+  // Legacy data may carry an un-bucketed role string. Don't crash; fall
+  // back to the role literal so the avatar still shows *something*.
   if (c.role === "actor") return c.characterName || labels.actor;
   if (c.role === "director") return labels.director;
   if (c.role === "writer") return labels.writer;
-  return null;
+  if (c.role === "producer" || c.role === "composer" || c.role === "other") {
+    return c.role;
+  }
+  return c.role || null;
 }
 
 /**
