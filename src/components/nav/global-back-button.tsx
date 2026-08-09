@@ -50,10 +50,25 @@ export function GlobalBackButton() {
   }, [visible]);
 
   const onClick = React.useCallback(() => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/home");
+    // Try `router.back()` first — it works in the common case where the
+    // user navigated here from one of the hub tabs. On Next 14 App Router
+    // `router.back()` is reliable, but `window.history.length > 1` is a
+    // *poor* signal: Next's prefetcher pushes synthetic history entries
+    // for every <Link>, so length-2 is the common case even when there's
+    // no real back stack. We try `back()`, and if the URL didn't change
+    // we fall back to the hub router.
+    router.back();
+    // Belt-and-suspenders: if `back()` is a no-op (already on /home, or
+    // synthetic history from the prefetcher), navigate to /home after a
+    // tick. `setTimeout(0)` lets the back() push through first.
+    if (typeof window !== "undefined") {
+      const before = window.location.pathname + window.location.search;
+      window.setTimeout(() => {
+        const after = window.location.pathname + window.location.search;
+        if (after === before) {
+          router.push("/home");
+        }
+      }, 80);
     }
   }, [router]);
 
