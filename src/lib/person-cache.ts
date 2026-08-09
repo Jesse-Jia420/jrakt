@@ -108,15 +108,19 @@ async function upsertPerson(input: PersonInput): Promise<CachedPerson> {
       freshnessUntil: until,
     },
     update: {
+      // Always update name fields — TMDB is the source of truth there.
       name: input.name,
       originalName: input.originalName ?? null,
-      profilePath: input.profilePath ?? null,
       knownForDepartment: input.knownForDepartment ?? null,
       biography: input.biography ?? null,
       birthday: input.birthday ?? null,
       deathday: input.deathday ?? null,
       placeOfBirth: input.placeOfBirth ?? null,
       metadata: input.metadata ? JSON.stringify(input.metadata) : null,
+      // Only overwrite profilePath / metadata when the caller actually
+      // supplied a non-null value. Otherwise we'd wipe an already-
+      // cached avatar on every shallow re-upsert.
+      ...(input.profilePath ? { profilePath: input.profilePath } : {}),
       freshnessUntil: until,
     },
   });
@@ -419,10 +423,10 @@ export async function persistMovieCredits(
   };
 
   // 2. Ensure Person rows exist (TMDB-id based, shallow fetch — we
-  //    don't need bios here, just names).
+  //    don't need bios here, just names + profile path for avatars).
   const personIdsToUpsert = new Map<
     string,
-    { tmdbId: number; name: string; knownForDepartment: string }
+    { tmdbId: number; name: string; knownForDepartment: string; profilePath: string | null }
   >();
 
   for (const c of crew) {
@@ -431,6 +435,7 @@ export async function persistMovieCredits(
       tmdbId: c.id,
       name: c.name ?? "Unknown",
       knownForDepartment: c.department ?? "Directing",
+      profilePath: (c as { profile_path?: string | null }).profile_path ?? null,
     });
   }
   // Main cast only (top 10 by billing order).
@@ -444,6 +449,7 @@ export async function persistMovieCredits(
       tmdbId: a.id,
       name: a.name ?? "Unknown",
       knownForDepartment: "Acting",
+      profilePath: (a as { profile_path?: string | null }).profile_path ?? null,
     });
   }
 
@@ -454,7 +460,7 @@ export async function persistMovieCredits(
       id: p.tmdbId,
       name: p.name,
       known_for_department: p.knownForDepartment,
-      profile_path: null,
+      profile_path: p.profilePath,
     }))
   );
 
