@@ -27,7 +27,7 @@ export function BookActions({
   currentPage: number | null;
   rating: number | null;
 }) {
-  const t = useTranslations("actions");
+  const t = useTranslations("books");
   const tt = useTranslations("toasts");
   const { push } = useToast();
   const [pending, start] = useTransition();

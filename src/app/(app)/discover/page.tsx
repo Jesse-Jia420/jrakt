@@ -13,22 +13,22 @@ import {
 } from "@/components/poster/poster-card";
 import { Button } from "@/components/ui/button";
 import { tmdbImage, formatYear } from "@/lib/utils";
+import { getTranslations } from "next-intl/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function DiscoverPage() {
   const session = await auth();
+  const t = await getTranslations("discover");
   if (!session?.user?.id) {
     return (
       <div className="space-y-6">
         <header>
           <h1 className="flex items-center gap-2 font-serif text-4xl">
             <Sparkles className="h-7 w-7 text-primary" />
-            Discover
+            {t("title")}
           </h1>
-          <p className="mt-1 text-muted-foreground">
-            "If you liked X, try Y" — powered by your own ratings.
-          </p>
+          <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
         </header>
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
           <h2 className="font-serif text-2xl">Sign in to see your Discover feed</h2>
@@ -65,11 +65,9 @@ export default async function DiscoverPage() {
         <header>
           <h1 className="flex items-center gap-2 font-serif text-4xl">
             <Sparkles className="h-7 w-7 text-primary" />
-            Discover
+            {t("title")}
           </h1>
-          <p className="mt-1 text-muted-foreground">
-            "If you liked X, try Y" — powered by your own ratings.
-          </p>
+          <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
         </header>
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
           <h2 className="font-serif text-2xl">Rate a few films to get started</h2>
@@ -137,11 +135,9 @@ export default async function DiscoverPage() {
       <header>
         <h1 className="flex items-center gap-2 font-serif text-4xl">
           <Sparkles className="h-7 w-7 text-primary" />
-          Discover
+          {t("title")}
         </h1>
-        <p className="mt-1 text-muted-foreground">
-          "If you liked X, try Y" — powered by your own ratings.
-        </p>
+        <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
       {/* "Because you loved X" — top single recommendation */}
