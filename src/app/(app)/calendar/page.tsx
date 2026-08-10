@@ -166,7 +166,7 @@ function ShowTimeline({
                       {show.episodes.map((ep) => (
                         <li key={`${ep.seasonNumber}-${ep.episodeNumber}`}>
                           <Link
-                            href={`/shows/${show.tmdbId}/seasons/${ep.seasonNumber}?highlight=${ep.episodeNumber}`}
+                            href={`/shows/${show.tmdbId}/season/${ep.seasonNumber}?highlight=${ep.episodeNumber}`}
                             className="text-sm text-muted-foreground hover:text-foreground"
                           >
                             S{ep.seasonNumber}E{ep.episodeNumber} · {ep.title}

@@ -21,7 +21,7 @@ async function ensureMedia(tmdbId: number, mediaType: "movie" | "tv") {
 
 function revalidateEpisodePaths(tmdbId: number, seasonNumber: number) {
   revalidatePath(`/shows/${tmdbId}`);
-  revalidatePath(`/shows/${tmdbId}/seasons/${seasonNumber}`);
+  revalidatePath(`/shows/${tmdbId}/season/${seasonNumber}`);
   revalidatePath("/up-next");
   revalidatePath("/history");
   revalidatePath("/stats");
