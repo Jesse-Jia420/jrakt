@@ -213,6 +213,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
                   watched={watched}
                   rating={rating}
                   review={review}
+                  releaseDate={detail.first_air_date || null}
                 />
               </div>
             ) : (
