@@ -21,7 +21,7 @@ describe("PR-2 /completion", () => {
     expect(fs.existsSync(page), "page should exist").toBe(true);
     const src = fs.readFileSync(page, "utf8");
     expect(src).toMatch(/export default async function CompletionPage/);
-    expect(src).toMatch(/<TypeTabs basePath="\/completion"/);
+    expect(src).toMatch(/<TypeTabs[\s\S]*?basePath="\/completion"/);
     expect(src).toMatch(/getPersonCompletions/);
   });
 
