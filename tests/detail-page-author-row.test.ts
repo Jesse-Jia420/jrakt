@@ -109,7 +109,10 @@ describe("detail page author row", () => {
     expect(src).not.toMatch(/function\s+groupCredits/);
     expect(src).not.toMatch(/AvatarGroup/);
     // The flatten helper orders directors before writers before actors.
-    expect(src).toMatch(/ROLE_RANK\[a\.role\]\s*-\s*ROLE_RANK\[b\.role\]/);
+    // Use a [\s\S] form so the regex tolerates the multi-line `?? ROLE_RANK.other`
+    // guards that were added so unmapped roles no longer collapse to NaN.
+    expect(src).toMatch(/ROLE_RANK\[a\.role\][\s\S]*?ROLE_RANK\[b\.role\]/);
+    expect(src).toMatch(/ROLE_RANK\.other/);
     expect(src).toMatch(/director:\s*0/);
     expect(src).toMatch(/writer:\s*1/);
     expect(src).toMatch(/actor:\s*2/);
