@@ -21,6 +21,10 @@ describe("jellyfin status pill", () => {
     expect(existsSync(path)).toBe(true);
     const src = readFileSync(path, "utf8");
     expect(src).toMatch(/useTranslations/);
+    // Copy keys live flat under `settings` (settings.jellyfinPill*), not under
+    // a nested `settings.jellyfin` namespace (that key is the brand string).
+    expect(src).toMatch(/useTranslations\("settings"\)/);
+    expect(src).not.toMatch(/useTranslations\(\s*["']settings\.jellyfin["']\s*\)/);
     // The status poller interval is now named STATUS_POLL_MS (alongside the
     // new SESSION_POLL_* for live Jellyfin sessions).
     expect(src).toMatch(/STATUS_POLL_MS\s*=\s*30_000/);
@@ -49,6 +53,8 @@ describe("jellyfin status pill", () => {
       "jellyfinPillManage",
       "jellyfinPillSessions",
       "jellyfinPillResumes",
+      "jellyfinPillInactive",
+      "jellyfinPillInactiveHint",
     ]) {
       expect(zh).toMatch(new RegExp(key + ":"));
       expect(en).toMatch(new RegExp(key + ":"));

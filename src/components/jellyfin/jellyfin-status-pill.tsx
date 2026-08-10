@@ -190,21 +190,13 @@ function SessionText({
  * backward-compatible for users with no live sessions.
  */
 export function JellyfinStatusPill() {
-  const tSettings = useTranslations("settings.jellyfin");
-  // `settings.jellyfin` does not own the brand label — the "Jellyfin"
-  // string lives directly under `settings.jellyfin`, so we resolve it
-  // through `settings` here. Without this, the pill would render the
-  // raw key path `settings.jellyfin.jellyfin` when no connection is
-  // configured or when the featured-session row is empty.
-  const tSettingsRoot = useTranslations("settings");
+  // Pill copy lives as flat keys under `settings` (jellyfinPillInactive,
+  // jellyfin, …). The `jellyfin` key is the brand string, not a nested
+  // message namespace — scoping translations under settings→jellyfin makes
+  // next-intl look up a missing nested path and render the raw key.
+  const tSettings = useTranslations("settings");
   const tCommon = useTranslations("common");
-  const brandLabel = (() => {
-    try {
-      return tSettingsRoot("jellyfin");
-    } catch {
-      return "Jellyfin";
-    }
-  })();
+  const brandLabel = tSettings("jellyfin");
   const [conn, setConn] = React.useState<JellyfinConnection | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen] = React.useState(false);
