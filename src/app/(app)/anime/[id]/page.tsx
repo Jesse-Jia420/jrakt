@@ -5,8 +5,10 @@ import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { parseMediaItemExtras } from "@/lib/cache/media-item-extras";
+import { loadMediaItemCredits } from "@/lib/person-cache";
 import { AnimeActions } from "@/components/anime/anime-actions";
 import { AnimeProgressPanel } from "@/components/anime/anime-progress-panel";
+import { AuthorRow } from "@/components/media/author-row";
 import { isInDefaultList } from "@/lib/default-lists";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +33,15 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
   let rating: number | null = null;
   let status: string = "planning";
   let note: string | null = null;
+
+  // Pull cast & crew from local Credit cache. Best-effort: a Credit fetch
+  // failure shouldn't break the page render.
+  let credits: Awaited<ReturnType<typeof loadMediaItemCredits>> = [];
+  try {
+    credits = await loadMediaItemCredits(local.id);
+  } catch {
+    credits = [];
+  }
 
   if (session?.user?.id) {
     const [inDefault, rate, ss, noteRow] = await Promise.all([
@@ -139,6 +150,19 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
             {local.overview}
           </p>
         </section>
+      )}
+
+      {credits.length > 0 && (
+        <AuthorRow
+          credits={credits}
+          labels={{
+            sectionTitle: tc("castAndCrew"),
+            director: tc("director"),
+            actor: tc("actor"),
+            writer: tc("writer"),
+            more: tc("more"),
+          }}
+        />
       )}
 
       {session?.user?.id && (

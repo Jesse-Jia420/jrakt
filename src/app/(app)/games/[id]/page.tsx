@@ -5,9 +5,11 @@ import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { parseMediaItemExtras } from "@/lib/cache/media-item-extras";
+import { loadMediaItemCredits } from "@/lib/person-cache";
 import { GameCover } from "@/components/games/game-cover";
 import { GameActions } from "@/components/games/game-actions";
 import { GameProgressPanel } from "@/components/games/game-progress-panel";
+import { AuthorRow } from "@/components/media/author-row";
 import { isInDefaultList } from "@/lib/default-lists";
 import type { GameStatus } from "../actions";
 
@@ -35,6 +37,15 @@ export default async function GameDetailPage({ params }: { params: { id: string 
         isInDefaultList({ userId: session.user.id, kind: "game", mediaItemId: local.id }),
       ])
     : [null, false];
+
+  // Pull cast & crew from local Credit cache. Best-effort: a Credit fetch
+  // failure shouldn't break the page render.
+  let credits: Awaited<ReturnType<typeof loadMediaItemCredits>> = [];
+  try {
+    credits = await loadMediaItemCredits(local.id);
+  } catch {
+    credits = [];
+  }
 
   // Localised "first release" date. The cached `releaseDate` is an ISO
   // string; falling back to "—" mirrors the prior upstream behaviour when
@@ -113,6 +124,19 @@ export default async function GameDetailPage({ params }: { params: { id: string 
             {local.overview}
           </p>
         </section>
+      )}
+
+      {credits.length > 0 && (
+        <AuthorRow
+          credits={credits}
+          labels={{
+            sectionTitle: tc("castAndCrew"),
+            director: tc("director"),
+            actor: tc("actor"),
+            writer: tc("writer"),
+            more: tc("more"),
+          }}
+        />
       )}
 
       {extras.storyline && (

@@ -22,20 +22,20 @@ const COLORS = ["#ff8000", "#40b869", "#3b82f6", "#a855f7", "#ef4444", "#f59e0b"
 export function StatsCharts({ stats }: { stats: Stats }) {
   const t = useTranslations("stats");
   return (
-    <div className="space-y-10">
+    <div className="min-w-0 w-full max-w-full space-y-10">
       {/* Heatmap */}
       <section>
         <h2 className="mb-3 font-serif text-2xl">{t("heatmap")}</h2>
         <Heatmap data={stats.heatmap} />
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-border bg-card p-5">
+      <section className="grid min-w-0 max-w-full gap-6 lg:grid-cols-2">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
           <h3 className="font-serif text-lg">{t("byDecade")}</h3>
           {stats.byDecade.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">{t("noData")}</p>
           ) : (
-            <div className="mt-3 h-64">
+            <div className="mt-3 h-64 min-w-0 max-w-full overflow-hidden">
               <ResponsiveContainer>
                 <BarChart data={stats.byDecade}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2a2a27" />
@@ -49,12 +49,12 @@ export function StatsCharts({ stats }: { stats: Stats }) {
           )}
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-5">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
           <h3 className="font-serif text-lg">{t("byGenre")}</h3>
           {stats.byGenre.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">{t("noData")}</p>
           ) : (
-            <div className="mt-3 h-64">
+            <div className="mt-3 h-64 min-w-0 max-w-full overflow-hidden">
               <ResponsiveContainer>
                 <PieChart>
                   <Pie data={stats.byGenre} dataKey="count" nameKey="genre" outerRadius={90}>
@@ -71,13 +71,13 @@ export function StatsCharts({ stats }: { stats: Stats }) {
         </div>
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-border bg-card p-5">
+      <section className="grid min-w-0 max-w-full gap-6 lg:grid-cols-2">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
           <h3 className="font-serif text-lg">{t("byRating")}</h3>
           {stats.ratingDistribution.every((r) => r.count === 0) ? (
             <p className="mt-3 text-sm text-muted-foreground">{t("rateSome")}</p>
           ) : (
-            <div className="mt-3 h-64">
+            <div className="mt-3 h-64 min-w-0 max-w-full overflow-hidden">
               <ResponsiveContainer>
                 <BarChart data={stats.ratingDistribution}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2a2a27" />
@@ -91,7 +91,7 @@ export function StatsCharts({ stats }: { stats: Stats }) {
           )}
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-5">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
           <h3 className="font-serif text-lg">{t("topRated")}</h3>
           {stats.topRated.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">{t("noRatings")}</p>

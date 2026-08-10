@@ -95,7 +95,7 @@ export default async function MePage() {
       body: t("statsBody"),
     },
     {
-      href: "/poster-wall",
+      href: "/me/top100",
       icon: ImageIcon,
       label: t("sections.posterWall"),
       body: t("posterWallBody"),
@@ -150,7 +150,7 @@ export default async function MePage() {
     "/watchlist": t("countItems", { count: watchlistCount }),
     "/up-next": t("countItems", { count: upNextItems.length }),
     "/stats": t("countItems", { count: historyCount }),
-    "/poster-wall": t("countItems", { count: ratingsCount }),
+    "/me/top100": t("countItems", { count: ratingsCount }),
     "/lists": t("countItems", { count: totalLists }),
     "/calendar": t("countItems", { count: upcomingCount }),
   };

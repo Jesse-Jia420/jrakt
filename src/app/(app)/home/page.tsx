@@ -44,6 +44,7 @@ export default async function HomePage({
   const active = resolveActiveType(searchParams?.type) as TypeTabsActive;
   const session = await auth();
   const t = await getTranslations("home");
+  const tTop100 = await getTranslations("meTop100");
 
   if (!session?.user?.id) {
     return (
@@ -79,7 +80,7 @@ export default async function HomePage({
     });
   }
 
-  const [upNextRaw, feedRaw, recsRaw, directorRows, topRatingsRaw, historyForStats, ratingsForStats] = await Promise.all([
+  const [upNextRaw, feedRaw, recsRaw, directorRowsRaw, topRatingsRaw, historyForStats, ratingsForStats] = await Promise.all([
     getUnifiedUpNext(session.user.id, 30),
     getUnifiedFeed(session.user.id, { limit: 30 }),
     getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
@@ -149,6 +150,11 @@ export default async function HomePage({
   const recs = (active === "all" || active === "movie")
     ? recsRaw.slice(0, 10).map(toPosterCardData)
     : [];
+
+  // Hide directors the user has fully completed (100%) from the home
+  // surface — those rows aren't actionable and the section is a glance
+  // view, not a leaderboard. The /completion page still shows them.
+  const directorRows = directorRowsRaw.filter((row) => row.percent < 100);
 
   return (
     <div className="space-y-8">
@@ -252,7 +258,7 @@ export default async function HomePage({
         )}
       </section>
 
-      {/* Poster wall preview — top-rated, mirrors /poster-wall */}
+      {/* Top 100 preview — top-rated, mirrors /me/top100 */}
       {(() => {
         const wallItems = topRatingsRaw
           .filter((r) => {
@@ -273,9 +279,9 @@ export default async function HomePage({
         return (
           <section>
             <header className="mb-3 flex items-end justify-between">
-              <h2 className="font-serif text-2xl">{t("posterWall")}</h2>
+              <h2 className="font-serif text-2xl">{tTop100("title")}</h2>
               <Link
-                href="/poster-wall"
+                href="/me/top100"
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
               >
                 {t("viewAll")}

@@ -56,19 +56,19 @@ export function TypeBreakdown({ stats }: { stats: UnifiedStats }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 w-full max-w-full space-y-6">
       <header>
         <h2 className="font-serif text-2xl">{t("crossType")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t("typeBreakdownBody")}</p>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-border bg-card p-5">
+      <div className="grid min-w-0 max-w-full gap-6 lg:grid-cols-2">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
           <h3 className="font-serif text-lg">{t("minutesByType")}</h3>
           {minutesData.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">{t("noMinutes")}</p>
           ) : (
-            <div className="mt-3 h-64">
+            <div className="mt-3 h-64 min-w-0 max-w-full">
               <ResponsiveContainer>
                 <PieChart>
                   <Pie data={minutesData} dataKey="minutes" nameKey="label" outerRadius={90}>
@@ -84,12 +84,12 @@ export function TypeBreakdown({ stats }: { stats: UnifiedStats }) {
           )}
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-5">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
           <h3 className="font-serif text-lg">{t("totalsByType")}</h3>
           {countsData.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">{t("noData")}</p>
           ) : (
-            <div className="mt-3 h-64">
+            <div className="mt-3 h-64 min-w-0 max-w-full">
               <ResponsiveContainer>
                 <BarChart data={countsData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2a2a27" />
@@ -108,12 +108,12 @@ export function TypeBreakdown({ stats }: { stats: UnifiedStats }) {
         </div>
       </div>
 
-      <div className="rounded-lg border border-border bg-card p-5">
+      <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-5">
         <h3 className="font-serif text-lg">{t("ratingsByType")}</h3>
         {ratingData.length === 0 ? (
           <p className="mt-3 text-sm text-muted-foreground">{t("noRatings")}</p>
         ) : (
-          <div className="mt-3 h-64">
+          <div className="mt-3 h-64 min-w-0 max-w-full">
             <ResponsiveContainer>
               <BarChart data={ratingData} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="#2a2a27" />

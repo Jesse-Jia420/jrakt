@@ -253,7 +253,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
       {/* Up Next callout */}
       {upNext && (
         <Link
-          href={`/shows/${id}/seasons/${upNext.seasonNumber}?highlight=${upNext.episodeNumber}`}
+          href={`/shows/${id}/season/${upNext.seasonNumber}?highlight=${upNext.episodeNumber}`}
           className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
         >
           <Play className="h-5 w-5 fill-primary text-primary" />
@@ -277,7 +277,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
             {seasons.map((s) => (
               <li key={s.seasonNumber}>
                 <Link
-                  href={`/shows/${id}/seasons/${s.seasonNumber}${s.nextEpisode != null ? `?highlight=${s.nextEpisode}` : ""}`}
+                  href={`/shows/${id}/season/${s.seasonNumber}${s.nextEpisode != null ? `?highlight=${s.nextEpisode}` : ""}`}
                   className="flex items-center gap-4 p-3 transition-colors hover:bg-muted/40"
                 >
                   <div className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-muted font-serif text-lg">

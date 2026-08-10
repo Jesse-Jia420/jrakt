@@ -25,6 +25,8 @@ export const dynamic = "force-dynamic";
  *
  * Query params:
  *   ?type=<mediaKind>   filter to one media type
+ *   ?filter=all|progress|complete
+ *                       completion-status filter (default: all)
  *
  * Per-row ordering: completion% desc, watched desc, total desc.
  * Filter: only rows with watched >= 1 (progress > 0%) per spec.
@@ -32,13 +34,16 @@ export const dynamic = "force-dynamic";
 export default async function CompletionPage({
   searchParams,
 }: {
-  searchParams: { type?: string };
+  searchParams: { type?: string; filter?: string; role?: string };
 }) {
   const session = await auth();
   const t = await getTranslations("completion");
   const tc = await getTranslations("common");
   const tRole = await getTranslations("completion.role");
-  const active = parseType(searchParams.type);
+  const active = resolveActiveType(searchParams.type) as TypeTabsActive;
+  const filter = parseFilter(searchParams.filter);
+  const roleFallback: RoleFilter = active === "movie" ? "director" : "all";
+  const role = parseRole(searchParams.role, roleFallback);
 
   if (!session?.user?.id) {
     return (
@@ -62,10 +67,48 @@ export default async function CompletionPage({
   });
 
   const filterMediaType = active === "all" ? null : active;
-  const rows = await getPersonCompletions(session.user.id, {
+  const rowsAll = await getPersonCompletions(session.user.id, {
     mediaType: filterMediaType,
     minWatched: 1,
     limit: 1000,
+  });
+
+  // Completion-status filter (URL param: ?filter=all|progress|complete).
+  // minWatched=1 already excludes 0% rows, so "all" == "in progress or
+  // complete" here; "progress" hides 100% rows; "complete" shows only 100%.
+  //
+  // A person with only 1 local credit at 100% is statistically meaningless
+  // (e.g. you've seen 1/1 of someone whose filmography we never fetched),
+  // so hide those from ALL filters — even the dedicated "complete" view.
+  const isTrivialSingle = (r: (typeof rowsAll)[number]) =>
+    r.total === 1 && r.percent === 100;
+  let rows =
+    filter === "complete"
+      ? rowsAll.filter((r) => r.percent === 100)
+      : filter === "progress"
+        ? rowsAll.filter((r) => r.percent < 100)
+        : rowsAll;
+  rows = rows.filter((r) => !isTrivialSingle(r));
+
+  // Role filter (URL param: ?role=all|director|writer|actor). Defaults to
+  // "director" when scoped to movies, "all" otherwise. Movies carry all
+  // three roles (director/writer/actor) per row, so the role pill makes
+  // the most sense there. Other types still keep their mixed-role rows.
+  if (role !== "all") {
+    rows = rows.filter((r) => r.role === role);
+  }
+
+  const filterRow = await CompletionFilterRow({
+    active,
+    filter,
+    role,
+    roleFallback,
+  });
+  const roleRow = await CompletionRoleRow({
+    active,
+    filter,
+    role,
+    roleFallback,
   });
 
   return (
@@ -75,7 +118,22 @@ export default async function CompletionPage({
         <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
       </header>
 
-      <TypeTabs basePath="/completion" active={active} />
+      <TypeTabs
+        basePath="/completion"
+        active={active}
+        extraParams={{
+          filter: filter === "all" ? undefined : filter,
+          // Only carry the role over when it's not the per-type fallback —
+          // otherwise the URL would be cluttered with redundant params
+          // (e.g. ?role=all on non-movie tabs, or ?role=director on movie
+          // tabs which is already the default).
+          role: role === roleFallback ? undefined : role,
+        }}
+      />
+
+      {filterRow}
+
+      {roleRow}
 
       {rows.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
@@ -112,6 +170,169 @@ function parseType(value: string | undefined): TypeTabsActive {
   return (valid as ReadonlyArray<string>).includes(value)
     ? (value as TypeTabsActive)
     : "all";
+}
+
+type CompletionFilter = "all" | "progress" | "complete";
+
+function parseFilter(value: string | undefined): CompletionFilter {
+  if (value === "progress" || value === "complete") return value;
+  return "all";
+}
+
+type RoleFilter = "all" | "director" | "writer" | "actor";
+
+function parseRole(
+  value: string | undefined,
+  fallback: RoleFilter
+): RoleFilter {
+  if (
+    value === "all" ||
+    value === "director" ||
+    value === "writer" ||
+    value === "actor"
+  ) {
+    return value;
+  }
+  return fallback;
+}
+
+function buildCompletionHref(opts: {
+  active: TypeTabsActive;
+  filter: CompletionFilter;
+  role: RoleFilter;
+  roleFallback: RoleFilter;
+  next?: Partial<{
+    type: TypeTabsActive;
+    filter: CompletionFilter;
+    role: RoleFilter;
+  }>;
+}): string {
+  const finalType = opts.next?.type ?? opts.active;
+  const finalFilter = opts.next?.filter ?? opts.filter;
+  const finalRole = opts.next?.role ?? opts.role;
+  const params = new URLSearchParams();
+  if (finalType !== "all") params.set("type", finalType);
+  if (finalRole !== opts.roleFallback) params.set("role", finalRole);
+  if (finalFilter !== "all") params.set("filter", finalFilter);
+  const qs = params.toString();
+  return qs ? `/completion?${qs}` : "/completion";
+}
+
+async function CompletionFilterRow({
+  active,
+  filter,
+  role,
+  roleFallback,
+}: {
+  active: TypeTabsActive;
+  filter: CompletionFilter;
+  role: RoleFilter;
+  roleFallback: RoleFilter;
+}) {
+  const t = await getTranslations("completion");
+  const items: { key: CompletionFilter; label: string }[] = [
+    { key: "all", label: t("filterAll") },
+    { key: "progress", label: t("filterInProgress") },
+    { key: "complete", label: t("filterComplete") },
+  ];
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+        {t("filterLabel")}
+      </span>
+      <nav
+        aria-label={t("filterLabel")}
+        className="flex gap-1 rounded-full border border-border bg-card p-1"
+      >
+        {items.map(({ key, label }) => {
+          const isActive = filter === key;
+          return (
+            <Link
+              key={key}
+              href={buildCompletionHref({
+                active,
+                filter,
+                role,
+                roleFallback,
+                next: { filter: key },
+              })}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "whitespace-nowrap rounded-full px-3 py-1 text-xs uppercase tracking-wide transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
+
+async function CompletionRoleRow({
+  active,
+  filter,
+  role,
+  roleFallback,
+}: {
+  active: TypeTabsActive;
+  filter: CompletionFilter;
+  role: RoleFilter;
+  roleFallback: RoleFilter;
+}) {
+  // Only show the role filter when scoped to movies. Other media kinds
+  // (tv / anime / manga / book / game) carry heterogeneous role rows and
+  // don't benefit from a director/writer/actor split.
+  if (active !== "movie") return null;
+
+  const t = await getTranslations("completion");
+  const tRole = await getTranslations("completion.role");
+  const items: { key: RoleFilter; label: string }[] = [
+    { key: "all", label: t("roleAll") },
+    { key: "director", label: tRole("director") },
+    { key: "writer", label: tRole("writer") },
+    { key: "actor", label: tRole("actor") },
+  ];
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+        {t("roleLabel")}
+      </span>
+      <nav
+        aria-label={t("roleLabel")}
+        className="flex gap-1 rounded-full border border-border bg-card p-1"
+      >
+        {items.map(({ key, label }) => {
+          const isActive = role === key;
+          return (
+            <Link
+              key={key}
+              href={buildCompletionHref({
+                active,
+                filter,
+                role,
+                roleFallback,
+                next: { role: key },
+              })}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "whitespace-nowrap rounded-full px-3 py-1 text-xs uppercase tracking-wide transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
 }
 
 function CompletionRowView({
@@ -164,7 +385,7 @@ function CompletionRowView({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-none flex-col items-end gap-1">
           <p className="text-xs tabular-nums text-muted-foreground">
             {row.watched} / {row.total}
           </p>
