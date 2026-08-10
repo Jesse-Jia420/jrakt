@@ -7,12 +7,14 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StarRating } from "@/components/media/star-rating";
+import { WatchedDatePopover, type WatchedChoice } from "@/components/media/watched-date-popover";
 import {
   addMediaToDefaultList,
   markWatched,
   rateMedia,
   upsertReview,
 } from "@/app/(app)/actions";
+import { setStatus } from "@/app/(app)/status/actions";
 import {
   addMediaToList,
   createListWithMedia,
@@ -26,6 +28,12 @@ export interface MediaActionsProps {
   watched: boolean;
   rating: number | null;
   review: string | null;
+  /**
+   * TMDB release_date / first_air_date as YYYY-MM-DD. Drives the
+   * "Release date" option in the watched-date popover. May be null
+   * for unindexed / unreleased entries.
+   */
+  releaseDate: string | null;
 }
 
 interface UserList {
@@ -43,6 +51,7 @@ export function MediaActions(props: MediaActionsProps) {
   const ta = useTranslations("actions");
   const tt = useTranslations("toasts");
   const tc = useTranslations("common");
+  const tw = useTranslations("watched");
   const [isPending, startTransition] = useTransition();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewText, setReviewText] = useState(props.review ?? "");
@@ -61,22 +70,49 @@ export function MediaActions(props: MediaActionsProps) {
     });
   }
 
+  // Resolve a WatchedChoice to a server action + a human-readable toast.
+  // `watching` goes through `setStatus` so the show-level status updates
+  // cleanly (TV uses ShowStatus, not WatchHistory.status). Everything else
+  // appends a WatchHistory row with a specific watchedAt.
+  function handleWatchedChoice(choice: WatchedChoice) {
+    if (choice.kind === "watching") {
+      withToast(tw("markedWatching"), () =>
+        setStatus({ tmdbId: props.tmdbId, mediaType: props.mediaType, status: "watching" })
+      );
+      return;
+    }
+    const watchedAt = resolveWatchedAt(choice, props.releaseDate);
+    if (!watchedAt) {
+      // Defensive: releaseDate option should be disabled in the popover,
+      // so we should never hit this branch in practice.
+      push({ title: tt("failed"), variant: "danger" });
+      return;
+    }
+    const dateLabel = new Intl.DateTimeFormat(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(watchedAt);
+    withToast(tw("markedOnDate", { date: dateLabel }), () =>
+      markWatched({
+        tmdbId: props.tmdbId,
+        mediaType: props.mediaType,
+        watchedAt,
+      })
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Button
-          variant={props.watched ? "leaf" : "outline"}
-          onClick={() =>
-            withToast(props.watched ? tt("alreadyWatched") : tt("markedWatched"), () =>
-              markWatched({ tmdbId: props.tmdbId, mediaType: props.mediaType })
-            )
-          }
+        <WatchedDatePopover
+          mediaType={props.mediaType}
+          releaseDate={props.releaseDate}
           disabled={isPending}
-          className="w-full active:scale-95"
-        >
-          <Eye className="h-4 w-4" />
-          {props.watched ? ta("watched") : ta("markWatched")}
-        </Button>
+          triggerLabel={props.watched ? ta("watched") : ta("markWatched")}
+          triggerVariant={props.watched ? "leaf" : "outline"}
+          onConfirm={handleWatchedChoice}
+        />
 
         <AddToListPopover
           tmdbId={props.tmdbId}
@@ -151,6 +187,28 @@ export function MediaActions(props: MediaActionsProps) {
       )}
     </div>
   );
+}
+
+/**
+ * Translate a WatchedChoice into a concrete Date for WatchHistory.watchedAt.
+ *
+ * `justWatched` → now (server will use its own clock if we omit it, but
+ * passing a value keeps the toast message honest). `releaseDate` parses
+ * the TMDB-supplied YYYY-MM-DD string into a local-midnight Date. Returns
+ * null for malformed input — the caller should treat that as an error.
+ */
+function resolveWatchedAt(choice: WatchedChoice, releaseDate: string | null): Date | null {
+  if (choice.kind === "justWatched") return new Date();
+  if (choice.kind === "customDate") return choice.date;
+  if (choice.kind === "releaseDate") {
+    if (!releaseDate) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
+    if (!m) return null;
+    const [, y, mo, d] = m;
+    const date = new Date(Number(y), Number(mo) - 1, Number(d));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return null;
 }
 
 // --- Add to list popover ----------------------------------------------------

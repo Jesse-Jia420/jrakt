@@ -169,6 +169,7 @@ export default async function MovieDetailPage({ params }: { params: { id: string
                   watched={watched}
                   rating={rating}
                   review={review}
+                  releaseDate={detail.release_date || null}
                 />
               </div>
             ) : (
