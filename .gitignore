@@ -21,3 +21,7 @@ tsconfig.tsbuildinfo
 playwright-report
 test-results
 blob-report
+
+# One-shot dev/data-fix scripts that aren't part of the app or any npm script.
+# The committed fix is the one we want; these are throwaway investigation tools.
+.scratch/
