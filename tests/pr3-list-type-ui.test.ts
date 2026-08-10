@@ -13,7 +13,9 @@ describe("PR-3 list mediaType UI", () => {
     const page = path.join(root, "src/app/(app)/lists/new/page.tsx");
     const src = fs.readFileSync(page, "utf8");
     expect(src).toMatch(/searchParams\?:\s*\{\s*type\?: string/);
-    expect(src).toMatch(/parseInitialMediaType/);
+    // Falls back to the global jrakt:type cookie so the form picks up
+    // the user's last selected tab across pages.
+    expect(src).toMatch(/resolveActiveType/);
     expect(src).toMatch(/defaultValue=\{initialMediaType\}/);
   });
 

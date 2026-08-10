@@ -1,22 +1,7 @@
 import { SearchPageClient } from "@/components/search/search-page-client";
-import type { MediaKind } from "@/lib/media";
+import { resolveActiveType } from "@/lib/active-type";
 
 export const dynamic = "force-dynamic";
-
-const ALLOWED: ReadonlyArray<MediaKind> = [
-  "movie",
-  "tv",
-  "anime",
-  "manga",
-  "book",
-  "game",
-];
-
-function parseType(value: string | undefined): MediaKind | "all" {
-  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
-    ? (value as MediaKind)
-    : "all";
-}
 
 /**
  * Dedicated search page. The RSC shell just validates the URL params and
@@ -35,7 +20,7 @@ export default async function SearchPage({
   searchParams?: { q?: string; type?: string };
 }) {
   const initialQ = (searchParams?.q ?? "").trim();
-  const initialType = parseType(searchParams?.type);
+  const initialType = resolveActiveType(searchParams?.type);
 
   return (
     <SearchPageClient initialQ={initialQ} initialType={initialType} />

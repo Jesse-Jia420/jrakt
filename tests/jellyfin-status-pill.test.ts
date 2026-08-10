@@ -38,6 +38,34 @@ describe("jellyfin status pill", () => {
     expect(src).not.toMatch(/if \(tone === "stale"\)\s+return null/);
   });
 
+  it("dismisses the popup on outside-click, Escape, and scroll", () => {
+    // The popup floats under the header. Without these handlers a user has
+    // to click the pill itself to close it — clicking elsewhere on the page
+    // leaves the popup dangling, and scrolling moves the trigger away
+    // while the popup stays anchored to its original coordinates.
+    const path = join(root, "src/components/jellyfin/jellyfin-status-pill.tsx");
+    const src = readFileSync(path, "utf8");
+    // A single ref wraps both the trigger and the popup, so an outside-click
+    // test can treat the composition as one dismissable surface.
+    expect(src).toMatch(/rootRef\s*=\s*React\.useRef/);
+    // Listener is only attached while open (no cost on every page load).
+    expect(src).toMatch(/if \(!open\)\s+return/);
+    // mousedown closes on outside-click (we use mousedown, not click, so the
+    // dismiss feels instant and doesn't fight with a follow-up click on the
+    // page the user just opened the popup to reach).
+    expect(src).toMatch(/addEventListener\("mousedown"/);
+    // Escape closes.
+    expect(src).toMatch(/addEventListener\("keydown"/);
+    expect(src).toMatch(/e\.key\s*===\s*["']Escape["']/);
+    // Scroll closes — the popup is absolutely positioned, so the trigger
+    // would slide away while the popup stays put otherwise.
+    expect(src).toMatch(/addEventListener\("scroll"/);
+    // Cleanup removes all three listeners on close/unmount.
+    expect(src).toMatch(/removeEventListener\("mousedown"/);
+    expect(src).toMatch(/removeEventListener\("keydown"/);
+    expect(src).toMatch(/removeEventListener\("scroll"/);
+  });
+
   it("mounts the pill in (app)/layout.tsx", () => {
     const path = join(root, "src/app/(app)/layout.tsx");
     const src = readFileSync(path, "utf8");

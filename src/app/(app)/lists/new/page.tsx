@@ -5,13 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { createList } from "../actions";
 import { ListChecks, ArrowLeft } from "lucide-react";
-
-const ALLOWED_KINDS = ["movie", "tv", "anime", "manga", "book", "game"] as const;
-
-function parseInitialMediaType(value: string | undefined): string {
-  if (!value) return "";
-  return (ALLOWED_KINDS as ReadonlyArray<string>).includes(value) ? value : "";
-}
+import { resolveActiveType } from "@/lib/active-type";
 
 export default async function NewListPage({
   searchParams,
@@ -21,7 +15,11 @@ export default async function NewListPage({
   const session = await auth();
   const t = await getTranslations("lists");
   const tc = await getTranslations("common");
-  const initialMediaType = parseInitialMediaType(searchParams?.type);
+  // Falls back to the global jrakt:type cookie so the form preselects
+  // the same media type the user was browsing on the parent /lists page.
+  // The <select> doesn't have an "all" option — empty string == "any kind".
+  const active = resolveActiveType(searchParams?.type);
+  const initialMediaType = active === "all" ? "" : active;
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">

@@ -17,6 +17,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
 import { TypeTabs } from "@/components/nav/type-tabs";
 import { Button } from "@/components/ui/button";
+import { resolveActiveType } from "@/lib/active-type";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,8 @@ const ALLOWED_TYPES: ReadonlyArray<MediaKind | "all"> = [
 ];
 
 function normalizeType(value: string | undefined): MediaKind | "all" {
-  return (ALLOWED_TYPES as ReadonlyArray<string>).includes(value ?? "all")
+  if (!value) return "all";
+  return (ALLOWED_TYPES as ReadonlyArray<string>).includes(value)
     ? (value as MediaKind | "all")
     : "all";
 }
@@ -65,7 +67,7 @@ export default async function HistoryPage({
     );
   }
 
-  const filterType = normalizeType(searchParams.type);
+  const filterType = resolveActiveType(searchParams.type);
 
   const [feedItems, reviews] = await Promise.all([
     getUnifiedFeed(session.user.id, {

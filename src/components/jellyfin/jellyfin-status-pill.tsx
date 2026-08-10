@@ -190,7 +190,7 @@ function SessionText({
  * backward-compatible for users with no live sessions.
  */
 export function JellyfinStatusPill() {
-  // Pill copy lives as flat keys under `settings` (jellyfinPillInactive,
+// Pill copy lives as flat keys under `settings` (jellyfinPillInactive,
   // jellyfin, …). The `jellyfin` key is the brand string, not a nested
   // message namespace — scoping translations under settings→jellyfin makes
   // next-intl look up a missing nested path and render the raw key.
@@ -201,6 +201,9 @@ export function JellyfinStatusPill() {
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen] = React.useState(false);
   const [sessions, setSessions] = React.useState<ActiveSession[]>([]);
+  // Wraps both the pill button and the floating popup so an outside-click
+  // test can treat the whole composition as one dismissable surface.
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   // /api/jellyfin/status poller (unchanged behavior).
   React.useEffect(() => {
@@ -279,6 +282,35 @@ export function JellyfinStatusPill() {
     };
   }, [sessions.length]);
 
+  // Dismiss the popup on outside-click / Escape / scroll. Only attached while
+  // open so we don't pay the listener cost on every page when nothing is
+  // showing. The popup is `position: absolute` under the header — without the
+  // scroll listener, scrolling the page would leave a floating popup pinned
+  // to coordinates its trigger button has already scrolled away from.
+  React.useEffect(() => {
+    if (!open) return;
+    function onPointerDown(e: MouseEvent) {
+      const root = rootRef.current;
+      if (!root) return;
+      if (e.target instanceof Node && root.contains(e.target)) return;
+      setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    function onScroll() {
+      setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open]);
+
   if (loading) {
     return (
       <span
@@ -294,7 +326,7 @@ export function JellyfinStatusPill() {
     // pill instead of hiding entirely — the user can open the popup for
     // a pointer to the connection setup page.
     return (
-      <div className="relative">
+      <div className="relative" ref={rootRef}>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -353,7 +385,7 @@ export function JellyfinStatusPill() {
       : conn.lastSyncMessage || tSettings(TONE_I18N[tone]);
 
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

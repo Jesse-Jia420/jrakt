@@ -24,6 +24,7 @@ import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
 import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 import { searchModeStore } from "@/lib/stores/search-mode";
+import { readActiveTypeClient } from "@/lib/active-type-client";
 
 type SearchKind = MediaKind;
 type ActiveType = TypeTabsActive;
@@ -613,8 +614,11 @@ function ResultItemCard({ item }: { item: SearchItem }) {
 }
 
 function parseType(value: string | null | undefined): ActiveType {
-  if (!value) return "all";
-  return (KIND_ORDER as ReadonlyArray<string>).includes(value)
-    ? (value as SearchKind)
-    : "all";
+  if (value && (KIND_ORDER as ReadonlyArray<string>).includes(value)) {
+    return value as SearchKind;
+  }
+  // Fall back to the jrakt:type cookie so the active type carries over
+  // from other pages (e.g. picking "anime" in /discover, then opening
+  // /search should keep the search scoped to anime).
+  return readActiveTypeClient();
 }

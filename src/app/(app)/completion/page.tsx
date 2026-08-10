@@ -11,6 +11,7 @@ import { tmdbImage } from "@/lib/utils";
 import Link from "next/link";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
+import { resolveActiveType } from "@/lib/active-type";
 import { MediaKind } from "@/lib/media";
 
 export const dynamic = "force-dynamic";

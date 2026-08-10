@@ -7,6 +7,7 @@ import AnimeBrowseView from "@/components/library/anime-browse";
 import MangaBrowseView from "@/components/library/manga-browse";
 import BooksBrowseView from "@/components/library/books-browse";
 import GamesBrowseView from "@/components/library/games-browse";
+import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,8 @@ const ALLOWED: ReadonlyArray<MediaKind> = [
 ];
 
 function parseType(value: string | undefined): MediaKind | "all" {
-  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
+  if (!value) return "all";
+  return (ALLOWED as ReadonlyArray<string>).includes(value)
     ? (value as MediaKind)
     : "all";
 }
@@ -31,7 +33,7 @@ export default async function LibraryPage({
 }: {
   searchParams?: { type?: string; q?: string; isbn?: string };
 }) {
-  const active = parseType(searchParams?.type);
+  const active = resolveActiveType(searchParams?.type);
 
   let body: React.ReactNode;
   if (active === "all") {

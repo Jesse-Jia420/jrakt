@@ -1,7 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
+import { persistActiveTypeClient } from "@/lib/active-type-client";
 
 export type TypeTabsActive = MediaKind | "all";
 
@@ -12,6 +15,13 @@ export interface TypeTabsProps {
   active: TypeTabsActive;
   /** Optional extra className applied to the scrolling row. */
   className?: string;
+  /**
+   * Extra query params to carry over when switching types — e.g.
+   * `{ filter: "complete" }` on `/completion` so the completion-status
+   * filter survives the type switch. Values are appended after `type=`.
+   * Empty/undefined values are dropped.
+   */
+  extraParams?: Record<string, string | undefined>;
   /**
    * Optional client-side change handler. When set, the tabs become
    * buttons (not anchors) so the parent can intercept the click — useful
@@ -40,7 +50,7 @@ const ORDER: ReadonlyArray<MediaKind> = [
  * <Link> elements are standard Next links so they behave like any server
  * navigation.
  */
-export function TypeTabs({ basePath, active, className, onChange }: TypeTabsProps) {
+export function TypeTabs({ basePath, active, className, extraParams, onChange }: TypeTabsProps) {
   const t = useTranslations("library.typeTabs");
   const tCommon = useTranslations("common");
 
@@ -48,6 +58,18 @@ export function TypeTabs({ basePath, active, className, onChange }: TypeTabsProp
     { key: "all", label: t("all") },
     ...ORDER.map((k) => ({ key: k, label: tCommon(`kind.${k}`) })),
   ];
+
+  const buildHref = (key: TypeTabsActive): string => {
+    const params = new URLSearchParams();
+    if (key !== "all") params.set("type", key);
+    if (extraParams) {
+      for (const [k, v] of Object.entries(extraParams)) {
+        if (v) params.set(k, v);
+      }
+    }
+    const qs = params.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
+  };
 
   return (
     <nav
@@ -58,7 +80,7 @@ export function TypeTabs({ basePath, active, className, onChange }: TypeTabsProp
       )}
     >
       {items.map(({ key, label }) => {
-        const href = key === "all" ? basePath : `${basePath}?type=${key}`;
+        const href = buildHref(key);
         const isActive = active === key;
         const tabClass = cn(
           "whitespace-nowrap rounded-full px-3 py-1 text-xs uppercase tracking-wide transition-colors",
@@ -71,7 +93,10 @@ export function TypeTabs({ basePath, active, className, onChange }: TypeTabsProp
             <button
               key={key}
               type="button"
-              onClick={() => onChange(key)}
+              onClick={() => {
+                persistActiveTypeClient(key);
+                onChange(key);
+              }}
               aria-pressed={isActive}
               className={tabClass}
             >
@@ -85,6 +110,7 @@ export function TypeTabs({ basePath, active, className, onChange }: TypeTabsProp
             href={href}
             aria-current={isActive ? "page" : undefined}
             className={tabClass}
+            onClick={() => persistActiveTypeClient(key)}
           >
             {label}
           </Link>

@@ -15,6 +15,7 @@ import { getDirectorCompletions } from "@/lib/director-completion";
 import { backfillUserMovieCredits } from "@/lib/completion";
 import { computeStats } from "@/lib/stats";
 import { tmdbImage } from "@/lib/utils";
+import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,8 @@ const ALLOWED: ReadonlyArray<MediaKind> = [
 ];
 
 function parseType(value: string | undefined): TypeTabsActive {
-  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
+  if (!value) return "all";
+  return (ALLOWED as ReadonlyArray<string>).includes(value)
     ? (value as MediaKind)
     : "all";
 }
@@ -39,7 +41,7 @@ export default async function HomePage({
 }: {
   searchParams?: { type?: string };
 }) {
-  const active = parseType(searchParams?.type);
+  const active = resolveActiveType(searchParams?.type) as TypeTabsActive;
   const session = await auth();
   const t = await getTranslations("home");
 

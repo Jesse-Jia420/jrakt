@@ -7,6 +7,7 @@ import { Plus, Lock, Globe, ListChecks, Filter, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DYNAMIC_LIST_LIMIT, evaluateDynamicList, parseQuery } from "@/lib/dynamic-lists";
 import { TypeTabs } from "@/components/nav/type-tabs";
+import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,8 @@ const ALLOWED: ReadonlyArray<MediaKind> = [
 ];
 
 function parseType(value: string | undefined): MediaKind | "all" {
-  return (ALLOWED as ReadonlyArray<string>).includes(value ?? "all")
+  if (!value) return "all";
+  return (ALLOWED as ReadonlyArray<string>).includes(value)
     ? (value as MediaKind)
     : "all";
 }
@@ -53,7 +55,7 @@ export default async function ListsIndexPage({
     );
   }
 
-  const filterType = parseType(searchParams?.type);
+  const filterType = resolveActiveType(searchParams?.type);
 
   // Pull all custom lists (including default ones) plus dynamic lists in parallel.
   const [allLists, dynamicLists] = await Promise.all([
