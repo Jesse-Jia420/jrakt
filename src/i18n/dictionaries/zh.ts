@@ -17,7 +17,7 @@ const zh = {
   notes: { title: "私人笔记", private: "只有你能看到。", placeholder: "留给以后的自己…", watchlistPlaceholder: "备注…", listPlaceholder: "备注…", save: "保存笔记", saving: "保存中…", unsaved: "有未保存更改" },
   notFound: { title: "页面未找到", body: "你访问的页面不存在。" },
   yearInReview: { cta: "{year} 年度回顾", signIn: "登录后查看年度回顾", kicker: "年度回顾", title: "你的 {year}", intro: "一段只属于 {name} 的观影回顾。", you: "你", totalKicker: "记录数量", totalBody: "{unique} 部不重复作品 · 平均评分 {avg}", busiestKicker: "最忙的月份", busiestBody: "那个月看了 {count} 次", streakKicker: "最长连续", streakTitle: "{days} 天", streakBody: "至少每天看一部的连续天数。", genresKicker: "热门类型", decadesKicker: "年代分布", numberOneKicker: "年度第一", numberOneBody: "评分 {score}/10 · {year}", openTitle: "打开作品", noNumberOne: "给今年看过的作品评分，就能选出年度第一。", emptySection: "这部分数据还不够。", backToStats: "返回统计" },
-  discover: { title: "发现", subtitle: "根据你的评分，为你推荐可能喜欢的电影。", becauseYouLoved: "因为你喜欢《{title}》", moreForYou: "更多推荐", byDecade: "来自你喜欢的年代", empty: "先给几部电影评分，解锁个性化推荐。" },
+  discover: { title: "发现", subtitle: "根据你的评分，为你推荐可能喜欢的电影。", becauseYouLoved: "因为你喜欢《{title}》", moreForYou: "更多推荐", byDecade: "来自你喜欢的年代", empty: "先给几部电影评分，解锁个性化推荐。", trending: { title: "正在流行", subtitle: "本周全平台热门一览。", movie: "热门电影", tv: "热门剧集", anime: "热门动画", manga: "热门漫画", book: "热门图书", game: "热门游戏", empty: "暂无热门内容。", bookEmpty: "OpenLibrary 暂无精选推荐，稍后再试。" } },
   debug: {
     jellyfin: {
       title: "Jellyfin 调试",

@@ -128,11 +128,18 @@ async function igdbRequest(body: string, retryAuth = true): Promise<IGDBGame[]> 
 }
 
 const PEOPLE_ENDPOINT = "https://api.igdb.com/v4/people";
+const POPULARITY_ENDPOINT = "https://api.igdb.com/v4/popularity_primitives";
 
 export interface IGDBPerson {
   id: number;
   name: string;
   url?: string;
+}
+
+export interface IGDBPopularityPrimitive {
+  game_id: number;
+  value: number;
+  popularity_type?: number;
 }
 
 async function igdbPeopleRequest(body: string, retryAuth = true): Promise<IGDBPerson[]> {
@@ -160,6 +167,36 @@ async function igdbPeopleRequest(body: string, retryAuth = true): Promise<IGDBPe
     throw new Error(`IGDB people ${response.status} ${response.statusText}${detail ? `: ${detail}` : ""}`);
   }
   return (await response.json()) as IGDBPerson[];
+}
+
+async function igdbPopularityRequest(
+  body: string,
+  retryAuth = true
+): Promise<IGDBPopularityPrimitive[]> {
+  await takeToken();
+  const { clientId } = credentials();
+  const token = await accessToken();
+  const response = await fetch(POPULARITY_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain",
+      "Client-ID": clientId,
+      Authorization: `Bearer ${token}`,
+    },
+    body,
+    cache: "no-store",
+  });
+  if (response.status === 401 && retryAuth) {
+    cachedToken = null;
+    await accessToken(true);
+    return igdbPopularityRequest(body, false);
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`IGDB popularity ${response.status} ${response.statusText}${detail ? `: ${detail}` : ""}`);
+  }
+  return (await response.json()) as IGDBPopularityPrimitive[];
 }
 
 const LIST_FIELDS = "name,cover.url,first_release_date,total_rating,total_rating_count,genres.name,platforms.name,summary";
@@ -191,15 +228,29 @@ export async function popular(limit = 20): Promise<IGDBGame[]> {
 }
 
 /**
- * IGDB's "trending" feed — backed by the `popularity_primitives` numeric
- * field, which IGDB computes from external signals (X/Twitter mentions,
- * follower activity, etc.). Different from `popular()` (which sorts by
- * `total_rating_count`, an all-time cumulative measure). Used by the Media
- * hub's "Trending now" preview row.
+ * IGDB's "trending" feed — backed by the standalone `/popularity_primitives`
+ * endpoint, which IGDB computes from external signals (page visits,
+ * list additions, etc.). Different from `popular()` (which sorts by
+ * `total_rating_count`, an all-time cumulative measure). Used by the
+ * Discover page's "Trending games" row.
+ *
+ * Implementation note: IGDB does NOT expose `popularity_primitives` as a
+ * field on the `/games` endpoint (it's its own resource keyed by
+ * `game_id`). So we issue two queries — one to fetch the top game ids
+ * ranked by `value`, then a `/games where id = (...)` lookup to attach
+ * the metadata the rest of the app expects.
  */
 export async function trending(limit = 20): Promise<IGDBGame[]> {
+  const wanted = safeLimit(limit);
+  const primitives = await igdbPopularityRequest(
+    `fields game_id, value; sort value desc; limit ${wanted};`
+  );
+  const ids = primitives
+    .map((p) => p.game_id)
+    .filter((n) => Number.isInteger(n) && n > 0);
+  if (ids.length === 0) return [];
   return igdbRequest(
-    `fields ${LIST_FIELDS}; sort popularity_primitives desc; limit ${safeLimit(limit)}; where popularity_primitives != null;`
+    `fields ${LIST_FIELDS}; where id = (${ids.join(",")}); limit ${ids.length};`
   );
 }
 
