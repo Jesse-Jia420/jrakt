@@ -30,9 +30,9 @@ export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
     localProfilePath: row.localProfilePath,
   });
   return (
-    <article className="space-y-2">
+    <article className="min-w-0 space-y-2">
       <header className="flex items-end justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link
             href={personHref}
             className="block h-10 w-10 flex-none overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/10 transition-transform hover:scale-105"
@@ -52,13 +52,13 @@ export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
               </div>
             )}
           </Link>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h3 className="truncate text-base font-semibold" title={row.name}>
               <Link href={personHref} className="hover:underline">
                 {row.name}
               </Link>
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="truncate text-xs text-muted-foreground">
               {row.watched} / {row.total} · {row.percent}%
             </p>
           </div>
@@ -67,7 +67,7 @@ export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
       </header>
       <div
         role="list"
-        className="-mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1 scrollbar-thin"
+        className="-mx-1 flex max-w-full snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1 scrollbar-thin"
       >
         {row.films.map((f) => (
           <div
@@ -152,8 +152,8 @@ function DirectorPoster({
 
 function CompletionBar({ percent }: { percent: number }) {
   return (
-    <div className="flex items-center gap-2">
-      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+    <div className="flex flex-none items-center gap-2">
+      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:w-24">
         <div
           className="h-full rounded-full bg-primary"
           style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
