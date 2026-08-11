@@ -16,14 +16,27 @@ function getTransport(): Transporter | null {
   if (cachedTransport) return cachedTransport;
   const host = process.env.SMTP_HOST;
   if (!host) return null;
+  const port = Number(process.env.SMTP_PORT ?? 587);
+
+  // TLS/SSL config:
+  //   - SMTP_USE_SSL=true  → wrap the socket in TLS on connect (port 465).
+  //   - SMTP_USE_TLS=true  → issue STARTTLS after connect (port 587).
+  // Falls back to the well-known port → protocol mapping when neither flag is set.
+  const useSsl = process.env.SMTP_USE_SSL === "true";
+  const useStartTls = process.env.SMTP_USE_TLS === "true";
+  const secure = useSsl || (!useStartTls && port === 465);
+
+  // Accept either SMTP_USER/SMTP_PASS (classic) or SMTP_USERNAME/SMTP_PASSWORD
+  // (matches the Aliyun DirectMail .env convention).
+  const user = process.env.SMTP_USER ?? process.env.SMTP_USERNAME;
+  const pass = process.env.SMTP_PASS ?? process.env.SMTP_PASSWORD;
+
   cachedTransport = nodemailer.createTransport({
     host,
-    port: Number(process.env.SMTP_PORT ?? 587),
-    secure: Number(process.env.SMTP_PORT ?? 587) === 465,
-    auth:
-      process.env.SMTP_USER && process.env.SMTP_PASS
-        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-        : undefined,
+    port,
+    secure,
+    requireTLS: useStartTls || undefined,
+    auth: user && pass ? { user, pass } : undefined,
   });
   return cachedTransport;
 }
