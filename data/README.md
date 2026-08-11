@@ -5,7 +5,7 @@ data imported from a Trakt personal export (`jiaxinhua`, 2026-08-05).
 
 ## What it contains
 
-- 1 user (`jessejia1001@gmail.com`, name "Xinhua Jia")
+- 1 user (`xinhua1001@outlook.com`, name "Xinhua Jia")
 - 422 MediaItems (326 movies + 96 TV shows) cached from TMDB
 - 429 WatchHistory rows (movies)
 - 1420 EpisodeProgress rows (episodes of in-progress shows)
@@ -31,7 +31,7 @@ export DATABASE_URL="file:../data/jrakt-test-fixture.db"
 npx next build && npx next start -p 3000
 ```
 
-Then sign in via the dev credentials provider with `jessejia1001@gmail.com`
+Then sign in via the dev credentials provider with `xinhua1001@outlook.com`
 (no password — dev-only flow) and explore:
 
 - `/up-next` — cross-show "what to watch next"

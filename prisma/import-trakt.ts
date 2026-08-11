@@ -13,7 +13,7 @@
  *
  *   Optional env:
  *     JRAKT_USER_EMAIL — email for the user to import into.
- *                        Default: jessejia1001@gmail.com  (matches test Credentials login)
+ *                        Default: xinhua1001@outlook.com  (dev-only fixture user)
  *     JRAKT_USER_NAME  — display name.       Default: "Xinhua Jia"
  *     JRAKT_DRY_RUN    — "1" to log without writing.
  *
@@ -72,7 +72,7 @@ import { addMediaItemToDefaultList } from "../src/lib/default-lists";
 // ---------------------------------------------------------------------------
 
 const TRAKT_DIR = process.env.TRACT_DIR ?? "/tmp/trakt-import";
-const USER_EMAIL = process.env.JRAKT_USER_EMAIL ?? "jessejia1001@gmail.com";
+const USER_EMAIL = process.env.JRAKT_USER_EMAIL ?? "xinhua1001@outlook.com";
 const USER_NAME = process.env.JRAKT_USER_NAME ?? "Xinhua Jia";
 const DRY_RUN = process.env.JRAKT_DRY_RUN === "1";
 
