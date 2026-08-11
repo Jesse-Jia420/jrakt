@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   AlertCircle,
@@ -194,6 +195,7 @@ export function JellyfinStatusPill() {
   // jellyfin, …). The `jellyfin` key is the brand string, not a nested
   // message namespace — scoping translations under settings→jellyfin makes
   // next-intl look up a missing nested path and render the raw key.
+  const router = useRouter();
   const tSettings = useTranslations("settings");
   const tCommon = useTranslations("common");
   const brandLabel = tSettings("jellyfin");
@@ -322,50 +324,27 @@ export function JellyfinStatusPill() {
     );
   }
   if (!conn) {
-    // No Jellyfin connection configured. Show an always-visible "Inactive"
-    // pill instead of hiding entirely — the user can open the popup for
-    // a pointer to the connection setup page.
+    // No Jellyfin connection configured. The pill itself is a direct link
+    // to the setup page — clicking it shouldn't open a popup, it should
+    // take the user where they need to go.
     return (
-      <div className="relative" ref={rootRef}>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          aria-label={tSettings("jellyfinPillInactive")}
-          className="inline-flex items-center gap-1.5 rounded-full bg-card/70 px-2.5 py-1 text-xs ring-1 ring-inset ring-zinc-400/30 transition hover:bg-card"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
-          <Activity className="h-3 w-3 text-muted-foreground" />
-          <span className="font-medium">{brandLabel}</span>
-          <span className="text-muted-foreground">·</span>
-          <span className="text-muted-foreground">
-            {tSettings("jellyfinPillInactive")}
-          </span>
-        </button>
-        {open ? (
-          <div
-            role="dialog"
-            aria-label={tSettings("jellyfinPillTitle")}
-            className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border bg-card p-3 text-xs shadow-lg"
-          >
-            <p className="text-xs uppercase tracking-widest text-muted-foreground">
-              {tSettings("jellyfinPillTitle")}
-            </p>
-            <p className="mt-1.5 text-foreground/90">
-              {tSettings("jellyfinPillInactive")}
-            </p>
-            <p className="mt-2 text-muted-foreground">
-              {tSettings("jellyfinPillInactiveHint")}
-            </p>
-            <a
-              href="/settings/jellyfin"
-              className="mt-2 inline-block text-xs text-primary underline-offset-2 hover:underline"
-            >
-              {tSettings("jellyfinPillManage")}
-            </a>
-          </div>
-        ) : null}
-      </div>
+      <a
+        href="/settings/jellyfin"
+        onClick={(e) => {
+          e.preventDefault();
+          router.push("/settings/jellyfin");
+        }}
+        aria-label={tSettings("jellyfinPillInactive")}
+        className="inline-flex items-center gap-1.5 rounded-full bg-card/70 px-2.5 py-1 text-xs ring-1 ring-inset ring-zinc-400/30 transition hover:bg-card"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
+        <Activity className="h-3 w-3 text-muted-foreground" />
+        <span className="font-medium">{brandLabel}</span>
+        <span className="text-muted-foreground">·</span>
+        <span className="text-muted-foreground">
+          {tSettings("jellyfinPillInactive")}
+        </span>
+      </a>
     );
   }
 
@@ -517,6 +496,8 @@ export function JellyfinStatusPill() {
   );
 }
 
+const TICKS_PER_SECOND = 10_000_000;
+
 function FeaturedSessionRow({
   session,
   tSettings,
@@ -527,13 +508,52 @@ function FeaturedSessionRow({
     values?: Record<string, string | number>
   ) => string;
 }) {
+  // Anchor on the last position reported by the server. While playing, we
+  // advance locally once a second by re-rendering with `Date.now() - syncedAt`.
+  // When the session prop changes (server poll, new session id), we re-anchor.
+  const [syncedAt, setSyncedAt] = React.useState<number>(() => Date.now());
+  const [basePositionTicks, setBasePositionTicks] = React.useState<number>(
+    () => session.positionTicks
+  );
+  // Tick once per second so the bar advances smoothly. We use this value
+  // purely as a render trigger — the actual ticks are derived below.
+  const [, setTick] = React.useState(0);
+
+  React.useEffect(() => {
+    setSyncedAt(Date.now());
+    setBasePositionTicks(session.positionTicks);
+  }, [session.id, session.positionTicks]);
+
+  React.useEffect(() => {
+    if (session.isPaused) return; // no animation when paused
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [session.isPaused, session.id]);
+
+  const elapsedSec = (Date.now() - syncedAt) / 1000;
+  const displayedTicks =
+    basePositionTicks + Math.max(0, elapsedSec) * TICKS_PER_SECOND;
+
   const ratio =
     session.runtimeTicks > 0
-      ? Math.min(1, Math.max(0, session.positionTicks / session.runtimeTicks))
+      ? Math.min(1, Math.max(0, displayedTicks / session.runtimeTicks))
       : 0;
   const barColor = session.isPaused
     ? "bg-zinc-400 dark:bg-zinc-500"
     : "bg-emerald-500";
+
+  // Inject the locally-advanced position into a session-like view so the
+  // SessionText below shows the smooth ticks instead of the stale baseline.
+  const advanced: ActiveSession = React.useMemo(
+    () => ({
+      ...session,
+      positionTicks: Math.floor(displayedTicks),
+    }),
+    // re-derive whenever displayedTicks or session changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session, Math.floor(displayedTicks / TICKS_PER_SECOND)]
+  );
+
   return (
     <span className="flex min-w-0 max-w-[18rem] flex-col gap-1">
       <span className="flex min-w-0 items-center gap-1">
@@ -542,7 +562,7 @@ function FeaturedSessionRow({
         ) : (
           <Play className="h-3 w-3 fill-current text-emerald-500" />
         )}
-        <SessionText session={session} tSettings={tSettings} />
+        <SessionText session={advanced} tSettings={tSettings} />
       </span>
       <span
         className="relative block h-1 w-full overflow-hidden rounded-full bg-muted/60 ring-1 ring-inset ring-border/60"
