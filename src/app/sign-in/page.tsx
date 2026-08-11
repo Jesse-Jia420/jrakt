@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Film } from "lucide-react";
 
 export default function SignInPage() {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState("jessejia1001@gmail.com");
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
