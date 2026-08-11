@@ -8,6 +8,7 @@ import { parseMediaItemExtras } from "@/lib/cache/media-item-extras";
 import { BookActions } from "@/components/books/book-actions";
 import { BookProgressPanel } from "@/components/books/book-progress-panel";
 import { isInDefaultList } from "@/lib/default-lists";
+import { BackButton } from "@/components/nav/back-button";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,9 @@ export default async function BookDetailPage({ params }: { params: { id: string 
 
   return (
     <article className="space-y-8">
+      <div className="sticky top-2 z-10 -mx-1">
+        <BackButton fallbackHref="/library?type=book" />
+      </div>
       <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg">
         <div className="relative grid gap-6 p-4 sm:p-6 md:grid-cols-[200px_1fr] md:gap-8 md:p-10">
           <div className="poster-aspect relative mx-auto w-40 overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/10 poster-shadow sm:mx-0 sm:w-48 md:w-full">
