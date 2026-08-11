@@ -1,6 +1,7 @@
 import NextAuth, { type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
+import bcrypt from "bcryptjs";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db";
 
@@ -28,28 +29,44 @@ if (process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET) {
   );
 }
 
-// Credentials is a lightweight dev-only provider so the app is usable without OAuth setup.
-// In production you'd swap this out or remove it entirely.
+// Credentials provider — email + password.
+// Validates bcrypt hash against User.passwordHash and requires the email
+// to be verified (unless ALLOW_UNVERIFIED_SIGNIN=1, useful for smoke tests).
 providers.push(
   Credentials({
     name: "Email",
     credentials: {
       email: { label: "Email", type: "email" },
-      name: { label: "Display name", type: "text" },
+      password: { label: "Password", type: "password" },
     },
     async authorize(creds) {
       const email = String(creds?.email ?? "").trim().toLowerCase();
-      if (!email) return null;
-      const user = await prisma.user.upsert({
-        where: { email },
-        update: { name: creds?.name as string | undefined },
-        create: {
-          email,
-          name: (creds?.name as string) || email.split("@")[0],
-          username: email.split("@")[0],
-        },
-      });
-      return { id: user.id, email: user.email ?? undefined, name: user.name ?? undefined, image: user.image ?? undefined };
+      const password = String(creds?.password ?? "");
+      if (!email || !password) return null;
+
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (!user) return null;
+
+      // OAuth-only accounts (no passwordHash) can't be reached via this provider.
+      if (!user.passwordHash) return null;
+
+      const ok = await bcrypt.compare(password, user.passwordHash);
+      if (!ok) return null;
+
+      // Email verification gate. The dev-only env flag bypasses it for smoke tests.
+      if (
+        !user.emailVerified &&
+        process.env.ALLOW_UNVERIFIED_SIGNIN !== "1"
+      ) {
+        return null;
+      }
+
+      return {
+        id: user.id,
+        email: user.email ?? undefined,
+        name: user.name ?? undefined,
+        image: user.image ?? undefined,
+      };
     },
   })
 );
