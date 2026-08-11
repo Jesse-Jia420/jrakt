@@ -197,7 +197,7 @@ export function WidgetSetup({
               <img
                 src={preview.posterUrl}
                 alt={preview.title ?? ""}
-                className="absolute inset-0 h-full w-full object-cover"
+                className="absolute inset-0 h-full w-full object-contain"
               />
             ) : null}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/5" />

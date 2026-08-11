@@ -1,6 +1,16 @@
 import { prisma } from "@/lib/db";
-import { markScrobbleWatched } from "@/lib/scrobble";
+import { markScrobbleInProgress, markScrobbleWatched } from "@/lib/scrobble";
 import { dispatchToUser } from "@/lib/notifications/dispatcher";
+
+/**
+ * Recording thresholds for the scrobble state machine:
+ *   - < MIN_PROGRESS_TO_RECORD (5%) → don't record anything.
+ *   - ≥ MIN_PROGRESS_TO_RECORD and < MIN_PROGRESS_TO_MARK_WATCHED (90%) →
+ *     mark as in-progress (status="watching" or EpisodeProgress).
+ *   - ≥ MIN_PROGRESS_TO_MARK_WATCHED (90%) → mark watched.
+ */
+const MIN_PROGRESS_TO_RECORD = 0.05;
+const MIN_PROGRESS_TO_MARK_WATCHED = 0.9;
 
 /**
  * Handle a translated webhook event from Plex / Jellyfin / Emby.
@@ -10,7 +20,10 @@ import { dispatchToUser } from "@/lib/notifications/dispatcher";
  * where action is "start" | "pause" | "stop".
  *
  * "start" creates a ScrobbleSession; "pause" updates progress; "stop" closes
- * the session and auto-marks watched if progress >= 80%.
+ * the session and triages the result by progress:
+ *   - < 5%  → discard (no history/progress row)
+ *   - 5–90% → mark in-progress
+ *   - ≥ 90% → mark watched
  */
 export async function handleWebhookEvent(evt: {
   userId: string;
@@ -21,7 +34,7 @@ export async function handleWebhookEvent(evt: {
   action: "start" | "pause" | "stop";
   progress?: number;
   source: "plex" | "jellyfin" | "emby";
-}): Promise<{ ok: boolean; sessionId?: string; markedWatched?: boolean }> {
+}): Promise<{ ok: boolean; sessionId?: string; markedWatched?: boolean; status?: "watching" | "completed" | "discarded" }> {
   if (evt.action === "start") {
     const session = await prisma.scrobbleSession.create({
       data: {
@@ -79,7 +92,6 @@ export async function handleWebhookEvent(evt: {
   }
 
   // stop
-  const WATCHED_THRESHOLD = 80;
   const existing = await prisma.scrobbleSession.findFirst({
     where: {
       userId: evt.userId,
@@ -93,9 +105,31 @@ export async function handleWebhookEvent(evt: {
   });
 
   const progress = evt.progress ?? existing?.progress ?? 0;
-  const shouldMark = progress >= WATCHED_THRESHOLD;
+  let status: "watching" | "completed" | "discarded" = "discarded";
+  let markedWatched = false;
 
-  if (shouldMark) {
+  if (progress < MIN_PROGRESS_TO_RECORD) {
+    // Below floor — close the session and do NOT create any history row.
+    status = "discarded";
+  } else if (progress < MIN_PROGRESS_TO_MARK_WATCHED) {
+    // Mid-watch — persist an in-progress row.
+    status = "watching";
+    try {
+      await markScrobbleInProgress({
+        userId: evt.userId,
+        tmdbId: evt.tmdbId,
+        mediaType: evt.mediaType,
+        seasonNumber: evt.seasonNumber,
+        episodeNumber: evt.episodeNumber,
+        progress,
+      });
+    } catch (err) {
+      console.error("[webhook] markScrobbleInProgress failed", err);
+    }
+  } else {
+    // ≥ 90% — fully watched.
+    status = "completed";
+    markedWatched = true;
     try {
       await markScrobbleWatched({
         userId: evt.userId,
@@ -116,10 +150,10 @@ export async function handleWebhookEvent(evt: {
       data: {
         progress,
         endedAt: new Date(),
-        markedWatched: shouldMark,
+        markedWatched,
       },
     });
-    return { ok: true, sessionId: existing.id, markedWatched: shouldMark };
+    return { ok: true, sessionId: existing.id, markedWatched, status };
   }
-  return { ok: true, markedWatched: shouldMark };
+  return { ok: true, markedWatched, status };
 }

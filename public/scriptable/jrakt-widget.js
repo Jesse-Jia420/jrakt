@@ -251,8 +251,12 @@ async function renderLarge(data, poster, deepLink) {
 }
 
 /**
- * Cover-crop `img` into a square canvas and paint a bottom fade so text
+ * Letterbox-fit `img` into a square canvas and paint a bottom fade so text
  * on top of the widget stays readable. Falls back to solid ink if no image.
+ *
+ * We use `contain` semantics (Math.min, not Math.max) so the whole poster
+ * stays visible — no side or top/bottom crops. Any empty space is filled
+ * with BG_COLOR.
  */
 function composePosterCard(img, width, height) {
   const ctx = new DrawContext();
@@ -266,7 +270,8 @@ function composePosterCard(img, width, height) {
   if (img) {
     const srcW = img.size.width;
     const srcH = img.size.height;
-    const scale = Math.max(width / srcW, height / srcH);
+    // contain: scale to the smaller axis so the entire image fits.
+    const scale = Math.min(width / srcW, height / srcH);
     const drawW = srcW * scale;
     const drawH = srcH * scale;
     const dx = (width - drawW) / 2;
@@ -297,7 +302,8 @@ function addPosterThumb(parent, poster, width, height) {
     const img = box.addImage(poster);
     img.imageSize = new Size(width, height);
     img.cornerRadius = 8;
-    img.applyFillingContentMode();
+    // Fit (contain) instead of fill (cover) so the whole poster is visible.
+    img.applyFittingContentMode();
   } else {
     box.backgroundColor = new Color("#1c1c22");
     box.cornerRadius = 8;

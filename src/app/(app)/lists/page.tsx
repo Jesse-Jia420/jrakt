@@ -442,7 +442,13 @@ function PosterPreviewStack({
   previews: { posterPath: string | null; title: string }[];
   t: Awaited<ReturnType<typeof getTranslations>>;
 }) {
-  const cells = Array.from({ length: 4 }).map((_, i) => previews[i] ?? null);
+  // Single-item lists render exactly that one poster — no empty placeholders
+  // that say "no list yet". Otherwise we keep the 4-up preview (3 placeholders)
+  // for a glanceable cover stack.
+  const cells =
+    previews.length === 1
+      ? previews
+      : Array.from({ length: 4 }).map((_, i) => previews[i] ?? null);
   const showScrollHint = previews.length > 4;
   const previewImg = (cell: { posterPath: string | null; title: string } | null) =>
     cell ? tmdbImage(cell.posterPath, "w185") : null;
@@ -450,7 +456,11 @@ function PosterPreviewStack({
   return (
     <div className="relative mt-3">
       <div
-        className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className={
+          previews.length === 1
+            ? ""
+            : "flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        }
         data-testid="poster-row"
       >
         {cells.map((cell, idx) => {
@@ -458,7 +468,7 @@ function PosterPreviewStack({
           return (
             <div
               key={idx}
-              className="relative h-28 w-20 shrink-0 snap-start overflow-hidden rounded bg-ink-800 ring-1 ring-white/5 md:h-32 md:w-24"
+              className="relative h-28 w-20 shrink-0 overflow-hidden rounded bg-ink-800 ring-1 ring-white/5 md:h-32 md:w-24"
             >
               {img ? (
                 /* eslint-disable-next-line @next/next/no-img-element */

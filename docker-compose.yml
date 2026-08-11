@@ -71,5 +71,27 @@ services:
     restart: unless-stopped
     profiles: ["periodic-sync"]
 
+  # Opt-in: nightly scheduled jobs (completion backfill, airing cache,
+  # calendar reminders). The worker POSTs to the matching /api/cron/* routes
+  # on the `app` service with the CRON_SECRET bearer. Usage:
+  #   docker compose --profile cron up -d
+  cron:
+    build: .
+    command: ["npx", "tsx", "worker/cron-runner.ts"]
+    environment:
+      DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
+      CRON_SECRET: ${CRON_SECRET:-}
+      CRON_BASE_URL: ${CRON_BASE_URL:-http://app:3000}
+      CRON_INTERVAL_MS: ${CRON_INTERVAL_MS:-86400000}
+    depends_on:
+      app:
+        condition: service_started
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["cron"]
+
 volumes:
   jrakt_pg:

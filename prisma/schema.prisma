@@ -418,6 +418,9 @@ model EpisodeProgress {
   episodeNumber Int
   watchedAt     DateTime @default(now())
   plays         Int      @default(1)
+  // Partial progress in [0, 1]. Only meaningful when status="watching" (i.e.
+  // the user stopped before reaching the 90% threshold). NULL when completed.
+  progress      Float?
   status        String   @default("completed") // planning|watching|completed|paused|dropped|rewatching
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
