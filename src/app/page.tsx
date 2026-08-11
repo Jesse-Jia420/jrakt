@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Film, ListChecks, BarChart3, Image as ImageIcon, History, Code2 } from "lucide-react";
+import { resolveActiveType } from "@/lib/active-type";
 
 const features: { icon: typeof Film; titleKey: string; bodyKey: string }[] = [
   { icon: Film, titleKey: "featureCinematic", bodyKey: "featureCinematicBody" },
@@ -18,19 +19,28 @@ const features: { icon: typeof Film; titleKey: string; bodyKey: string }[] = [
 const ALLOWED_DEFAULTS = new Set(["movie", "tv", "anime", "manga", "book", "game"]);
 
 export default async function Home() {
-  // Authenticated users land directly on the Media hub. The tab they see is
-  // their `defaultMediaType` preference (defaults to "movie" if unset). The
-  // marketing landing page stays for unauthenticated visitors.
+  // Authenticated users land directly on the Home dashboard after sign-in.
+  // The tab they see follows the existing type-inheritance rules:
+  //   URL ?type= → jrakt:type cookie → User.defaultMediaType → "movie".
+  // `resolveActiveType(undefined)` already returns the cookie-or-"all" value;
+  // if neither is set we fall back to the user's stored preference, then "movie".
   const session = await auth();
   if (session?.user?.id) {
-    const pref = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { defaultMediaType: true },
-    });
-    const tab = ALLOWED_DEFAULTS.has(pref?.defaultMediaType ?? "")
-      ? (pref!.defaultMediaType as string)
-      : "movie";
-    redirect(`/library?type=${tab}`);
+    const inherited = resolveActiveType(undefined); // cookie → "all"
+    let tab: string;
+    if (inherited !== "all") {
+      tab = inherited;
+    } else {
+      const pref = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { defaultMediaType: true },
+      });
+      tab = ALLOWED_DEFAULTS.has(pref?.defaultMediaType ?? "")
+        ? (pref!.defaultMediaType as string)
+        : "movie";
+    }
+    const qs = tab === "all" ? "" : `?type=${tab}`;
+    redirect(`/home${qs}`);
   }
 
   const t = await getTranslations("home");
