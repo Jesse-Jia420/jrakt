@@ -51,7 +51,7 @@ function stripPrefix(prefix: string, id: string): string {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: { type?: string };
+  searchParams: { type?: string; range?: string };
 }) {
   const session = await auth();
   const locale = (await getLocale()) as Locale;
@@ -69,14 +69,24 @@ export default async function HistoryPage({
 
   const filterType = resolveActiveType(searchParams.type);
 
+  // Range filter — drives the home-page "Watched this month" drill-down.
+  //   ?range=month → entries since the start of the current calendar month
+  //   otherwise     → all-time (default; matches legacy behavior)
+  const range = searchParams.range === "month" ? "month" : "all";
+  const since = range === "month" ? startOfThisMonth() : null;
+
   const [feedItems, reviews] = await Promise.all([
     getUnifiedFeed(session.user.id, {
       mediaType: filterType,
+      since: since ?? undefined,
       limit: 250,
       kinds: ["movie_watched", "tv_episode", "anime_episode", "manga_chapter", "book_progress", "game_progress"],
     }),
     prisma.review.findMany({
-      where: { userId: session.user.id },
+      where: {
+        userId: session.user.id,
+        ...(since ? { createdAt: { gte: since } } : {}),
+      },
       orderBy: { createdAt: "desc" },
       include: { mediaItem: true },
       take: 50,
@@ -300,6 +310,12 @@ export default async function HistoryPage({
         <TypeTabs basePath="/history" active={filterType} />
       </div>
 
+      {range === "month" && (
+        <p className="rounded-md border border-border bg-card/50 px-3 py-2 text-xs text-muted-foreground">
+          {t("rangeMonthBanner")}
+        </p>
+      )}
+
       {/* Timeline */}
       <section className="space-y-8">
         {dateKeys.length === 0 ? (
@@ -387,4 +403,10 @@ export default async function HistoryPage({
       </section>
     </div>
   );
+}
+
+/** Start of the current calendar month, local time. */
+function startOfThisMonth(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
 }

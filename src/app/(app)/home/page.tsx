@@ -162,7 +162,7 @@ export default async function HomePage({
         <TypeTabs basePath="/home" active={active} />
       </div>
 
-      <section>
+      <section className="min-w-0">
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("continueWatching")}</h2>
         </header>
@@ -171,7 +171,7 @@ export default async function HomePage({
             {t("emptyContinue")}
           </div>
         ) : (
-          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+          <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
             {upNextItems.map((it) => (
               <div
                 key={`up-${it.entry.mediaItemId}`}
@@ -184,7 +184,7 @@ export default async function HomePage({
         )}
       </section>
 
-      <section>
+      <section className="min-w-0">
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("recentlyWatched")}</h2>
           <Link
@@ -199,7 +199,7 @@ export default async function HomePage({
             {t("emptyRecent")}
           </div>
         ) : (
-          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+          <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
             {feedFiltered.map((f, idx) => (
               <div
                 key={`feed-${idx}-${f.sourceId}`}
@@ -212,7 +212,7 @@ export default async function HomePage({
         )}
       </section>
 
-      <section>
+      <section className="min-w-0">
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("completion")}</h2>
           <Link
@@ -228,7 +228,7 @@ export default async function HomePage({
             {t("emptyCompletion")}
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             {directorRows.map((row) => (
               <DirectorCompletionRowView key={row.id} row={row} />
             ))}
@@ -236,7 +236,7 @@ export default async function HomePage({
         )}
       </section>
 
-      <section>
+      <section className="min-w-0">
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("recommended")}</h2>
         </header>
@@ -245,7 +245,7 @@ export default async function HomePage({
             {t("emptyRecommended")}
           </div>
         ) : (
-          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+          <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
             {recs.map((it) => (
               <div
                 key={`rec-${it.tmdbId}`}
@@ -277,7 +277,7 @@ export default async function HomePage({
           }));
         if (wallItems.length === 0) return null;
         return (
-          <section>
+          <section className="min-w-0">
             <header className="mb-3 flex items-end justify-between">
               <h2 className="font-serif text-2xl">{tTop100("title")}</h2>
               <Link
@@ -288,7 +288,7 @@ export default async function HomePage({
                 <ChevronRight className="h-3 w-3" />
               </Link>
             </header>
-            <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+            <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
               {wallItems.map((it, idx) => (
                 <div
                   key={`wall-${idx}-${it.tmdbId}`}
@@ -304,7 +304,7 @@ export default async function HomePage({
 
       {/* Stats summary — mirrors /stats KPIs */}
       {stats.total > 0 && (
-        <section>
+        <section className="min-w-0">
           <header className="mb-3 flex items-end justify-between">
             <h2 className="font-serif text-2xl">{t("stats")}</h2>
             <Link
@@ -315,9 +315,18 @@ export default async function HomePage({
               <ChevronRight className="h-3 w-3" />
             </Link>
           </header>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Kpi label={t("kpiTotal")} value={String(stats.total)} />
             <Kpi label={t("kpiThisYear")} value={String(stats.thisYear)} />
+            <Link
+              href="/history?range=month"
+              className="block rounded-lg border border-border bg-card p-5 transition-colors hover:border-primary/40 hover:bg-card/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              aria-label={t("kpiThisMonth")}
+            >
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">{t("kpiThisMonth")}</p>
+              <p className="mt-2 font-serif text-3xl">{String(stats.thisMonth)}</p>
+              <p className="mt-1 text-[11px] text-primary">View →</p>
+            </Link>
             <Kpi label={t("kpiAvgRating")} value={stats.avgRating?.toFixed(2) ?? "—"} />
             <Kpi label={t("kpiFavoriteDecade")} value={stats.favoriteDecade ?? "—"} />
           </div>

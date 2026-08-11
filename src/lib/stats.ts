@@ -21,6 +21,7 @@ export interface StatsInputRating {
 export interface Stats {
   total: number;
   thisYear: number;
+  thisMonth: number;
   avgRating: number | null;
   favoriteDecade: string | null;
   byDecade: { decade: string; count: number }[];
@@ -49,7 +50,9 @@ export function computeStats(
   const byGenre = new Map<string, number>();
   const byYear = new Map<string, number>();
   const heatmap: Record<string, number> = {};
-  const thisYear = new Date().getFullYear();
+  const now = new Date();
+  const thisYear = now.getFullYear();
+  const thisMonth = now.getMonth(); // 0-indexed
 
   for (const h of history) {
     const date = h.watchedAt;
@@ -71,6 +74,10 @@ export function computeStats(
   }
 
   const thisYearCount = history.filter((h) => h.watchedAt.getFullYear() === thisYear).length;
+  const thisMonthCount = history.filter((h) => {
+    const d = h.watchedAt;
+    return d.getFullYear() === thisYear && d.getMonth() === thisMonth;
+  }).length;
 
   // Ratings
   const ratingDistribution = Array.from({ length: 10 }, (_, i) => ({ score: i + 1, count: 0 }));
@@ -100,6 +107,7 @@ export function computeStats(
   return {
     total: history.length,
     thisYear: thisYearCount,
+    thisMonth: thisMonthCount,
     avgRating: ratingCount > 0 ? ratingSum / ratingCount : null,
     favoriteDecade,
     byDecade: [...byDecade.entries()]
