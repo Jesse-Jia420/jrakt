@@ -308,3 +308,37 @@ function sortCompletionFilms(films: CompletionFilm[]): CompletionFilm[] {
 export function personProfileImage(path: string | null): string | null {
   return tmdbImage(path, "h632");
 }
+
+/**
+ * Iterate every user who has any WatchHistory rows and run
+ * `backfillUserMovieCredits` for each. Used by the scheduled cron (see
+ * `/api/cron/completion`) so the home page / completion dashboard can
+ * trust its Credit cache to be hot without paying TMDB on first visit.
+ *
+ * Best-effort: a single failing user does not abort the sweep.
+ */
+export async function refreshAllCompletions(): Promise<{
+  usersProcessed: number;
+  usersSkipped: number;
+  errors: number;
+}> {
+  const userIds = await prisma.watchHistory.findMany({
+    select: { userId: true },
+    distinct: ["userId"],
+  });
+  let errors = 0;
+  let usersProcessed = 0;
+  for (const { userId } of userIds) {
+    try {
+      await backfillUserMovieCredits(userId);
+      usersProcessed++;
+    } catch (err) {
+      errors++;
+      console.error(
+        `[cron/completion] user=${userId} backfill failed`,
+        err
+      );
+    }
+  }
+  return { usersProcessed, usersSkipped: 0, errors };
+}
