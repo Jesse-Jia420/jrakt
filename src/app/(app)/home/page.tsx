@@ -482,7 +482,10 @@ function feedItemToMedia(f: any): {
       posterPath: f.posterPath ?? null,
     };
   }
+  // getUnifiedFeed emits `book_progress` / `game_progress`; the Feed UI
+  // further suffixes by status for i18n labels. Accept both shapes.
   if (
+    kind === "book_progress" ||
     kind === "book_progress_reading" ||
     kind === "book_progress_finished" ||
     kind === "book_progress_dnf" ||
@@ -497,6 +500,7 @@ function feedItemToMedia(f: any): {
     };
   }
   if (
+    kind === "game_progress" ||
     kind === "game_progress_want" ||
     kind === "game_progress_playing" ||
     kind === "game_progress_completed" ||

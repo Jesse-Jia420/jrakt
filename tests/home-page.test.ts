@@ -49,4 +49,16 @@ describe("/home page", () => {
     // Make sure we never accidentally drop the import for TypeTabs.
     expect(src).toMatch(/TypeTabs/);
   });
+
+  it("maps unified feed book/game kinds onto the Recently row", async () => {
+    const src = await readFile(
+      path.join(process.cwd(), "src/app/(app)/home/page.tsx"),
+      "utf8"
+    );
+    // getUnifiedFeed emits `book_progress` / `game_progress` (not the
+    // status-suffixed i18n keys). Home must accept those or games/books
+    // silently vanish from Recently.
+    expect(src).toMatch(/kind === "game_progress"/);
+    expect(src).toMatch(/kind === "book_progress"/);
+  });
 });
