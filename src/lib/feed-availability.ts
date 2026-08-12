@@ -1,7 +1,7 @@
 /**
  * Availability-flags for the Anticipated page.
  *
- * For every entry on the anticipated shelf, we want to surface:
+ * Currently surfaced:
  *   - "jellyfin"   — the user has a Jellyfin connection AND the item is
  *                    in their library
  *   - "netflix"    — the user has a Netflix connection AND the user
@@ -10,8 +10,14 @@
  *                    in their Netflix history")
  *   - "streaming"  — TMDB /watch/providers reports a flatrate provider
  *                    in the user's country
- *   - "inCinemas"  — TMDB /now_playing or upcoming reports the movie
- *                    as currently in theaters (not yet on streaming)
+ *
+ * Reserved but not wired (see TODO below):
+ *   - "inCinemas"  — would need a reliable Chinese-theater data source.
+ *                    TMDB /release_dates (CN) is too sparse and
+ *                    manually maintained; the Douban now-playing SPA
+ *                    endpoint is gone. Re-evaluate when jrakt-suite ships
+ *                    its Connector layer — that path can negotiate
+ *                    cookies/signing for 猫眼 / 淘票票 if the user opts in.
  *
  * Each flag is computed lazily, fail-silent, and capped at 8 concurrent
  * rows (the Anticipated shelf is usually 30–50 items; we only enrich
@@ -30,6 +36,8 @@ export interface AnticipatedAvailability {
   jellyfin: boolean;
   netflix: boolean;
   streaming: boolean;
+  /** TODO(release-dates): wire when we have a reliable CN-theater source.
+   *  Currently always false — see comment at top of file. */
   inCinemas: boolean;
 }
 
@@ -79,15 +87,11 @@ export async function getAnticipatedAvailability(
   // Run the per-row lookups in parallel with concurrency cap.
   const CONCURRENCY = 8;
   const queue = entries.slice();
-  const tmdbCache = new Map<
-    number,
-    { streaming: boolean; inCinemas: boolean }
-  >();
+  const tmdbCache = new Map<number, { streaming: boolean }>();
 
   async function lookupTmdbOnce(tmdbId: number, kind: "movie" | "tv") {
     if (tmdbCache.has(tmdbId)) return tmdbCache.get(tmdbId)!;
     let streaming = false;
-    let inCinemas = false;
     try {
       const wp = await tmdb.watchProviders(kind, tmdbId);
       const region = wp.results[country] ?? wp.results["US"] ?? null;
@@ -100,7 +104,7 @@ export async function getAnticipatedAvailability(
     } catch {
       /* fail-silent */
     }
-    const result = { streaming, inCinemas };
+    const result = { streaming };
     tmdbCache.set(tmdbId, result);
     return result;
   }
@@ -125,7 +129,7 @@ export async function getAnticipatedAvailability(
           jellyfin: false,
           netflix: false,
           streaming: false,
-          inCinemas: false,
+          inCinemas: false, // TODO: wire when we have a reliable source
         };
         if (e.chain === "tmdb" && e.tmdbId && e.tmdbId > 0) {
           const tmdbKind: "movie" | "tv" = e.mediaType === "tv" ? "tv" : "movie";
@@ -134,7 +138,6 @@ export async function getAnticipatedAvailability(
             lookupJellyfin(e.tmdbId, tmdbKind),
           ]);
           result.streaming = tmdbRes.streaming;
-          result.inCinemas = tmdbRes.inCinemas;
           result.jellyfin = jellyfinHit;
           result.netflix = netflixAvailable?.has(e.tmdbId) ?? false;
         }
