@@ -352,17 +352,6 @@ export function JellyfinStatusPill() {
   const styles = TONE_STYLES[tone];
   const featured = pickFeaturedSession(sessions);
 
-  const summary =
-    tone === "ok" && conn.lastSyncSessions > 0
-      ? tSettings("jellyfinSyncResult", {
-          status: tSettings("jellyfinStatusOk"),
-          sessions: conn.lastSyncSessions,
-          resumes: conn.lastSyncResumes,
-        })
-      : tone === "ok"
-      ? tSettings("jellyfinStatusNoSessions")
-      : conn.lastSyncMessage || tSettings(TONE_I18N[tone]);
-
   return (
     <div className="relative" ref={rootRef}>
       <button
@@ -395,61 +384,39 @@ export function JellyfinStatusPill() {
         <div
           role="dialog"
           aria-label={brandLabel}
-          className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-border bg-card p-3 text-foreground shadow-xl ring-1 ring-black/5"
+          // w-72 = 288px; max-w clamps to viewport - 1rem so a 360px phone
+          // doesn't get a 288px popup overflowing its left edge.
+          className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1rem)] rounded-lg border border-border bg-card p-3 text-foreground shadow-xl ring-1 ring-black/5"
         >
           {sessions.length > 0 ? (
-            <div className="mb-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs uppercase tracking-widest text-muted-foreground">
-                  {tSettings("jellyfinPillNowPlaying")}
-                </p>
-                <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                  {sessions.length}
-                </span>
-              </div>
-              <ul className="mt-2 space-y-1.5">
-                {sessions.slice(0, MAX_SESSIONS_IN_POPUP).map((s) => (
-                  <li
-                    key={s.id}
-                    className="flex items-center justify-between gap-2 rounded-md bg-muted/30 px-2 py-1 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium">
-                        {s.seriesName ?? s.mediaTitle}
-                      </div>
-                      <div className="truncate font-mono text-[10px] text-muted-foreground">
-                        {ticksToHMS(s.positionTicks)} / {ticksToHMS(s.runtimeTicks)}
-                        {s.username ? ` · ${s.username}` : ""}
-                      </div>
+            <ul className="space-y-1.5">
+              {sessions.slice(0, MAX_SESSIONS_IN_POPUP).map((s) => (
+                <li
+                  key={s.id}
+                  className="flex items-center gap-2 rounded-md bg-muted/30 px-2 py-1 text-xs"
+                >
+                  {s.isPaused ? (
+                    <Pause className="h-3 w-3 shrink-0 fill-current text-muted-foreground" />
+                  ) : (
+                    <Play className="h-3 w-3 shrink-0 fill-current text-emerald-500" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">
+                      {s.seriesName ?? s.mediaTitle}
                     </div>
-                    {s.isPaused ? (
-                      <Pause className="h-3 w-3 fill-current text-muted-foreground" />
-                    ) : (
-                      <Play className="h-3 w-3 fill-current text-emerald-500" />
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {sessions.length > MAX_SESSIONS_IN_POPUP ? (
-                <p className="mt-1 text-[10px] text-muted-foreground">
-                  +{sessions.length - MAX_SESSIONS_IN_POPUP} more
-                </p>
-              ) : null}
-            </div>
+                    <div className="truncate font-mono text-[10px] text-muted-foreground">
+                      {ticksToHMS(s.positionTicks)} / {ticksToHMS(s.runtimeTicks)}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <p className="mb-3 text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground">
               {tSettings("jellyfinPillNoActiveSessions")}
             </p>
           )}
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground">
-                {tSettings("jellyfinPillTitle")}
-              </p>
-              <p className="truncate font-mono text-[11px] text-muted-foreground">
-                {conn.serverUrl}
-              </p>
-            </div>
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2">
             <span
               className={cn(
                 "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
@@ -461,35 +428,13 @@ export function JellyfinStatusPill() {
               <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />
               {tSettings(TONE_I18N[tone])}
             </span>
+            <a
+              href="/settings/jellyfin"
+              className="text-[11px] text-primary underline-offset-2 hover:underline"
+            >
+              {tSettings("jellyfinPillManage")}
+            </a>
           </div>
-          <p className="mt-2 text-xs text-foreground/90">{summary}</p>
-          <div className="mt-2 grid grid-cols-2 gap-2 text-[10px] uppercase tracking-widest text-muted-foreground">
-            <div>
-              <p>{tSettings("jellyfinPillSessions")}</p>
-              <p className="font-mono text-base text-foreground">
-                {conn.lastSyncSessions}
-              </p>
-            </div>
-            <div>
-              <p>{tSettings("jellyfinPillResumes")}</p>
-              <p className="font-mono text-base text-foreground">
-                {conn.lastSyncResumes}
-              </p>
-            </div>
-          </div>
-          {conn.lastSyncedAt ? (
-            <p className="mt-2 text-[10px] text-muted-foreground">
-              {tSettings("jellyfinLastSync", {
-                time: new Date(conn.lastSyncedAt).toLocaleString(),
-              })}
-            </p>
-          ) : null}
-          <a
-            href="/settings/jellyfin"
-            className="mt-2 inline-block text-xs text-primary underline-offset-2 hover:underline"
-          >
-            {tSettings("jellyfinPillManage")}
-          </a>
         </div>
       ) : null}
     </div>
