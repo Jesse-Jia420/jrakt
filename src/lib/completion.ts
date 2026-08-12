@@ -164,20 +164,32 @@ export async function getPersonCompletions(
 
   if (personRolePairs.size === 0) return [];
 
-  // Build a per-(person, role) total via groupBy.
-  const totalsRaw = await prisma.credit.groupBy({
-    by: ["personId", "role"],
+  // Distinct mediaItemId totals per (person, role). Credit can contain
+  // duplicate rows for the same media (re-persist / multi-job), so a raw
+  // groupBy `_count` inflates total and understates percent — and false
+  // 100% rows then crowd incompletes out of the limit window.
+  const totalCredits = await prisma.credit.findMany({
     where: {
       OR: Array.from(personRolePairs.values()).map((p) => ({
         personId: p.personId,
         role: p.role,
       })),
     },
-    _count: { _all: true },
+    select: { personId: true, role: true, mediaItemId: true },
   });
+  const totalsMedia = new Map<string, Set<string>>();
+  for (const c of totalCredits) {
+    const key = `${c.personId}::${c.role}`;
+    let set = totalsMedia.get(key);
+    if (!set) {
+      set = new Set();
+      totalsMedia.set(key, set);
+    }
+    set.add(c.mediaItemId);
+  }
   const totalsMap = new Map<string, number>();
-  for (const t of totalsRaw) {
-    totalsMap.set(`${t.personId}::${t.role}`, t._count._all);
+  for (const [key, set] of totalsMedia) {
+    totalsMap.set(key, set.size);
   }
 
   // 3. Aggregate per (person, role). For each, compute watched =
@@ -286,6 +298,11 @@ export async function getPersonCompletions(
   }
 
   rows.sort((a, b) => {
+    // Incomplete first so /completion?filter=progress is never an empty
+    // slice of false-100% actor/director stubs that filled the limit.
+    const aDone = a.percent >= 100 ? 1 : 0;
+    const bDone = b.percent >= 100 ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
     if (b.percent !== a.percent) return b.percent - a.percent;
     if (b.watched !== a.watched) return b.watched - a.watched;
     return b.total - a.total;
