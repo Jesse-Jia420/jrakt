@@ -50,7 +50,6 @@ export default async function CompletionPage({
       <div className="space-y-6">
         <header>
           <h1 className="font-serif text-3xl">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         </header>
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
           {tc("signIn") + " — " + t("signInBody")}
@@ -117,7 +116,6 @@ export default async function CompletionPage({
     <div className="space-y-6">
       <header className="space-y-1">
         <h1 className="font-serif text-3xl">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
       </header>
 
       <TypeTabs
