@@ -48,7 +48,7 @@ export function TrendingRow<T>({
           {emptyHint ?? ""}
         </div>
       ) : (
-        <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+        <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
           {items.map((it, idx) => (
             <div
               key={idx}

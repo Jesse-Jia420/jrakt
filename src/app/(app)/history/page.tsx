@@ -306,7 +306,7 @@ export default async function HistoryPage({
         </div>
       </header>
 
-      <div className="-mx-1 rounded-md bg-background/85 px-1 py-1 backdrop-blur">
+      <div className="min-w-0 rounded-md bg-background/85 py-1 backdrop-blur">
         <TypeTabs basePath="/history" active={filterType} />
       </div>
 

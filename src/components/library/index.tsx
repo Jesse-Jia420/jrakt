@@ -93,23 +93,23 @@ export default async function LibraryOverview() {
   }
 
   return (
-    <div className="space-y-8">
-      <header>
+    <div className="min-w-0 space-y-8 overflow-x-hidden">
+      <header className="min-w-0">
         <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
-      <section className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
         {TYPES.map(({ key, href, icon: Icon, iconBg }) => (
           <Link
             key={key}
             href={href}
-            className="group flex items-center gap-4 rounded-lg border border-border bg-card p-5 transition-colors hover:bg-card/70"
+            className="group flex min-w-0 items-center gap-4 rounded-lg border border-border bg-card p-5 transition-colors hover:bg-card/70"
           >
             <div className={`flex h-12 w-12 flex-none items-center justify-center rounded-md ${iconBg}`}>
               <Icon className="h-6 w-6" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="font-serif text-xl">
+              <h2 className="truncate font-serif text-xl">
                 {t(`typeNames.${key}`)}
               </h2>
               <p className="truncate text-xs text-muted-foreground">

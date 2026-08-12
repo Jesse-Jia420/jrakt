@@ -555,7 +555,7 @@ function FeaturedSessionRow({
   );
 
   return (
-    <span className="flex min-w-0 max-w-[18rem] flex-col gap-1">
+    <span className="flex min-w-0 max-w-[9rem] flex-col gap-1 sm:max-w-[18rem]">
       <span className="flex min-w-0 items-center gap-1">
         {session.isPaused ? (
           <Pause className="h-3 w-3 fill-current text-muted-foreground" />

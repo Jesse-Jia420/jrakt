@@ -75,7 +75,10 @@ export function TypeTabs({ basePath, active, className, extraParams, onChange }:
     <nav
       aria-label={t("all")}
       className={cn(
-        "-mx-1 flex gap-1 overflow-x-auto scrollbar-thin px-1 py-1",
+        // No negative margins: -mx-* + wide pill labels expands the page
+        // scrollWidth on narrow viewports. Keep the strip inside the
+        // container and let overflow-x-auto handle overflow pills.
+        "flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain scrollbar-thin py-1",
         className
       )}
     >

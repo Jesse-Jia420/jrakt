@@ -76,10 +76,10 @@ export default async function SettingsPage() {
         <p className="mt-1 text-muted-foreground">{t("description")}</p>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2">
+      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         <Link
           href="/settings/data"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+          className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
         >
           <Database className="mt-0.5 h-4 w-4 text-muted-foreground" />
           <div>

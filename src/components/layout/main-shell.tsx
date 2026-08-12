@@ -33,7 +33,9 @@ export function MainShell({ children }: { children: React.ReactNode }) {
   return (
     <main
       className={cn(
-        "container py-6",
+        // min-w-0 + overflow-x-hidden: keep wide children (poster rows,
+        // auto-sized grid cards) from expanding the page past the viewport.
+        "container min-w-0 max-w-full overflow-x-hidden py-6",
         // Mobile: clear the bottom tab bar (≈82px) + the floating search
         // bar (≈44px stacked). pb-[150px] covers iPhone with safe-area.
         "pb-[150px]",

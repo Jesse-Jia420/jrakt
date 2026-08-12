@@ -67,7 +67,7 @@ export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
       </header>
       <div
         role="list"
-        className="-mx-1 flex max-w-full snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1 scrollbar-thin"
+        className="flex min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain pb-1 scrollbar-thin"
       >
         {row.films.map((f) => (
           <div

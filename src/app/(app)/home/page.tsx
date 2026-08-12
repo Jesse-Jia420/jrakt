@@ -157,8 +157,8 @@ export default async function HomePage({
   const directorRows = directorRowsRaw.filter((row) => row.percent < 100);
 
   return (
-    <div className="space-y-8">
-      <div className="sticky top-14 z-30 -mx-1 rounded-md bg-background/85 px-1 py-1 backdrop-blur">
+    <div className="min-w-0 space-y-8 overflow-x-hidden">
+      <div className="sticky top-14 z-30 min-w-0 rounded-md bg-background/85 py-1 backdrop-blur">
         <TypeTabs basePath="/home" active={active} />
       </div>
 
@@ -171,7 +171,7 @@ export default async function HomePage({
             {t("emptyContinue")}
           </div>
         ) : (
-          <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
             {upNextItems.map((it) => (
               <div
                 key={`up-${it.entry.mediaItemId}`}
@@ -199,7 +199,7 @@ export default async function HomePage({
             {t("emptyRecent")}
           </div>
         ) : (
-          <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
             {feedFiltered.map((f, idx) => (
               <div
                 key={`feed-${idx}-${f.sourceId}`}
@@ -245,7 +245,7 @@ export default async function HomePage({
             {t("emptyRecommended")}
           </div>
         ) : (
-          <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
             {recs.map((it) => (
               <div
                 key={`rec-${it.tmdbId}`}
@@ -288,7 +288,7 @@ export default async function HomePage({
                 <ChevronRight className="h-3 w-3" />
               </Link>
             </header>
-            <div className="-mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 scrollbar-thin">
+            <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
               {wallItems.map((it, idx) => (
                 <div
                   key={`wall-${idx}-${it.tmdbId}`}
@@ -315,7 +315,7 @@ export default async function HomePage({
               <ChevronRight className="h-3 w-3" />
             </Link>
           </header>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Kpi label={t("kpiTotal")} value={String(stats.total)} />
             <Kpi label={t("kpiThisYear")} value={String(stats.thisYear)} />
             <Link

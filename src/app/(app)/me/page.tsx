@@ -156,24 +156,27 @@ export default async function MePage() {
   };
 
   return (
-    <div className="space-y-8">
-      <header>
+    <div className="min-w-0 space-y-8 overflow-x-hidden">
+      <header className="min-w-0">
         <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {/* minmax(0,1fr) via min-w-0 on items: default grid min-width:auto
+          was sizing the column to the flex card's max-content (~445px) and
+          blowing out the viewport on narrow phones. */}
+      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map(({ href, icon: Icon, label, body }) => (
           <Link
             key={href}
             href={href}
-            className="group flex items-center gap-4 rounded-lg border border-border bg-card p-5 transition-colors hover:bg-card/70"
+            className="group flex min-w-0 items-center gap-4 rounded-lg border border-border bg-card p-5 transition-colors hover:bg-card/70"
           >
             <div className="flex h-11 w-11 flex-none items-center justify-center rounded-md bg-primary/10 text-primary">
               <Icon className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="font-serif text-xl">{label}</h2>
+              <h2 className="truncate font-serif text-xl">{label}</h2>
               <p className="truncate text-xs text-muted-foreground">
                 {counts[href] ?? body}
               </p>
@@ -183,13 +186,13 @@ export default async function MePage() {
         ))}
         <Link
           href={debugCard.href}
-          className="group flex items-center gap-4 rounded-lg border border-yellow-500/40 bg-yellow-500/5 p-5 transition-colors hover:bg-yellow-500/10"
+          className="group flex min-w-0 items-center gap-4 rounded-lg border border-yellow-500/40 bg-yellow-500/5 p-5 transition-colors hover:bg-yellow-500/10"
         >
           <div className="flex h-11 w-11 flex-none items-center justify-center rounded-md bg-yellow-500/15 text-yellow-300">
             <Bug className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-serif text-xl">{debugCard.label}</h2>
+            <h2 className="truncate font-serif text-xl">{debugCard.label}</h2>
             <p className="truncate text-xs text-muted-foreground">{debugCard.body}</p>
           </div>
           <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-yellow-300" />

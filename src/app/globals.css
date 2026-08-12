@@ -29,11 +29,12 @@
 }
 
 @layer base {
-  html { color-scheme: dark light; }
+  html { color-scheme: dark light; overflow-x: hidden; }
   html.dark { color-scheme: dark; }
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "ss01", "cv11";
+    overflow-x: hidden;
   }
   ::selection { background: hsl(var(--primary) / 0.35); }
 
