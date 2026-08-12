@@ -231,7 +231,7 @@ export default async function HomePage({
         <header className="mb-3 flex items-end justify-between">
           <h2 className="font-serif text-2xl">{t("anticipated")}</h2>
           <Link
-            href="/lists"
+            href="/anticipated"
             className="text-xs text-muted-foreground hover:text-foreground"
           >
             {t("viewAll")} →

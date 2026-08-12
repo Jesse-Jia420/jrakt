@@ -15,6 +15,7 @@ import {
   History as HistoryIcon,
   Gamepad2,
   BookOpen,
+  Clock,
   type LucideIcon,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -87,6 +88,12 @@ export default async function MePage() {
       icon: ListChecks,
       label: t("sections.watchlist"),
       body: t("watchlistBody"),
+    },
+    {
+      href: "/anticipated",
+      icon: Clock,
+      label: t("sections.anticipated"),
+      body: t("anticipatedBody"),
     },
     {
       href: "/up-next",

@@ -1098,6 +1098,15 @@ export interface AnticipatedEntry {
   posterPath: string | null;
   /** When the item was added to the want shelf. */
   addedAt: Date;
+  releaseDate: string | null;
+  year: number | null;
+  /** "movie" / "tv" — populated when this row is from TMDB so we can
+   * fetch watchProviders for the availability pills. Empty for
+   * manga / book / game / anime-from-anilist. */
+  chain: "tmdb" | "other";
+  /** Free-form subtitle for the card (e.g. "S2 arrives 2026-08-15",
+   * "Released 2024", "TBD"). Useful when releaseDate is sparse. */
+  subtitle: string | null;
 }
 
 const ANTICIPATED_MEDIA_SELECT = {
@@ -1108,6 +1117,8 @@ const ANTICIPATED_MEDIA_SELECT = {
   mediaType: true,
   title: true,
   posterPath: true,
+  releaseDate: true,
+  year: true,
 } as const;
 
 const ANTICIPATED_KINDS = new Set<string>([
@@ -1205,6 +1216,8 @@ export async function getUnifiedAnticipated(
       mediaType: string;
       title: string;
       posterPath: string | null;
+      releaseDate: string | null;
+      year: number | null;
     },
     addedAt: Date
   ) => {
@@ -1212,6 +1225,11 @@ export async function getUnifiedAnticipated(
     if (blocked.has(media.id)) return;
     const existing = byId.get(media.id);
     if (existing && existing.addedAt.getTime() >= addedAt.getTime()) return;
+    const chain: "tmdb" | "other" =
+      media.source === "tmdb" && (media.mediaType === "movie" || media.mediaType === "tv")
+        ? "tmdb"
+        : "other";
+    const subtitle = subtitleFor(media.releaseDate, media.year, media.mediaType);
     byId.set(media.id, {
       mediaItemId: media.id,
       mediaType: media.mediaType as MediaKind,
@@ -1221,6 +1239,10 @@ export async function getUnifiedAnticipated(
       title: media.title,
       posterPath: media.posterPath,
       addedAt,
+      releaseDate: media.releaseDate,
+      year: media.year,
+      chain,
+      subtitle,
     });
   };
 
@@ -1237,4 +1259,44 @@ export async function getUnifiedAnticipated(
   return Array.from(byId.values())
     .sort((a, b) => b.addedAt.getTime() - a.addedAt.getTime())
     .slice(0, limit);
+}
+
+/**
+ * Build a one-line subtitle for an anticipated card. The "Anticipated"
+ * page surfaces this so the user can scan past release dates without
+ * opening the detail page.
+ *
+ * Heuristic:
+ *   - Movie/TV (TMDB): "Released YYYY-MM-DD" if the date is in the
+ *     past, "Out YYYY-MM-DD" if in the future, "Out YYYY" if only
+ *     year is known, and "TBD" if nothing.
+ *   - Game (IGDB): same shape — firstReleaseDate is the canonical
+ *     Game releaseDate on MediaItem.
+ *   - Book/Manga/Anime: just "YYYY" or "TBD".
+ */
+function subtitleFor(
+  releaseDate: string | null,
+  year: number | null,
+  mediaType: string
+): string | null {
+  const past = mediaType === "movie" || mediaType === "tv" || mediaType === "game";
+  if (releaseDate && releaseDate.length >= 4) {
+    const d = new Date(releaseDate);
+    if (!Number.isNaN(d.getTime())) {
+      const now = new Date();
+      const sameYear = d.getFullYear() === now.getFullYear();
+      const prefix = past && d.getTime() < now.getTime() ? "Released" : "Out";
+      // Carry the year even when the date is in the past — a "Released"
+      // pill tells the user it shipped, a year tells them when.
+      if (releaseDate.length >= 7) {
+        return `${prefix} ${releaseDate}`;
+      }
+      return `${prefix} ${year ?? d.getFullYear()}`;
+    }
+  }
+  if (year) {
+    const now = new Date();
+    return `${year} · ${year > now.getFullYear() ? "upcoming" : "released"}`;
+  }
+  return null;
 }
