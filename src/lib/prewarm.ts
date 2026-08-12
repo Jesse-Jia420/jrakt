@@ -1,5 +1,5 @@
 import { getOrFetchMediaItem, type MediaSource, type MediaKind } from "@/lib/cache/media-item-cache";
-import { persistMovieCredits } from "@/lib/person-cache";
+import { persistMovieCredits, persistTvCredits } from "@/lib/person-cache";
 import { prisma } from "@/lib/db";
 
 /**
@@ -82,21 +82,26 @@ export async function prewarmMediaItem(
 
     // Only movies and TV have TMDB credits. Anime/manga/books/games have
     // their own staff caches that get populated on detail-page load.
-    if (item.source === "tmdb" && item.kind === "movie") {
+    if (item.source === "tmdb" && (item.kind === "movie" || item.kind === "tv")) {
       const tmdbId = Number(item.sourceId);
       if (!Number.isFinite(tmdbId) || tmdbId <= 0) return;
       const have = await prisma.credit.count({
         where: { mediaItemId: result.item.id },
       });
       if (have === 0) {
-        await persistMovieCredits(result.item.id, tmdbId, {
-          scope: options.scope ?? "completion",
-        });
+        if (item.kind === "movie") {
+          await persistMovieCredits(result.item.id, tmdbId, {
+            scope: options.scope ?? "completion",
+          });
+        } else {
+          // TV uses aggregate_credits (TMDB collapses recurring roles).
+          // No completion scope parameter — persistTvCredits already
+          // filters to the roles we want (Director/Creator/Showrunner/
+          // Writer/Screenplay/Story/Novel + top-10 cast).
+          await persistTvCredits(result.item.id, tmdbId);
+        }
       }
     }
-    // (TV credits can be wired in here too if the home page wants
-    // "watched show → showrunner" completion in the future. For now,
-    // movies are the only kind with a Completion section.)
   } catch {
     /* swallowed: best-effort */
   }
@@ -269,12 +274,23 @@ export async function prewarmCreditsForMediaItemIds(
   if (!ids.length) return;
   try {
     const rows = await prisma.mediaItem.findMany({
-      where: { id: { in: ids }, source: "tmdb", mediaType: "movie" },
-      select: { sourceId: true },
+      where: {
+        id: { in: ids },
+        source: "tmdb",
+        mediaType: { in: ["movie", "tv"] },
+      },
+      select: { sourceId: true, mediaType: true },
     });
     const items: PrewarmItem[] = rows
-      .filter((r) => r.sourceId)
-      .map((r) => ({ source: "tmdb" as const, sourceId: r.sourceId as string, kind: "movie" as const }));
+      .filter((r): r is { sourceId: string; mediaType: "movie" | "tv" } => {
+        if (!r.sourceId) return false;
+        return r.mediaType === "movie" || r.mediaType === "tv";
+      })
+      .map((r) => ({
+        source: "tmdb" as const,
+        sourceId: r.sourceId,
+        kind: r.mediaType,
+      }));
     await prewarmMediaItems(items, options);
   } catch {
     /* swallowed */
