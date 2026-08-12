@@ -1,16 +1,30 @@
 import { prisma } from "@/lib/db";
-import { markScrobbleInProgress, markScrobbleWatched } from "@/lib/scrobble";
+import {
+  clearScrobbleInProgress,
+  markScrobbleInProgress,
+  markScrobbleWatched,
+} from "@/lib/scrobble";
 import { dispatchToUser } from "@/lib/notifications/dispatcher";
 
 /**
  * Recording thresholds for the scrobble state machine:
- *   - < MIN_PROGRESS_TO_RECORD (5%) → don't record anything.
+ *   - < MIN_PROGRESS_TO_RECORD (5%) → don't record anything / clear watching.
  *   - ≥ MIN_PROGRESS_TO_RECORD and < MIN_PROGRESS_TO_MARK_WATCHED (90%) →
  *     mark as in-progress (status="watching" or EpisodeProgress).
  *   - ≥ MIN_PROGRESS_TO_MARK_WATCHED (90%) → mark watched.
+ *
+ * Progress is a fraction in [0, 1]. Callers that receive percent (0–100)
+ * must normalize first.
  */
 const MIN_PROGRESS_TO_RECORD = 0.05;
 const MIN_PROGRESS_TO_MARK_WATCHED = 0.9;
+
+/** Normalize raw progress that may be either a fraction (0–1) or percent (0–100). */
+export function normalizeProgressFraction(raw: number | null | undefined): number {
+  if (raw == null || !Number.isFinite(raw) || raw < 0) return 0;
+  if (raw > 1) return Math.min(1, raw / 100);
+  return raw;
+}
 
 /**
  * Handle a translated webhook event from Plex / Jellyfin / Emby.
@@ -104,13 +118,24 @@ export async function handleWebhookEvent(evt: {
     orderBy: { startedAt: "desc" },
   });
 
-  const progress = evt.progress ?? existing?.progress ?? 0;
+  const progress = normalizeProgressFraction(evt.progress ?? existing?.progress ?? 0);
   let status: "watching" | "completed" | "discarded" = "discarded";
   let markedWatched = false;
 
   if (progress < MIN_PROGRESS_TO_RECORD) {
-    // Below floor — close the session and do NOT create any history row.
+    // Below floor — close the session and remove any prior in-progress row.
     status = "discarded";
+    try {
+      await clearScrobbleInProgress({
+        userId: evt.userId,
+        tmdbId: evt.tmdbId,
+        mediaType: evt.mediaType,
+        seasonNumber: evt.seasonNumber,
+        episodeNumber: evt.episodeNumber,
+      });
+    } catch (err) {
+      console.error("[webhook] clearScrobbleInProgress failed", err);
+    }
   } else if (progress < MIN_PROGRESS_TO_MARK_WATCHED) {
     // Mid-watch — persist an in-progress row.
     status = "watching";

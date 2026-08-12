@@ -35,8 +35,13 @@ import {
   type JellyfinSession,
 } from "./client";
 
-const RESUME_PROGRESS_MAX = 95; // treat >95% as "finished", not "paused"
-const WATCHED_THRESHOLD = 80; // when active-session progress >= this, mark watched
+/** Same state machine as webhook-handler / e55ba51:
+ *   < 5%  → discard (do not write; clear any prior in-progress row)
+ *   5–90% → watching
+ *   ≥ 90% → completed / watched
+ */
+const MIN_PROGRESS_TO_RECORD = 5;
+const MIN_PROGRESS_TO_MARK_WATCHED = 90;
 
 export type JellyfinSyncStatus =
   | "ok"
@@ -138,38 +143,84 @@ async function writeItem(opts: {
           watchedAt: opts.watchedAt,
           plays: 1,
           status: opts.status,
+          progress:
+            opts.status === "watching" && opts.progressPct != null
+              ? Math.max(0, Math.min(1, opts.progressPct / 100))
+              : null,
         },
         update: {
-          // Don't clobber status to "completed" if it was already completed;
-          // but DO move it to "paused" if a fresh "paused" signal arrives.
+          // Don't clobber status to "completed" if it was already completed
+          // unless this signal is also completed; mid-watch refreshes watching.
           status: opts.status,
           watchedAt: opts.watchedAt,
           plays: { increment: 1 },
+          progress:
+            opts.status === "watching" && opts.progressPct != null
+              ? Math.max(0, Math.min(1, opts.progressPct / 100))
+              : opts.status === "completed"
+                ? null
+                : undefined,
         },
       });
     } else if (opts.mediaType === "movie") {
-      // Dedup: only insert if there's no existing row within ±60s of this
-      // watchedAt. matches import-trakt.ts behaviour.
-      const lower = new Date(opts.watchedAt.getTime() - 60_000);
-      const upper = new Date(opts.watchedAt.getTime() + 60_000);
-      const dup = await prisma.watchHistory.findFirst({
-        where: {
-          userId: opts.userId,
-          mediaItemId: media.id,
-          watchedAt: { gte: lower, lte: upper },
-        },
-        select: { id: true },
-      });
-      if (!dup) {
-        await prisma.watchHistory.create({
-          data: {
+      if (opts.status === "watching" || opts.status === "paused") {
+        // One in-progress row per movie: refresh the latest watching/paused
+        // row instead of appending a new history entry every sync tick.
+        const existing = await prisma.watchHistory.findFirst({
+          where: {
             userId: opts.userId,
             mediaItemId: media.id,
-            watchedAt: opts.watchedAt,
-            status: opts.status,
-            plays: 1,
+            status: { in: ["watching", "paused"] },
+          },
+          orderBy: { watchedAt: "desc" },
+          select: { id: true },
+        });
+        if (existing) {
+          await prisma.watchHistory.update({
+            where: { id: existing.id },
+            data: { status: "watching", watchedAt: opts.watchedAt },
+          });
+        } else {
+          await prisma.watchHistory.create({
+            data: {
+              userId: opts.userId,
+              mediaItemId: media.id,
+              watchedAt: opts.watchedAt,
+              status: "watching",
+              plays: 1,
+            },
+          });
+        }
+      } else {
+        // Completed: drop any leftover in-progress row, then dedup ±60s.
+        await prisma.watchHistory.deleteMany({
+          where: {
+            userId: opts.userId,
+            mediaItemId: media.id,
+            status: { in: ["watching", "paused"] },
           },
         });
+        const lower = new Date(opts.watchedAt.getTime() - 60_000);
+        const upper = new Date(opts.watchedAt.getTime() + 60_000);
+        const dup = await prisma.watchHistory.findFirst({
+          where: {
+            userId: opts.userId,
+            mediaItemId: media.id,
+            watchedAt: { gte: lower, lte: upper },
+          },
+          select: { id: true },
+        });
+        if (!dup) {
+          await prisma.watchHistory.create({
+            data: {
+              userId: opts.userId,
+              mediaItemId: media.id,
+              watchedAt: opts.watchedAt,
+              status: "completed",
+              plays: 1,
+            },
+          });
+        }
       }
     } else {
       // No mediaType-specific path — write a parent WatchHistory row.
@@ -206,6 +257,59 @@ function resumeProgressPct(item: JellyfinResumeItem): number | null {
   return Math.min(100, Math.round((pos / runtime) * 100));
 }
 
+/** Drop in-progress movie/episode rows when progress falls below 5%. */
+async function clearInProgress(opts: {
+  userId: string;
+  tmdbId: number;
+  mediaType: "movie" | "tv";
+  seasonNumber?: number | null;
+  episodeNumber?: number | null;
+}): Promise<boolean> {
+  try {
+    const { item: media } = await getOrFetchMediaItem(
+      "tmdb",
+      String(opts.tmdbId),
+      opts.mediaType
+    );
+    if (!media) return false;
+    const isEpisode =
+      opts.mediaType === "tv" &&
+      opts.seasonNumber != null &&
+      opts.episodeNumber != null;
+    if (isEpisode) {
+      await prisma.episodeProgress.deleteMany({
+        where: {
+          userId: opts.userId,
+          mediaItemId: media.id,
+          seasonNumber: opts.seasonNumber!,
+          episodeNumber: opts.episodeNumber!,
+          status: { in: ["watching", "paused"] },
+        },
+      });
+    } else {
+      await prisma.watchHistory.deleteMany({
+        where: {
+          userId: opts.userId,
+          mediaItemId: media.id,
+          status: { in: ["watching", "paused"] },
+        },
+      });
+    }
+    return true;
+  } catch (err) {
+    console.error("[jellyfin-sync] clearInProgress failed", err);
+    return false;
+  }
+}
+
+function triageProgressPct(
+  pct: number | null
+): "discarded" | "watching" | "completed" {
+  if (pct == null || pct < MIN_PROGRESS_TO_RECORD) return "discarded";
+  if (pct < MIN_PROGRESS_TO_MARK_WATCHED) return "watching";
+  return "completed";
+}
+
 /** Process a single Jellyfin session. Returns true on a successful write. */
 async function processSession(
   conn: { userId: string },
@@ -219,19 +323,18 @@ async function processSession(
   const seasonNumber = session.NowPlayingItem.ParentIndexNumber ?? null;
   const episodeNumber = session.NowPlayingItem.IndexNumber ?? null;
   const pct = sessionProgressPct(session);
-  // Only auto-mark watched when the session reports ≥80% progress AND it's a
-  // movie/episode we can identify. Paused sessions never reach this path.
-  const status: "completed" | "paused" | "watching" =
-    pct != null && pct >= WATCHED_THRESHOLD ? "completed" : "watching";
-  // For an actively-playing session, watchedAt is "now" (we don't know when
-  // the user started).
+  const bucket = triageProgressPct(pct);
+  if (bucket === "discarded") {
+    // Actively playing under 5%: do not create a watching card yet.
+    return false;
+  }
   const watchedAt = new Date();
   return writeItem({
     userId: conn.userId,
     tmdbId,
     mediaType,
     watchedAt,
-    status,
+    status: bucket,
     seasonNumber,
     episodeNumber,
     progressPct: pct,
@@ -249,20 +352,26 @@ async function processResumeItem(
   const seasonNumber = item.ParentIndexNumber ?? null;
   const episodeNumber = item.IndexNumber ?? null;
   const pct = resumeProgressPct(item);
-  // Anything at >95% is essentially done; keep it as "completed" only if the
-  // user actually finished it via the webhook path. For pull-sync we just
-  // record it as paused so we don't double-mark when webhooks fire later.
-  const status: "completed" | "paused" =
-    pct != null && pct >= RESUME_PROGRESS_MAX ? "completed" : "paused";
+  const bucket = triageProgressPct(pct);
   const lastPlayed = item.UserData?.LastPlayedDate
     ? new Date(item.UserData.LastPlayedDate)
     : new Date();
+  if (bucket === "discarded") {
+    // Below 5% — remove any prior in-progress row so Home stays clean.
+    return clearInProgress({
+      userId: conn.userId,
+      tmdbId,
+      mediaType,
+      seasonNumber,
+      episodeNumber,
+    });
+  }
   return writeItem({
     userId: conn.userId,
     tmdbId,
     mediaType,
     watchedAt: lastPlayed,
-    status,
+    status: bucket,
     seasonNumber,
     episodeNumber,
     progressPct: pct,

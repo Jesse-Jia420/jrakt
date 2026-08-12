@@ -215,17 +215,24 @@ export async function getActiveSessions(
 }
 
 /** `GET /Users/{userId}/Items/Resume` — "Continue Watching" rows.
- *  Jellyfin returns `{ Items: [...], TotalRecordCount: N }`, not a bare array. */
+ *  Jellyfin returns `{ Items: [...], TotalRecordCount: N }`, not a bare array.
+ *
+ *  `Fields=ProviderIds` is required: without it Resume payloads omit TMDB/IMDB
+ *  ids and pull-sync silently skips every item (tmdbIdFromItem → null). */
 export async function getResumeItems(
   serverUrl: string,
   apiKey: string,
   userId: string,
   limit = 50
 ): Promise<JellyfinResumeItem[]> {
+  const qs = new URLSearchParams({
+    Limit: String(limit),
+    Fields: "ProviderIds",
+  });
   const res = await jfFetch<JellyfinResumeItem[] | { Items?: JellyfinResumeItem[] }>(
     serverUrl,
     apiKey,
-    `/Users/${encodeURIComponent(userId)}/Items/Resume?Limit=${limit}`
+    `/Users/${encodeURIComponent(userId)}/Items/Resume?${qs.toString()}`
   );
   if (Array.isArray(res)) return res;
   return res?.Items ?? [];

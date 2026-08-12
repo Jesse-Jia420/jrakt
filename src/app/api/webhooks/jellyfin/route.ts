@@ -48,12 +48,28 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
-  const tmdbId = Number(url.searchParams.get("tmdbId") ?? body.tmdbId ?? 0);
+  const tmdbId = Number(
+    url.searchParams.get("tmdbId") ??
+      body.tmdbId ??
+      (body.ProviderIds as { Tmdb?: string } | undefined)?.Tmdb ??
+      0
+  );
   const mediaTypeRaw = String(url.searchParams.get("mediaType") ?? body.mediaType ?? "movie");
   const mediaType: "movie" | "tv" = mediaTypeRaw === "tv" ? "tv" : "movie";
   const seasonNumber = url.searchParams.get("seasonNumber") ? Number(url.searchParams.get("seasonNumber")) : Number(body.seasonNumber ?? 0) || undefined;
   const episodeNumber = url.searchParams.get("episodeNumber") ? Number(url.searchParams.get("episodeNumber")) : Number(body.episodeNumber ?? 0) || undefined;
-  const progress = Number(body.progress ?? 0) || 0;
+
+  // Prefer an explicit progress fraction/percent; otherwise derive from ticks.
+  let progress = Number(body.progress ?? body.PlaybackPositionPercentage ?? NaN);
+  if (!Number.isFinite(progress)) {
+    const pos = Number(body.PlaybackPositionTicks ?? body.PositionTicks ?? NaN);
+    const runtime = Number(body.RunTimeTicks ?? NaN);
+    progress = Number.isFinite(pos) && Number.isFinite(runtime) && runtime > 0
+      ? pos / runtime
+      : 0;
+  } else if (progress > 1) {
+    progress = progress / 100;
+  }
 
   if (!tmdbId) {
     return NextResponse.json({ error: "missing_tmdbId" }, { status: 400 });

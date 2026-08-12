@@ -849,14 +849,32 @@ export interface UpNextEntry {
 }
 
 /**
- * Returns a unified "up next" list across types:
+ * Returns a unified "up next" / continue-watching list across types:
+ *   - Movies with WatchHistory status watching|paused (Jellyfin mid-watch)
  *   - TV shows with at least one watched episode
  *   - Anime (EpisodeProgress seasonNumber=0)
  *   - Books currently `status = "reading"`
  *   - Games currently `status = "playing"`
  */
 export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNextEntry[]> {
-  const [tvProgress, animeProgress, bookRows, gameRows] = await Promise.all([
+  const [movieRows, tvProgress, animeProgress, bookRows, gameRows] = await Promise.all([
+    prisma.watchHistory.findMany({
+      where: { userId, status: { in: ["watching", "paused"] } },
+      orderBy: { watchedAt: "desc" },
+      include: {
+        mediaItem: {
+          select: {
+            id: true,
+            source: true,
+            sourceId: true,
+            tmdbId: true,
+            mediaType: true,
+            title: true,
+            posterPath: true,
+          },
+        },
+      },
+    }),
     prisma.episodeProgress.findMany({
       where: { userId, seasonNumber: { gt: 0 } },
       orderBy: { watchedAt: "desc" },
@@ -926,6 +944,25 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
   ]);
 
   const entries: UpNextEntry[] = [];
+
+  // Movies mid-watch: one card per mediaItem (latest watching/paused row).
+  const seenMovies = new Set<string>();
+  for (const r of movieRows) {
+    if (r.mediaItem.mediaType !== "movie") continue;
+    if (seenMovies.has(r.mediaItemId)) continue;
+    seenMovies.add(r.mediaItemId);
+    entries.push({
+      mediaItemId: r.mediaItem.id,
+      mediaType: "movie",
+      source: (r.mediaItem.source as MediaSource) ?? "tmdb",
+      sourceId: r.mediaItem.sourceId ?? String(r.mediaItem.tmdbId),
+      tmdbId: r.mediaItem.tmdbId,
+      title: r.mediaItem.title,
+      posterPath: r.mediaItem.posterPath,
+      where: "Continue",
+      lastAt: r.watchedAt,
+    });
+  }
 
   // Group TV by show.
   const tvByShow = new Map<
