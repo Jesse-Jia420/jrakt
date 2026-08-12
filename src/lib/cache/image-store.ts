@@ -147,6 +147,45 @@ export async function downloadAndCacheImage(
 }
 
 /**
+ * True when the relative path under JRACT_IMAGE_DIR points at an existing
+ * file. Used by after* cache helpers to detect stale DB pointers (row has
+ * localProfilePath / localPosterPath but the WebP was deleted or never
+ * written under the current image root).
+ */
+export async function localImageFileExists(relative: string): Promise<boolean> {
+  if (!relative || relative.includes("..")) return false;
+  const resolved = path.resolve(IMAGE_ROOT, relative);
+  const rootResolved = path.resolve(IMAGE_ROOT);
+  if (resolved !== rootResolved && !resolved.startsWith(rootResolved + path.sep)) {
+    return false;
+  }
+  try {
+    await fs.access(resolved);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Absolute filesystem path for a stored relative image path, or null when
+ * the relative path would escape IMAGE_ROOT.
+ */
+export function resolveLocalImageAbsolute(relative: string): string | null {
+  if (!relative || relative.includes("..")) return null;
+  const resolved = path.resolve(IMAGE_ROOT, relative);
+  const rootResolved = path.resolve(IMAGE_ROOT);
+  if (resolved !== rootResolved && !resolved.startsWith(rootResolved + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+export function getImageRoot(): string {
+  return IMAGE_ROOT;
+}
+
+/**
  * Remove a locally cached image. Swallows ENOENT — deleting a missing file
  * is fine. Used by Phase 3's cleanup path when an item is removed from the
  * DB.
