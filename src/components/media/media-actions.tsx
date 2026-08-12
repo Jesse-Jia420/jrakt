@@ -124,6 +124,12 @@ export function MediaActions(props: MediaActionsProps) {
             addMediaToDefaultList({ tmdbId: props.tmdbId, mediaType: props.mediaType })
             , () => setInList(true))
           }
+          // The popover can flip the default-list membership from the
+          // "In default list" toggle inside its own body (see
+          // handleToggleDefault). The outer button must reflect that
+          // outcome, otherwise the user sees a stale "已想看 ✓" label
+          // on the big button while the popover reports "未想看".
+          onChangeInList={setInList}
         />
 
         {props.watched && (
@@ -220,6 +226,7 @@ export function AddToListPopover({
   inWatchlist,
   disabled,
   onAddDefault,
+  onChangeInList,
 }: {
   tmdbId: number;
   sourceId?: string;
@@ -227,6 +234,14 @@ export function AddToListPopover({
   inWatchlist: boolean;
   disabled?: boolean;
   onAddDefault: () => void;
+  /**
+   * Called whenever the popover's own "in default list" toggle inside
+   * the popover body changes the membership — add OR remove. The parent
+   * uses this to keep its outer trigger button label in sync (so that
+   * closing the popover doesn't leave a stale "已想看 ✓" on the big
+   * button when the user just removed the item via the popover).
+   */
+  onChangeInList?: (next: boolean) => void;
 }) {
   const { push } = useToast();
   const ta = useTranslations("actions");
@@ -292,6 +307,11 @@ export function AddToListPopover({
       .then((res) => {
         if ("error" in res) throw new Error(res.error);
         setSystemDefault((cur) => cur ? { ...cur, containsCurrent: !isIn, itemCount: cur.itemCount + (isIn ? -1 : 1) } : cur);
+        // Sync the outer trigger button. The user expects: if they
+        // remove the item via the popover's inline toggle, the big
+        // button on the page should flip back to "想看" when the
+        // popover closes — not stay stuck on "已想看 ✓".
+        onChangeInList?.(!isIn);
         push({
           title: isIn
             ? tt(`removedAnticipate.${mediaType}`)
