@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,10 @@ export function AnimeActions({
   const tt = useTranslations("toasts");
   const { push } = useToast();
   const [pending, start] = useTransition();
+  // Mirror of `inWatchlist` so the outer trigger button can update
+  // immediately when the popover's inline toggle fires (without waiting
+  // for the next page revalidation). Pattern matches MediaActions.
+  const [inList, setInList] = useState(inWatchlist);
   const run = (label: string, task: () => Promise<unknown>) =>
     start(async () => {
       try {
@@ -48,11 +52,14 @@ export function AnimeActions({
             tmdbId={0}
             sourceId={String(anilistId)}
             mediaType="anime"
-            inWatchlist={inWatchlist}
+            inWatchlist={inList}
             disabled={pending}
             onAddDefault={() =>
-              run(tt("addedAnticipate.anime"), () => addAnimeToWatchlist({ anilistId }))
+              run(tt("addedAnticipate.anime"), () =>
+                addAnimeToWatchlist({ anilistId })
+              )
             }
+            onChangeInList={setInList}
           />
           <div className="text-xs text-muted-foreground self-center">
             {episodes != null ? `${episodes} ep` : ""}

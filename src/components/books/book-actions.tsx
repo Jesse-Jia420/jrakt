@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,10 @@ export function BookActions({
   const tt = useTranslations("toasts");
   const { push } = useToast();
   const [pending, start] = useTransition();
+  // Mirror of `inWatchlist` so the outer trigger button updates
+  // immediately when the popover's inline toggle fires (instead of
+  // staying stuck on the SSR value until the next revalidation).
+  const [inList, setInList] = useState(inWatchlist);
   const run = (label: string, task: () => Promise<unknown>) =>
     start(async () => {
       try {
@@ -48,11 +52,12 @@ export function BookActions({
             tmdbId={0}
             sourceId={sourceId}
             mediaType="book"
-            inWatchlist={inWatchlist}
+            inWatchlist={inList}
             disabled={pending}
             onAddDefault={() =>
               run(tt("addedAnticipate.book"), () => addBookToWatchlist({ sourceId }))
             }
+            onChangeInList={setInList}
           />
           {currentPage != null && (
             <div className="text-xs text-muted-foreground self-center">
