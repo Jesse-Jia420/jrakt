@@ -125,6 +125,24 @@ export interface TmdbWatchProvidersResponse {
   results: Record<string, TmdbWatchProvidersCountry>;
 }
 
+/**
+ * One video entry returned by TMDB's /videos endpoint. We only care about
+ * YouTube-hosted trailers; YouTube's `key` field is the watch URL fragment.
+ * See https://developer.themoviedb.org/reference/movie-videos.
+ */
+export interface TmdbVideo {
+  id: string;
+  key: string;          // YouTube video id
+  site: "YouTube" | string;
+  type: "Trailer" | "Teaser" | "Clip" | "Featurette" | string;
+  name: string;
+  official: boolean;
+  size?: number;
+  published_at?: string;
+  iso_639_1?: string;
+  iso_3166_1?: string;
+}
+
 // --- API surface -------------------------------------------------------------
 
 export const tmdb = {
@@ -209,6 +227,20 @@ export const tmdb = {
       revalidate: 604800, // 7 days
       tags: [`tmdb:${mediaType}:${id}:providers`],
     }),
+  /**
+   * TMDB /{movie|tv}/{id}/videos — official YouTube trailer + clip metadata.
+   * We pick the first YouTube-hosted Trailer for the "Watch trailer" button
+   * and fall back to any YouTube video if no Trailer is available.
+   */
+  videos: (mediaType: "movie" | "tv", id: number) =>
+    tmdbFetch<{ id: number; results: TmdbVideo[] }>(
+      `/${mediaType}/${id}/videos`,
+      undefined,
+      {
+        revalidate: 86400 * 7,
+        tags: [`tmdb:${mediaType}:${id}:videos`],
+      }
+    ),
   search: (query: string, page = 1) =>
     tmdbFetch<TmdbPaged<TmdbMovie>>("/search/multi", { query, page, include_adult: false }),
   /** TMDB /search/person — used by the global search to attribute movie/tv hits to a person. */

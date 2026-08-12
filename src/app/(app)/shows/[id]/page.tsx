@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
+import { WatchNow } from "@/components/media/watch-now";
 import { AuthorRow } from "@/components/media/author-row";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
@@ -61,9 +62,10 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let seasons: SeasonRow[] = [];
   let upNext: { seasonNumber: number; episodeNumber: number } | null = null;
   let watchCountry = "US";
+  let jellyfinCredentials: { serverUrl: string; apiKey: string } | null = null;
 
   if (session?.user?.id) {
-    const [inDefault, rate, rev, progress, user, mediaNote] = await Promise.all([
+    const [inDefault, rate, rev, progress, user, mediaNote, jellyfinConn] = await Promise.all([
       isInDefaultList({ userId: session.user.id, kind: "tv", mediaItemId: local.id }),
       prisma.rating.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
@@ -82,6 +84,10 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
       prisma.mediaItemNote.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
+      prisma.jellyfinConnection.findFirst({
+        where: { userId: session.user.id, enabled: true },
+        select: { serverUrl: true, apiKey: true },
+      }),
     ]);
     inWatchlist = inDefault;
     watched = progress.length > 0;
@@ -89,6 +95,9 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
+    jellyfinCredentials = jellyfinConn
+      ? { serverUrl: jellyfinConn.serverUrl, apiKey: jellyfinConn.apiKey }
+      : null;
 
     // Build per-season rollups from TMDB season metadata + local progress.
     const tmdbSeasons = (detail as unknown as { seasons?: { id: number; season_number: number; name: string; episode_count: number }[] }).seasons ?? [];
@@ -231,6 +240,13 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
       )}
+
+      <WatchNow
+        tmdbId={id}
+        kind="tv"
+        title={detail.name ?? detail.original_name ?? ""}
+        jellyfin={jellyfinCredentials}
+      />
 
       {credits.length > 0 && (
         <AuthorRow

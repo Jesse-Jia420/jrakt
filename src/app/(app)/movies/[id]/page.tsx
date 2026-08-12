@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
+import { WatchNow } from "@/components/media/watch-now";
 import { AuthorRow } from "@/components/media/author-row";
 import { RatingPills } from "@/components/media/rating-pills";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
@@ -51,9 +52,10 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let review: string | null = null;
   let note: string | null = null;
   let watchCountry = "US";
+  let jellyfinCredentials: { serverUrl: string; apiKey: string } | null = null;
 
   if (session?.user?.id) {
-    const [inDefault, hist, rate, rev, user, mediaNote] = await Promise.all([
+    const [inDefault, hist, rate, rev, user, mediaNote, jellyfinConn] = await Promise.all([
       isInDefaultList({ userId: session.user.id, kind: "movie", mediaItemId: local.id }),
       prisma.watchHistory.findFirst({
         where: { userId: session.user.id, mediaItemId: local.id },
@@ -72,6 +74,13 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       prisma.mediaItemNote.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
+      // WatchNow: only the FIRST enabled Jellyfin connection wins. Older
+      // self-hosted users sometimes have multiple; we don't try to merge
+      // them — they configure one server per user.
+      prisma.jellyfinConnection.findFirst({
+        where: { userId: session.user.id, enabled: true },
+        select: { serverUrl: true, apiKey: true },
+      }),
     ]);
     inWatchlist = inDefault;
     watched = !!hist;
@@ -79,6 +88,9 @@ export default async function MovieDetailPage({ params }: { params: { id: string
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
+    jellyfinCredentials = jellyfinConn
+      ? { serverUrl: jellyfinConn.serverUrl, apiKey: jellyfinConn.apiKey }
+      : null;
   }
 
   // Image URLs — prefer the local-first resolver (poster+backdrop cached
@@ -210,6 +222,16 @@ export default async function MovieDetailPage({ params }: { params: { id: string
           <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">{detail.overview}</p>
         </section>
       )}
+
+      {/* One-click watch row — Jellyfin in-library + YouTube trailer + B站 search.
+          Renders nothing when both the Jellyfin lookup misses and TMDB has no
+          YouTube trailer. Bilibili search-by-title is always rendered (PRD). */}
+      <WatchNow
+        tmdbId={id}
+        kind="movie"
+        title={detail.title ?? detail.original_title ?? ""}
+        jellyfin={jellyfinCredentials}
+      />
 
       {/* Cast & Crew */}
       {credits.length > 0 && (

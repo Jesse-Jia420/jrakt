@@ -417,3 +417,53 @@ export function jellyfinTypeToMediaType(
   if (t === "episode" || t === "series") return "tv";
   return null;
 }
+
+/**
+ * `GET /Items` filtered to a single TMDB id. Jellyfin's `AnyProviderIdEquals`
+ * matches TMDB / IMDb / MusicBrainz / etc. — we use it to look up the exact
+ * library item that jrakt's TMDB id refers to, so the "▶ Jellyfin" button
+ * can deep-link straight to the right `web/index.html#/details?id=…` page.
+ *
+ * Returns `null` when:
+ *   - no Jellyfin items match (movie not in the user's library)
+ *   - the call fails (server down / bad key)
+ *   - the matched item is missing an Id (extremely defensive — should never happen)
+ *
+ * `Recursive=false` so we don't scan every episode; we only want the top-level
+ * Movie/Series row.
+ */
+export async function findJellyfinItemByTmdb(
+  serverUrl: string,
+  apiKey: string,
+  tmdbId: number,
+  kind: "movie" | "tv"
+): Promise<{ id: string; name: string } | null> {
+  if (!tmdbId || tmdbId <= 0) return null;
+  const qs = new URLSearchParams({
+    AnyProviderIdEquals: String(tmdbId),
+    Recursive: String(false),
+    IncludeItemTypes: kind === "movie" ? "Movie" : "Series",
+    Fields: "ProviderIds",
+    Limit: "5",
+  });
+  let res: JellyfinBaseItem[] | { Items?: JellyfinBaseItem[] };
+  try {
+    res = await jfFetch<JellyfinBaseItem[] | { Items?: JellyfinBaseItem[] }>(
+      serverUrl,
+      apiKey,
+      `/Items?${qs.toString()}`
+    );
+  } catch {
+    return null;
+  }
+  const items = Array.isArray(res) ? res : res?.Items ?? [];
+  // AnyProviderIdEquals is fuzzy (matches TMDB OR IMDb OR ...). For an exact
+  // TMDB hit, filter again on the parsed id — Jellyfin occasionally returns
+  // a row whose TMDB id is null/empty even when AnyProviderIdEquals matched.
+  for (const it of items) {
+    if (tmdbIdFromItem(it) === tmdbId && it.Id && it.Name) {
+      return { id: it.Id, name: it.Name };
+    }
+  }
+  return null;
+}
