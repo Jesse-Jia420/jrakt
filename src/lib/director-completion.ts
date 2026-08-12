@@ -194,9 +194,16 @@ export async function getDirectorCompletions(
     });
   }
 
+  // Prefer incomplete rows (percent < 100) — those are actionable on the
+  // Home glance surface. False-100% rows (filmography cache still thin)
+  // used to crowd out real incompletes and then get filtered away, leaving
+  // the Completion section empty.
   rows.sort((a, b) => {
-    if (b.percent !== a.percent) return b.percent - a.percent;
+    const aDone = a.percent >= 100 ? 1 : 0;
+    const bDone = b.percent >= 100 ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
     if (b.watched !== a.watched) return b.watched - a.watched;
+    if (b.percent !== a.percent) return b.percent - a.percent;
     return b.total - a.total;
   });
 

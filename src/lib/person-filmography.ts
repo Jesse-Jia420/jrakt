@@ -75,13 +75,14 @@ export function scheduleDirectorFilmography(
  */
 export async function ensureDirectorFilmography(
   personLocalId: string,
-  tmdbPersonId: number
+  tmdbPersonId: number,
+  opts: { force?: boolean } = {}
 ): Promise<void> {
   // De-dupe concurrent calls for the same person.
   const key = tmdbPersonId;
   const existing = inFlight.get(key);
   if (existing) return existing;
-  const p = doFetch(personLocalId, tmdbPersonId).finally(() => {
+  const p = doFetch(personLocalId, tmdbPersonId, opts).finally(() => {
     inFlight.delete(key);
   });
   inFlight.set(key, p);
@@ -90,16 +91,17 @@ export async function ensureDirectorFilmography(
 
 async function doFetch(
   personLocalId: string,
-  tmdbPersonId: number
+  tmdbPersonId: number,
+  opts: { force?: boolean } = {}
 ): Promise<void> {
-  // 1. Throttle: skip if fetched recently.
+  // 1. Throttle: skip if fetched recently (unless force).
   const person = await prisma.person.findUnique({
     where: { id: personLocalId },
     select: { filmographyFetchedAt: true, source: true, sourceId: true },
   });
   if (!person) return;
 
-  if (person.filmographyFetchedAt) {
+  if (!opts.force && person.filmographyFetchedAt) {
     const ageMs = Date.now() - person.filmographyFetchedAt.getTime();
     if (ageMs < FILMOGRAPHY_REFRESH_DAYS * 24 * 60 * 60 * 1000) return;
   }
@@ -116,8 +118,9 @@ async function doFetch(
       (c) => (c as { job?: string }).job === "Director"
     );
   } catch {
-    /* swallow — single-network call failure shouldn't poison the feed */
-    await markFetched(personLocalId);
+    // Do NOT markFetched on failure — that would throttle retries for
+    // FILMOGRAPHY_REFRESH_DAYS and leave Home Completion stuck at
+    // false 100% (total === watched from watched-only Credit rows).
     return;
   }
 
