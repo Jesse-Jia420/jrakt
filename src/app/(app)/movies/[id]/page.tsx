@@ -6,7 +6,6 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
-import { WatchNow } from "@/components/media/watch-now";
 import { AuthorRow } from "@/components/media/author-row";
 import { RatingPills } from "@/components/media/rating-pills";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
@@ -74,9 +73,9 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       prisma.mediaItemNote.findUnique({
         where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
       }),
-      // WatchNow: only the FIRST enabled Jellyfin connection wins. Older
-      // self-hosted users sometimes have multiple; we don't try to merge
-      // them — they configure one server per user.
+      // WatchProviders: only the FIRST enabled Jellyfin connection wins.
+      // Older self-hosted users sometimes have multiple; we don't try to
+      // merge them — they configure one server per user.
       prisma.jellyfinConnection.findFirst({
         where: { userId: session.user.id, enabled: true },
         select: { serverUrl: true, apiKey: true },
@@ -223,16 +222,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
         </section>
       )}
 
-      {/* One-click watch row — Jellyfin in-library + YouTube trailer + B站 search.
-          Renders nothing when both the Jellyfin lookup misses and TMDB has no
-          YouTube trailer. Bilibili search-by-title is always rendered (PRD). */}
-      <WatchNow
-        tmdbId={id}
-        kind="movie"
-        title={detail.title ?? detail.original_title ?? ""}
-        jellyfin={jellyfinCredentials}
-      />
-
       {/* Cast & Crew */}
       {credits.length > 0 && (
         <AuthorRow
@@ -247,33 +236,20 @@ export default async function MovieDetailPage({ params }: { params: { id: string
         />
       )}
 
-      <WatchProviders tmdbId={id} mediaType="movie" country={watchCountry} />
+      {/* Unified "Where to watch" — Jellyfin + TMDB streaming + trailers. */}
+      <WatchProviders
+        tmdbId={id}
+        mediaType="movie"
+        country={watchCountry}
+        title={detail.title ?? detail.original_title ?? ""}
+        jellyfin={jellyfinCredentials}
+      />
 
       {session?.user?.id && (
         <NoteEditor tmdbId={id} mediaType="movie" initialNote={note} />
       )}
 
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer">{t("debug")}</summary>
-        <pre className="mt-2 overflow-auto rounded bg-card p-3 text-[10px]">
-          {JSON.stringify(
-            {
-              id: local.id,
-              title: local.title,
-              posterPath: local.posterPath,
-              backdropPath: local.backdropPath,
-              year: local.year,
-              rating: local.rating,
-              freshnessUntil: local.freshnessUntil,
-              localPosterPath: local.localPosterPath,
-              localBackdropPath: local.localBackdropPath,
-            },
-            null,
-            2
-          )}
-        </pre>
-      </details>
-    </article>
+      </article>
   );
 }
 

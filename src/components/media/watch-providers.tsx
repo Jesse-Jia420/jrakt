@@ -1,7 +1,207 @@
 import Image from "next/image";
-import { tmdb, type TmdbWatchProvider } from "@/lib/tmdb";
+import Link from "next/link";
+import { Play, Youtube, Tv } from "lucide-react";
+import { tmdb, type TmdbWatchProvider, type TmdbVideo } from "@/lib/tmdb";
 import { tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
+import { findJellyfinItemByTmdb } from "@/lib/jellyfin/client";
+
+/**
+ * Unified "Where to watch" block for movie / TV detail pages.
+ *
+ * Combines three sources into one section:
+ *   1. Local          — Jellyfin in-library hit (one big "▶" button).
+ *   2. Streaming      — TMDB /watch/providers per country (Netflix,
+ *                       Disney+, Prime, etc.), bucketed into
+ *                       stream / rent / buy.
+ *   3. Trailer        — TMDB YouTube trailer (if any) + Bilibili
+ *                       search-by-title (always shown).
+ *
+ * Subsections with no data are skipped entirely — we don't render
+ * empty headers. If every subsection is empty, the section is
+ * hidden (the page already has a "No streaming data" fallback
+ * upstream via `<WatchProviders>` semantics).
+ *
+ * All links open in a new tab so the user doesn't lose their place.
+ */
+export async function WatchProviders({
+  tmdbId,
+  mediaType,
+  country,
+  title,
+  jellyfin,
+}: {
+  tmdbId: number;
+  mediaType: "movie" | "tv";
+  country: string;
+  title: string;
+  jellyfin: { serverUrl: string; apiKey: string } | null;
+}) {
+  const t = await getTranslations("watchNow");
+
+  // Three concurrent fetches. Each is fail-silent — losing one
+  // shouldn't disable the other two.
+  const [providersResult, videosResult, jellyfinHitResult] = await Promise.allSettled([
+    tmdb.watchProviders(mediaType, tmdbId),
+    tmdb.videos(mediaType, tmdbId),
+    jellyfin
+      ? findJellyfinItemByTmdb(jellyfin.serverUrl, jellyfin.apiKey, tmdbId, mediaType)
+      : Promise.resolve(null),
+  ]);
+
+  const providers =
+    providersResult.status === "fulfilled" ? providersResult.value : null;
+  const videos: TmdbVideo[] =
+    videosResult.status === "fulfilled"
+      ? videosResult.value?.results ?? []
+      : [];
+  const jellyfinHit =
+    jellyfinHitResult.status === "fulfilled" ? jellyfinHitResult.value : null;
+
+  const trailer = pickTrailer(videos);
+  const region = providers?.results?.[country] ?? providers?.results?.["US"] ?? null;
+
+  // Has anything to show at all?
+  const hasJellyfin = !!jellyfinHit;
+  const hasStreaming =
+    !!region &&
+    ((region.flatrate?.length ?? 0) +
+      (region.free?.length ?? 0) +
+      (region.ads?.length ?? 0) +
+      (region.rent?.length ?? 0) +
+      (region.buy?.length ?? 0)) > 0;
+  const hasTrailer = !!trailer;
+  const hasAnyData = hasJellyfin || hasStreaming || hasTrailer;
+
+  if (!hasAnyData) {
+    // Mirror the legacy WatchProviders "unavailable" path so the
+    // page still surfaces the section header instead of vanishing.
+    return (
+      <section>
+        <h2 className="font-serif text-xl">{t("title")}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t("unavailable")}
+        </p>
+      </section>
+    );
+  }
+
+  // Bilibili search-by-title is always shown (PRD). The user
+  // always gets a fallback trailer source.
+  const bilibiliSearch = `https://search.bilibili.com/all?keyword=${encodeURIComponent(`《${title}》预告片`)}`;
+  const jellyfinUrl =
+    jellyfinHit && jellyfin
+      ? `${jellyfin.serverUrl.replace(/\/+$/, "")}/web/index.html#!/details?id=${encodeURIComponent(jellyfinHit.id)}`
+      : null;
+
+  return (
+    <section className="space-y-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="font-serif text-xl">{t("title")}</h2>
+        {region && (
+          <p className="text-xs text-muted-foreground">
+            {t("country", {
+              country: region === providers?.results?.[country] ? country : "US",
+            })}
+          </p>
+        )}
+      </div>
+
+      {/* Local — Jellyfin */}
+      {jellyfinUrl && (
+        <Subsection label={t("sectionLocal")}>
+          <Link
+            href={jellyfinUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            {t("watchOnJellyfin")}
+          </Link>
+        </Subsection>
+      )}
+      {!hasJellyfin && jellyfin && (
+        <Subsection label={t("sectionLocal")}>
+          <p className="text-xs text-muted-foreground">{t("noLocal")}</p>
+        </Subsection>
+      )}
+
+      {/* Streaming — TMDB */}
+      {region && hasStreaming && (
+        <Subsection label={t("sectionStreaming")}>
+          <ProviderRow
+            label={t("stream")}
+            providers={[
+              ...(region.flatrate ?? []),
+              ...(region.free ?? []),
+              ...(region.ads ?? []),
+            ]}
+            link={region.link}
+          />
+          <ProviderRow
+            label={t("rent")}
+            providers={region.rent ?? []}
+            link={region.link}
+          />
+          <ProviderRow
+            label={t("buy")}
+            providers={region.buy ?? []}
+            link={region.link}
+          />
+          <p className="pt-2 text-[10px] text-muted-foreground">{t("source")}</p>
+        </Subsection>
+      )}
+      {!hasStreaming && (
+        <Subsection label={t("sectionStreaming")}>
+          <p className="text-xs text-muted-foreground">
+            {t("noStreaming", { country })}
+          </p>
+        </Subsection>
+      )}
+
+      {/* Trailer — TMDB YouTube + Bilibili search */}
+      {(hasTrailer || title) && (
+        <Subsection label={t("sectionTrailer")}>
+          <div className="flex flex-wrap gap-2">
+            {trailer && (
+              <Link
+                href={`https://www.youtube.com/watch?v=${trailer.key}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-md bg-red-600/90 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-red-600"
+              >
+                <Youtube className="h-4 w-4" />
+                {t("watchTrailer")}
+              </Link>
+            )}
+            <Link
+              href={bilibiliSearch}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-md bg-pink-500/15 px-3 py-1.5 text-sm font-medium text-pink-700 ring-1 ring-inset ring-pink-500/30 transition hover:bg-pink-500/25 dark:text-pink-300"
+            >
+              <Tv className="h-4 w-4" />
+              {t("watchTrailerCN")}
+            </Link>
+          </div>
+          {!hasTrailer && (
+            <p className="mt-1 text-[10px] text-muted-foreground">{t("noTrailer")}</p>
+          )}
+        </Subsection>
+      )}
+    </section>
+  );
+}
+
+function Subsection({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
+      {children}
+    </div>
+  );
+}
 
 function ProviderRow({
   label,
@@ -14,8 +214,8 @@ function ProviderRow({
 }) {
   if (providers.length === 0) return null;
   return (
-    <div className="space-y-2">
-      <p className="text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
+    <div className="space-y-1">
+      <p className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</p>
       <ul className="flex flex-wrap gap-2">
         {providers.map((p) => {
           const logo = tmdbImage(p.logo_path, "w185");
@@ -43,60 +243,14 @@ function ProviderRow({
   );
 }
 
-export async function WatchProviders({
-  tmdbId,
-  mediaType,
-  country,
-}: {
-  tmdbId: number;
-  mediaType: "movie" | "tv";
-  country: string;
-}) {
-  const t = await getTranslations("watchNow");
-  let data;
-  try {
-    data = await tmdb.watchProviders(mediaType, tmdbId);
-  } catch {
-    return null;
-  }
-
-  const region = data.results[country] ?? data.results["US"] ?? null;
-  if (!region) {
-    return (
-      <section>
-        <h2 className="font-serif text-xl">{t("title")}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{t("unavailable")}</p>
-      </section>
-    );
-  }
-
-  const flatrate = region.flatrate ?? [];
-  const free = region.free ?? [];
-  const ads = region.ads ?? [];
-  const rent = region.rent ?? [];
-  const buy = region.buy ?? [];
-  const hasAny = flatrate.length + free.length + ads.length + rent.length + buy.length > 0;
-  if (!hasAny) {
-    return (
-      <section>
-        <h2 className="font-serif text-xl">{t("title")}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{t("unavailable")}</p>
-      </section>
-    );
-  }
-
-  return (
-    <section className="space-y-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="font-serif text-xl">{t("title")}</h2>
-        <p className="text-xs text-muted-foreground">
-          {t("country", { country: region === data.results[country] ? country : "US" })}
-        </p>
-      </div>
-      <ProviderRow label={t("stream")} providers={[...flatrate, ...free, ...ads]} link={region.link} />
-      <ProviderRow label={t("rent")} providers={rent} link={region.link} />
-      <ProviderRow label={t("buy")} providers={buy} link={region.link} />
-      <p className="text-xs text-muted-foreground">{t("source")}</p>
-    </section>
-  );
+function pickTrailer(
+  videos: TmdbVideo[]
+): { key: string; name: string } | null {
+  const yt = videos.filter((v) => v.site === "YouTube" && v.key);
+  if (yt.length === 0) return null;
+  const trailer =
+    yt.find((v) => v.type === "Trailer" && v.official) ??
+    yt.find((v) => v.type === "Trailer") ??
+    yt[0];
+  return { key: trailer.key, name: trailer.name ?? "" };
 }

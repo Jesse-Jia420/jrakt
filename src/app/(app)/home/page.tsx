@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
@@ -9,6 +8,7 @@ import {
   type PosterCardData,
 } from "@/components/poster/poster-card";
 import { DirectorCompletionRowView } from "@/components/home/director-completion-row";
+import { HomeSection } from "@/components/home/home-section";
 import { getUnifiedFeed, getUnifiedUpNext, getUnifiedAnticipated } from "@/lib/feed";
 import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { getDirectorCompletions } from "@/lib/director-completion";
@@ -18,6 +18,8 @@ import { tmdbImage } from "@/lib/utils";
 import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 import { excludeInProgressStatus } from "@/lib/status";
+import { tmdb } from "@/lib/tmdb";
+import { getOmdbRatingsByImdbId, omdbConfigured } from "@/lib/omdb";
 
 export const dynamic = "force-dynamic";
 
@@ -154,9 +156,13 @@ export default async function HomePage({
     .slice(0, 12);
 
   // --- Recommended row (DiscoverItem is always movie; we cap to 10) ---
-  const recs = (active === "all" || active === "movie")
-    ? recsRaw.slice(0, 10).map(toPosterCardData)
-    : [];
+  // Enrich each card with IMDb + RT when OMDB is configured. Failures
+  // (no imdb_id, OMDB outage) fall back to TMDB-only.
+  const recs = await Promise.all(
+    (active === "all" || active === "movie")
+      ? recsRaw.slice(0, 10).map(toPosterCardData)
+      : []
+  ).then((items) => Promise.all(items.map(enrichWithRatings)));
 
   // Home shows the 5 highest incomplete completion % rows. Fully complete
   // (100%) directors stay on /completion. Fetch a wide pool first so a
@@ -177,10 +183,7 @@ export default async function HomePage({
           that forces overflow-y:auto and offsets sticky top-14 even at rest. */}
       <TypeTabsBar basePath="/home" active={active} />
 
-      <section className="min-w-0">
-        <header className="mb-3 flex items-end justify-between">
-          <h2 className="font-serif text-2xl">{t("continueWatching")}</h2>
-        </header>
+      <HomeSection title={t("continueWatching")} href={null}>
         {upNextItems.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
             {t("emptyContinue")}
@@ -197,18 +200,9 @@ export default async function HomePage({
             ))}
           </div>
         )}
-      </section>
+      </HomeSection>
 
-      <section className="min-w-0">
-        <header className="mb-3 flex items-end justify-between">
-          <h2 className="font-serif text-2xl">{t("recentlyWatched")}</h2>
-          <Link
-            href="/history"
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            {t("viewAll")} →
-          </Link>
-        </header>
+      <HomeSection title={t("recentlyWatched")} href="/history">
         {feedFiltered.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
             {t("emptyRecent")}
@@ -225,18 +219,9 @@ export default async function HomePage({
             ))}
           </div>
         )}
-      </section>
+      </HomeSection>
 
-      <section className="min-w-0">
-        <header className="mb-3 flex items-end justify-between">
-          <h2 className="font-serif text-2xl">{t("anticipated")}</h2>
-          <Link
-            href="/anticipated"
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            {t("viewAll")} →
-          </Link>
-        </header>
+      <HomeSection title={t("anticipated")} href="/anticipated">
         {anticipatedItems.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
             {t("emptyAnticipated")}
@@ -253,19 +238,9 @@ export default async function HomePage({
             ))}
           </div>
         )}
-      </section>
+      </HomeSection>
 
-      <section className="min-w-0">
-        <header className="mb-3 flex items-end justify-between">
-          <h2 className="font-serif text-2xl">{t("completion")}</h2>
-          <Link
-            href="/completion"
-            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-          >
-            {t("viewAll")}
-            <ChevronRight className="h-3 w-3" />
-          </Link>
-        </header>
+      <HomeSection title={t("completion")} href="/completion">
         {directorRows.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
             {t("emptyCompletion")}
@@ -277,12 +252,9 @@ export default async function HomePage({
             ))}
           </div>
         )}
-      </section>
+      </HomeSection>
 
-      <section className="min-w-0">
-        <header className="mb-3 flex items-end justify-between">
-          <h2 className="font-serif text-2xl">{t("recommended")}</h2>
-        </header>
+      <HomeSection title={t("recommended")} href={null}>
         {recs.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
             {t("emptyRecommended")}
@@ -299,11 +271,14 @@ export default async function HomePage({
             ))}
           </div>
         )}
-      </section>
+      </HomeSection>
 
-      {/* Top 100 preview — top-rated, mirrors /me/top100 */}
-      {(() => {
-        const wallItems = topRatingsRaw
+      {/* Top 100 preview — top-rated, mirrors /me/top100. The cards here
+          carry `isPersonalRating: true` so the rating chip in the bottom
+          pill row renders as the golden personal-Star badge (rather than
+          a TMDB chip) — see T3. */}
+      {await (async () => {
+        const wallItemsRaw = topRatingsRaw
           .filter((r) => {
             const mt = r.mediaItem.mediaType as MediaKind;
             return filterType(mt);
@@ -317,20 +292,12 @@ export default async function HomePage({
             localPosterPath: r.mediaItem.localPosterPath ?? null,
             releaseDate: r.mediaItem.releaseDate,
             rating: r.score,
+            isPersonalRating: true,
           }));
+        const wallItems = await Promise.all(wallItemsRaw.map(enrichWithRatings));
         if (wallItems.length === 0) return null;
         return (
-          <section className="min-w-0">
-            <header className="mb-3 flex items-end justify-between">
-              <h2 className="font-serif text-2xl">{tTop100("title")}</h2>
-              <Link
-                href="/me/top100"
-                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              >
-                {t("viewAll")}
-                <ChevronRight className="h-3 w-3" />
-              </Link>
-            </header>
+          <HomeSection title={tTop100("title")} href="/me/top100">
             <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
               {wallItems.map((it, idx) => (
                 <div
@@ -341,23 +308,13 @@ export default async function HomePage({
                 </div>
               ))}
             </div>
-          </section>
+          </HomeSection>
         );
       })()}
 
       {/* Stats summary — mirrors /stats KPIs */}
       {stats.total > 0 && (
-        <section className="min-w-0">
-          <header className="mb-3 flex items-end justify-between">
-            <h2 className="font-serif text-2xl">{t("stats")}</h2>
-            <Link
-              href="/stats"
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            >
-              {t("viewAll")}
-              <ChevronRight className="h-3 w-3" />
-            </Link>
-          </header>
+        <HomeSection title={t("stats")} href="/stats">
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Kpi label={t("kpiTotal")} value={String(stats.total)} />
             <Kpi label={t("kpiThisYear")} value={String(stats.thisYear)} />
@@ -373,7 +330,7 @@ export default async function HomePage({
             <Kpi label={t("kpiAvgRating")} value={stats.avgRating?.toFixed(2) ?? "—"} />
             <Kpi label={t("kpiFavoriteDecade")} value={stats.favoriteDecade ?? "—"} />
           </div>
-        </section>
+        </HomeSection>
       )}
     </div>
   );
@@ -587,4 +544,26 @@ function toPosterCardData(r: DiscoverItem): PosterCardData {
     releaseDate: r.releaseDate,
     rating: r.rating,
   };
+}
+
+/**
+ * Enrich a PosterCardData with IMDb + RT via OMDb. No-op when OMDB is
+ * unconfigured, the kind isn't movie/tv, or the OMDb call fails.
+ * The external_ids lookup is cached (7d) by TMDB so it's cheap.
+ */
+async function enrichWithRatings(item: PosterCardData): Promise<PosterCardData> {
+  if (!omdbConfigured()) return item;
+  if (item.mediaType !== "movie" && item.mediaType !== "tv") return item;
+  try {
+    const ids = await tmdb.externalIds(item.mediaType, item.tmdbId);
+    if (!ids.imdb_id) return item;
+    const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
+    return {
+      ...item,
+      imdbRating: ratings?.imdbRating ?? null,
+      rottenTomatoes: ratings?.rottenTomatoes ?? null,
+    };
+  } catch {
+    return item;
+  }
 }

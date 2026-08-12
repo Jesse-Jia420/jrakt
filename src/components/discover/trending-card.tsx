@@ -5,6 +5,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { Sparkles, Film, Tv, BookOpen, BookText, Gamepad2, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  ImdbBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 export type TrendingMediaKind = "movie" | "tv" | "anime" | "manga" | "book" | "game";
 
@@ -13,7 +18,12 @@ export interface TrendingCardData {
   sourceId: string;
   title: string;
   year?: number | null;
+  /** TMDB / source-native 0-10 community score. */
   rating?: number | null;
+  /** IMDb rating string (e.g. "8.8") from OMDb. Movie/TV only. */
+  imdbRating?: string | null;
+  /** Rotten Tomatoes string (e.g. "92%") from OMDb. Movie/TV only. */
+  rottenTomatoes?: string | null;
   /** Full image URL (TMDB / AniList / IGDB / OpenLibrary all use absolute URLs). */
   posterUrl: string | null;
   /** Pre-resolved detail href, e.g. `/movies/123`, `/anime/456`. */
@@ -45,8 +55,16 @@ const KIND_ICONS: Record<TrendingMediaKind, LucideIcon> = {
  * shape) and a pre-resolved `href` keyed off the source. We do NOT route
  * through `mediaImage()` here because that helper assumes the TMDB
  * `/xxx.jpg` relative-path convention.
+ *
+ * The bottom row shows up to three ratings (TMDB / IMDb / RT) when the
+ * parent enriched the card with OMDb data. For non-movie kinds (anime,
+ * manga, book, game) only TMDB is shown — there is no IMDb/RT equivalent
+ * the server can pull cheaply.
  */
 export function TrendingCard({ item }: { item: TrendingCardData }) {
+  const hasExtra =
+    (item.imdbRating && item.imdbRating !== "N/A") ||
+    (item.rottenTomatoes && item.rottenTomatoes !== "N/A");
   return (
     <Link
       href={item.href}
@@ -74,8 +92,18 @@ export function TrendingCard({ item }: { item: TrendingCardData }) {
         </h3>
         <p className="text-xs text-muted-foreground">
           {item.year ?? "—"}
-          {item.rating != null && item.rating > 0 ? ` · ★ ${item.rating.toFixed(1)}` : ""}
         </p>
+        {(item.rating || hasExtra) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {item.rating != null && item.rating > 0 && <TmdbBadge score={item.rating} />}
+            {item.imdbRating && item.imdbRating !== "N/A" && (
+              <ImdbBadge value={item.imdbRating} />
+            )}
+            {item.rottenTomatoes && item.rottenTomatoes !== "N/A" && (
+              <RottenTomatoesBadge value={item.rottenTomatoes} />
+            )}
+          </div>
+        )}
       </div>
     </Link>
   );

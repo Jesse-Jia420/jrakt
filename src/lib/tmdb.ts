@@ -222,6 +222,20 @@ export const tmdb = {
       revalidate: 86400 * 7, // 7 days — season data rarely changes
       tags: [`tmdb:tv:${tvId}:season:${seasonNumber}`],
     }),
+  /**
+   * TMDB /{movie|tv}/{id}/external_ids — pulls the IMDb id (and others)
+   * for a given TMDB row. Used by the Discover trending rows to enrich
+   * each card with IMDb + Rotten Tomatoes scores via OMDb.
+   */
+  externalIds: (mediaType: "movie" | "tv", id: number) =>
+    tmdbFetch<{ imdb_id: string | null }>(
+      `/${mediaType}/${id}/external_ids`,
+      undefined,
+      {
+        revalidate: 86400 * 7,
+        tags: [`tmdb:${mediaType}:${id}:external_ids`],
+      }
+    ),
   watchProviders: (mediaType: "movie" | "tv", id: number) =>
     tmdbFetch<TmdbWatchProvidersResponse>(`/${mediaType}/${id}/watch/providers`, undefined, {
       revalidate: 604800, // 7 days

@@ -1,28 +1,33 @@
 import Link from "next/link";
+import {
+  DoubanBadge,
+  ImdbBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 /**
  * Three-source rating row that appears on movie detail pages.
  *
  * Pills rendered (in order):
- *   - TMDB         — always present (already on the page; we accept it
- *                    as a prop so the parent can keep its current Star
- *                    icon + 1-decimal formatting)
- *   - IMDb         — present when OMDB_API_KEY is configured AND the
- *                    movie has an imdb_id AND OMDb returned a rating
- *   - Rotten Tomatoes — present when OMDb returned a Tomatometer; on
- *                    the free OMDb tier this is usually empty, so we
- *                    always render the "search on RT" link as a
- *                    secondary affordance
+ *   - TMDB             — always present when vote_average > 0
+ *   - IMDb             — present when OMDB_API_KEY is configured AND
+ *                        the movie has an imdb_id AND OMDb returned a
+ *                        rating. Click → IMDb title page.
+ *   - Rotten Tomatoes  — present in two shapes:
+ *      (a) OMDb returned RT → red pill with the value (e.g. "81%"),
+ *          click → RT search-by-title (no slug available from OMDb free)
+ *      (b) OMDb returned null → muted "RT search →" pill, same target
+ *   - 豆瓣              — always a search-by-title link; we don't fetch
+ *                        a rating (Douban's anti-scraping posture
+ *                        makes a real-time fetch unreliable).
  *
- * Each pill is a `<Link>` to the source's public detail page when the
- * rating is available, otherwise a static span. All links open in a
- * new tab so the user doesn't lose their place in jrakt.
+ * All links open in a new tab so the user doesn't lose their place.
  *
- * Douban is intentionally NOT here — the OMDb + RT path is the
- * primary surface, and Douban's anti-scraping posture makes a
- * real-time fetch unreliable for self-hosted users behind residential
- * proxies. The user can paste a Douban id into `MediaItem.metadata`
- * later if they want it surfaced.
+ * Visual treatment per T3: each source uses its own colored badge so
+ * the user can tell at a glance whether they're looking at TMDB,
+ * IMDb, or RT — and no badge shape collides with the personal Star
+ * pill used on the Home Top-100 row.
  */
 
 export interface RatingPillsProps {
@@ -36,8 +41,8 @@ export interface RatingPillsProps {
   imdbRating: string | null;
   /** IMDb vote count "123,456" (string from OMDb). */
   imdbVotes: string | null;
-  /** Rotten Tomatoes score "85%" (string from OMDb) — null hides the
-   * score pill (we still render the "search" link). */
+  /** Rotten Tomatoes score "85%" (string from OMDb) — null falls back
+   * to the muted "RT search →" link. */
   rottenTomatoes: string | null;
   /** Movie title — drives the RT search-by-title fallback link. */
   title: string;
@@ -52,16 +57,20 @@ export function RatingPills({
   rottenTomatoes,
   title,
 }: RatingPillsProps) {
+  const rtSearchHref = title
+    ? `https://www.rottentomatoes.com/search?search=${encodeURIComponent(title)}`
+    : null;
+  const doubanHref = title
+    ? `https://movie.douban.com/subject_search?search_text=${encodeURIComponent(title)}&cat=1002`
+    : null;
+
   // Always render the row — even if it's just TMDB. The user knows
   // they're on a movie detail page and expects to see community score.
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {tmdbRating !== null && tmdbRating > 0 && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-card/70 px-3 py-1 text-xs ring-1 ring-inset ring-border">
-          <span className="font-semibold text-[10px] uppercase tracking-widest text-muted-foreground">
-            TMDB
-          </span>
-          <span className="font-mono font-medium">{tmdbRating.toFixed(1)}</span>
+        <span className="inline-flex items-center gap-1.5">
+          <TmdbBadge score={tmdbRating} size="md" />
           {tmdbVotes !== null && tmdbVotes > 0 && (
             <span className="text-[10px] text-muted-foreground">
               ({tmdbVotes.toLocaleString()})
@@ -75,63 +84,48 @@ export function RatingPills({
           href={`https://www.imdb.com/title/${imdbId}/`}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs ring-1 ring-inset ring-amber-500/30 transition hover:bg-amber-500/25"
+          className="inline-flex items-center gap-1.5"
         >
-          <span className="font-semibold text-[10px] uppercase tracking-widest text-amber-700 dark:text-amber-400">
-            IMDb
-          </span>
-          <span className="font-mono font-medium text-amber-900 dark:text-amber-300">
-            {imdbRating}
-          </span>
+          <ImdbBadge value={imdbRating} size="md" />
           {imdbVotes && (
-            <span className="text-[10px] text-amber-700/70 dark:text-amber-400/70">
-              ({imdbVotes})
-            </span>
+            <span className="text-[10px] text-muted-foreground">({imdbVotes})</span>
           )}
         </Link>
       ) : null}
 
       {rottenTomatoes ? (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-3 py-1 text-xs ring-1 ring-inset ring-red-500/30">
-          <span className="font-semibold text-[10px] uppercase tracking-widest text-red-700 dark:text-red-400">
+        // OMDb's free tier does not surface RT's slug, only the score, so
+        // we can't deep-link to the specific RT title — link out to the
+        // title's RT search results instead. The user gets the score
+        // inline without a click, and one click away from the canonical
+        // page.
+        <Link
+          href={rtSearchHref ?? "#"}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open Rotten Tomatoes search for this title"
+          className="inline-flex items-center gap-1.5"
+        >
+          <RottenTomatoesBadge value={rottenTomatoes} size="md" />
+        </Link>
+      ) : rtSearchHref ? (
+        // RT search-by-title fallback — OMDb didn't return RT for this
+        // title (free tier is spotty on long-tail / non-English entries).
+        <Link
+          href={rtSearchHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-full bg-card/40 px-3 py-1 text-[10px] ring-1 ring-inset ring-border transition hover:bg-card/70"
+        >
+          <span className="font-semibold uppercase tracking-widest text-muted-foreground">
             RT
           </span>
-          <span className="font-mono font-medium text-red-900 dark:text-red-300">
-            {rottenTomatoes}
-          </span>
-        </span>
+          <span className="text-muted-foreground">search →</span>
+        </Link>
       ) : null}
 
-      {/* RT search-by-title fallback — OMDb free tier doesn't return RT
-          numbers, so we link to the RT search results page instead. */}
-      {title && !rottenTomatoes && (
-        <Link
-          href={`https://www.rottentomatoes.com/search?search=${encodeURIComponent(title)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-full bg-card/40 px-3 py-1 text-[10px] ring-1 ring-inset ring-border transition hover:bg-card/70"
-        >
-          <span className="font-semibold uppercase tracking-widest text-muted-foreground">
-            RT
-          </span>
-          <span className="text-muted-foreground">search →</span>
-        </Link>
-      )}
-
       {/* Douban — always link out via search; we don't fetch a rating. */}
-      {title && (
-        <Link
-          href={`https://movie.douban.com/subject_search?search_text=${encodeURIComponent(title)}&cat=1002`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-full bg-card/40 px-3 py-1 text-[10px] ring-1 ring-inset ring-border transition hover:bg-card/70"
-        >
-          <span className="font-semibold uppercase tracking-widest text-muted-foreground">
-            豆瓣
-          </span>
-          <span className="text-muted-foreground">search →</span>
-        </Link>
-      )}
+      {doubanHref && <DoubanBadge title={title} href={doubanHref} size="md" />}
     </div>
   );
 }

@@ -7,7 +7,6 @@ import { prisma } from "@/lib/db";
 import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
-import { WatchNow } from "@/components/media/watch-now";
 import { AuthorRow } from "@/components/media/author-row";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
@@ -241,13 +240,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         </section>
       )}
 
-      <WatchNow
-        tmdbId={id}
-        kind="tv"
-        title={detail.name ?? detail.original_name ?? ""}
-        jellyfin={jellyfinCredentials}
-      />
-
       {credits.length > 0 && (
         <AuthorRow
           credits={credits}
@@ -261,7 +253,14 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         />
       )}
 
-      <WatchProviders tmdbId={id} mediaType="tv" country={watchCountry} />
+      {/* Unified "Where to watch" — Jellyfin + TMDB streaming + trailers. */}
+      <WatchProviders
+        tmdbId={id}
+        mediaType="tv"
+        country={watchCountry}
+        title={detail.name ?? detail.original_name ?? ""}
+        jellyfin={jellyfinCredentials}
+      />
 
       {session?.user?.id && (
         <NoteEditor tmdbId={id} mediaType="tv" initialNote={note} />
@@ -332,26 +331,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         </section>
       )}
 
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer">{t("debug")}</summary>
-        <pre className="mt-2 overflow-auto rounded bg-card p-3 text-[10px]">
-          {JSON.stringify(
-            {
-              id: local.id,
-              title: local.title,
-              posterPath: local.posterPath,
-              backdropPath: local.backdropPath,
-              year: local.year,
-              rating: local.rating,
-              freshnessUntil: local.freshnessUntil,
-              localPosterPath: local.localPosterPath,
-              localBackdropPath: local.localBackdropPath,
-            },
-            null,
-            2
-          )}
-        </pre>
-      </details>
-    </article>
+      </article>
   );
 }

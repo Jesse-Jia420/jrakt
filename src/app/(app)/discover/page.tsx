@@ -15,6 +15,7 @@ import {
   type TrendingCardData,
   type TrendingMediaKind,
 } from "@/components/discover/trending-card";
+import { getOmdbRatingsByImdbId, omdbConfigured } from "@/lib/omdb";
 import { Button } from "@/components/ui/button";
 import { tmdbImage, formatYear } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
@@ -116,14 +117,20 @@ export default async function DiscoverPage() {
           }
         }
         const seenInFeed = new Set<number>(items.map((i) => i.tmdbId));
-        decadeItems = (res.results as TmdbMovie[])
-          .filter(
-            (m) =>
-              !watchedTmdbIds.has(Number(m.id)) &&
-              !seenInFeed.has(Number(m.id))
-          )
-          .slice(0, 20)
-          .map((m) => ({
+        // Build a "base" card first, then enrich with IMDb/RT when OMDB is
+      // configured. We do this in parallel for the 20 candidates — each
+      // external_ids + OMDb call is short and the whole row is sub-second.
+      const decadeCandidates = (res.results as TmdbMovie[])
+        .filter(
+          (m) =>
+            !watchedTmdbIds.has(Number(m.id)) &&
+            !seenInFeed.has(Number(m.id))
+        )
+        .slice(0, 20);
+      const omdbOn = omdbConfigured();
+      decadeItems = await Promise.all(
+        decadeCandidates.map(async (m) => {
+          const base: TrendingCardData = {
             kind: "movie",
             sourceId: String(m.id),
             title: m.title ?? m.name ?? "Untitled",
@@ -131,7 +138,22 @@ export default async function DiscoverPage() {
             rating: m.vote_average ?? null,
             posterUrl: tmdbImage(m.poster_path, "w342"),
             href: detailHref("movie", m.id),
-          }));
+          };
+          if (!omdbOn) return base;
+          try {
+            const ids = await tmdb.externalIds("movie", m.id);
+            if (!ids.imdb_id) return base;
+            const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
+            return {
+              ...base,
+              imdbRating: ratings?.imdbRating ?? null,
+              rottenTomatoes: ratings?.rottenTomatoes ?? null,
+            };
+          } catch {
+            return base;
+          }
+        })
+      );
       } catch {
         // ignore — section will just show empty hint
       }
@@ -170,15 +192,32 @@ export default async function DiscoverPage() {
         <TrendingRow
           kind="movie"
           title={t("moreForYou")}
-          items={rest.map((i) => ({
-            kind: "movie" as TrendingMediaKind,
-            sourceId: String(i.tmdbId),
-            title: i.title,
-            year: Number((i.releaseDate ?? "").slice(0, 4)) || null,
-            rating: i.rating,
-            posterUrl: tmdbImage(i.posterPath, "w342"),
-            href: detailHref("movie", i.tmdbId),
-          }))}
+          items={await Promise.all(
+            rest.map(async (i) => {
+              const base: TrendingCardData = {
+                kind: "movie" as TrendingMediaKind,
+                sourceId: String(i.tmdbId),
+                title: i.title,
+                year: Number((i.releaseDate ?? "").slice(0, 4)) || null,
+                rating: i.rating,
+                posterUrl: tmdbImage(i.posterPath, "w342"),
+                href: detailHref("movie", i.tmdbId),
+              };
+              if (!omdbConfigured()) return base;
+              try {
+                const ids = await tmdb.externalIds("movie", i.tmdbId);
+                if (!ids.imdb_id) return base;
+                const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
+                return {
+                  ...base,
+                  imdbRating: ratings?.imdbRating ?? null,
+                  rottenTomatoes: ratings?.rottenTomatoes ?? null,
+                };
+              } catch {
+                return base;
+              }
+            })
+          )}
         />
       )}
 
@@ -309,9 +348,14 @@ async function safeTrendingTmdb(
       kind === "movie"
         ? await tmdb.trendingMovies("week")
         : await tmdb.trendingTv("week");
-    return (res.results as TmdbMovie[])
-      .slice(0, TRENDING_LIMIT)
-      .map((m) => ({
+    const items = (res.results as TmdbMovie[]).slice(0, TRENDING_LIMIT);
+
+    // When OMDB is configured, enrich each movie/TV row with IMDb +
+    // Rotten Tomatoes ratings. We fetch TMDB external_ids (to get the
+    // imdb_id) and OMDb ratings in parallel per item. Failures silently
+    // fall through to a TMDB-only card.
+    if (!omdbConfigured()) {
+      return items.map((m) => ({
         kind,
         sourceId: String(m.id),
         title: m.title ?? m.name ?? "Untitled",
@@ -323,6 +367,37 @@ async function safeTrendingTmdb(
         posterUrl: tmdbImage(m.poster_path, "w342"),
         href: detailHref(kind, m.id),
       }));
+    }
+
+    const enriched = await Promise.all(
+      items.map(async (m) => {
+        const base: TrendingCardData = {
+          kind,
+          sourceId: String(m.id),
+          title: m.title ?? m.name ?? "Untitled",
+          year:
+            Number(
+              ((m.release_date ?? m.first_air_date ?? "") as string).slice(0, 4)
+            ) || null,
+          rating: m.vote_average ?? null,
+          posterUrl: tmdbImage(m.poster_path, "w342"),
+          href: detailHref(kind, m.id),
+        };
+        try {
+          const ids = await tmdb.externalIds(kind, m.id);
+          if (!ids.imdb_id) return base;
+          const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
+          return {
+            ...base,
+            imdbRating: ratings?.imdbRating ?? null,
+            rottenTomatoes: ratings?.rottenTomatoes ?? null,
+          };
+        } catch {
+          return base;
+        }
+      })
+    );
+    return enriched;
   } catch {
     return [];
   }

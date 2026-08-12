@@ -1,10 +1,16 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import { Star, Plus, Check } from "lucide-react";
+import { Plus, Check, Star } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn, formatYear, mediaImage } from "@/lib/utils";
 import type { Status } from "@/lib/status";
+import {
+  ImdbBadge,
+  PersonalRatingBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 export interface PosterCardData {
   tmdbId: number;
@@ -16,10 +22,24 @@ export interface PosterCardData {
   // to the TMDB remote URL).
   localPosterPath?: string | null;
   releaseDate?: string | null;
+  /** TMDB 0-10 community score. */
   rating?: number | null;
+  /** IMDb rating string (e.g. "8.8") from OMDb. */
+  imdbRating?: string | null;
+  /** Rotten Tomatoes string (e.g. "92%") from OMDb. */
+  rottenTomatoes?: string | null;
   inWatchlist?: boolean;
   watched?: boolean;
   status?: Status;
+  /**
+   * Marks the `rating` field as the user's 0–10 score (from the
+   * Rating table) rather than the TMDB community score. Currently set
+   * by the Home Top-100 row. Affects:
+   *   - bottom pill row: renders a golden Star pill instead of TMDB.
+   *   - desktop hover overlay: shows the personal score chip.
+   * IMDb / Rotten Tomatoes pills, if enriched by OMDB, remain.
+   */
+  isPersonalRating?: boolean;
 }
 
 export function PosterCard({
@@ -32,12 +52,27 @@ export function PosterCard({
   showStatus?: boolean;
 }) {
   const t = useTranslations("actions");
+  const tHome = useTranslations("home");
   const href = item.mediaType === "tv" ? `/shows/${item.tmdbId}` : `/movies/${item.tmdbId}`;
   // Prefer the local-first resolver — `mediaImage()` falls back to the
   // TMDB remote URL itself when `localPosterPath` is null, so callers
   // that don't yet carry the local cache columns behave identically to
   // the previous `tmdbImage(item.posterPath, "w342")` call.
   const img = mediaImage(item, "poster", "w342");
+
+  const personalTooltip = tHome("personalRatingTooltip");
+  const isPersonal = !!item.isPersonalRating;
+
+  // Personal-rating pill (Top 100 row) — golden Star + score.
+  const personalPill =
+    isPersonal && item.rating != null && item.rating > 0 ? (
+      <PersonalRatingBadge score={item.rating} tooltip={personalTooltip} />
+    ) : null;
+  // TMDB pill — for non-personal rows.
+  const tmdbPill =
+    !isPersonal && item.rating != null && item.rating > 0 ? (
+      <TmdbBadge score={item.rating} />
+    ) : null;
 
   return (
     <Link
@@ -62,7 +97,7 @@ export function PosterCard({
           </div>
         )}
 
-        {/* Persistent status badges (mobile) + hover overlay (desktop) */}
+        {/* Persistent status badges (mobile only — desktop uses the hover overlay) */}
         {showStatus && (item.watched || item.inWatchlist) && (
           <div className="absolute right-1.5 top-1.5 flex gap-1 md:hidden">
             {item.watched && (
@@ -78,39 +113,50 @@ export function PosterCard({
           </div>
         )}
 
-        {/* Hover overlay — desktop only */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 items-center justify-center gap-1.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-2 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 md:flex">
-          {showStatus && (
-            <>
-              {item.watched ? (
-                <span className="rounded-full bg-leaf p-1.5" title={t("watched")}>
-                  <Check className="h-3.5 w-3.5 text-white" />
+        {/* Hover overlay — desktop only. Per T3 we only render this on
+            Top-100 cards (isPersonalRating) so the user can spot their
+            personal Star score at a glance; other rows already show all
+            network scores in the bottom pill row, and a duplicated rating
+            chip in the hover overlay used to be visually interchangeable
+            with personal scores. The optional status badges (showStatus)
+            still surface on hover for non-personal rows so the add-to-
+            watched / in-watchlist affordance isn't lost. */}
+        {(isPersonal || showStatus) && (
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 items-center justify-center gap-1.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-2 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 md:flex"
+            )}
+          >
+            {showStatus && (
+              <>
+                {item.watched ? (
+                  <span className="rounded-full bg-leaf p-1.5" title={t("watched")}>
+                    <Check className="h-3.5 w-3.5 text-white" />
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-primary p-1.5" title={t("addToWatched")}>
+                    <Check className="h-3.5 w-3.5 text-white" />
+                  </span>
+                )}
+                {item.inWatchlist && (
+                  <span className="rounded-full bg-card p-1.5 ring-1 ring-border" title={t("inWatchlist")}>
+                    <Plus className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </>
+            )}
+            {isPersonal && item.rating != null && item.rating > 0 && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/90 px-2 py-1 text-xs text-white"
+                title={personalTooltip}
+              >
+                <Star className="h-3 w-3 fill-white text-white" />
+                {item.rating.toFixed(1)}
+                <span className="font-semibold uppercase tracking-widest text-[10px] opacity-80">
+                  {tHome("personalRatingLabel")}
                 </span>
-              ) : (
-                <span className="rounded-full bg-primary p-1.5" title={t("addToWatched")}>
-                  <Check className="h-3.5 w-3.5 text-white" />
-                </span>
-              )}
-              {item.inWatchlist && (
-                <span className="rounded-full bg-card p-1.5 ring-1 ring-border" title={t("inWatchlist")}>
-                  <Plus className="h-3.5 w-3.5" />
-                </span>
-              )}
-            </>
-          )}
-          {item.rating != null && item.rating > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-xs">
-              <Star className="h-3 w-3 fill-accent text-accent" />
-              {item.rating.toFixed(1)}
-            </span>
-          )}
-        </div>
-
-        {/* Rating badge — mobile bottom corner, always visible */}
-        {item.rating != null && item.rating > 0 && (
-          <div className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] md:hidden">
-            <Star className="h-2.5 w-2.5 fill-accent text-accent" />
-            {item.rating.toFixed(1)}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -119,6 +165,18 @@ export function PosterCard({
           {item.title}
         </h3>
         <p className="text-xs text-muted-foreground">{formatYear(item.releaseDate)}</p>
+        {(personalPill || tmdbPill || item.imdbRating || item.rottenTomatoes) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {personalPill}
+            {tmdbPill}
+            {item.imdbRating && item.imdbRating !== "N/A" && (
+              <ImdbBadge value={item.imdbRating} />
+            )}
+            {item.rottenTomatoes && item.rottenTomatoes !== "N/A" && (
+              <RottenTomatoesBadge value={item.rottenTomatoes} />
+            )}
+          </div>
+        )}
       </div>
     </Link>
   );

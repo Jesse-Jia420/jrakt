@@ -14,6 +14,10 @@ export interface DiscoverItem {
   rating: number;
   matchScore: number; // 0..100
   reasons: string[]; // short, human-readable
+  /** IMDb rating "8.8" — present when OMDB enrichment succeeded. */
+  imdbRating?: string | null;
+  /** Rotten Tomatoes "92%" — present when OMDB enrichment succeeded. */
+  rottenTomatoes?: string | null;
 }
 
 const LOVED_THRESHOLD = 8;
