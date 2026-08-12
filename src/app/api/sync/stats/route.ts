@@ -4,6 +4,7 @@ import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
 import { getUnifiedStats } from "@/lib/feed";
+import { localMonthKey } from "@/lib/utils";
 
 // v2 media-type enum. `game` is included in the schema; the handler
 // aggregates GameProgress for `game`.

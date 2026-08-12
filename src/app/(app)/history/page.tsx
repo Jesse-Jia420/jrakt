@@ -18,6 +18,7 @@ import { dateLocale, type Locale } from "@/i18n/config";
 import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { Button } from "@/components/ui/button";
 import { resolveActiveType } from "@/lib/active-type";
+import { localDateKey, parseLocalDateKey } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -93,10 +94,11 @@ export default async function HistoryPage({
     }),
   ]);
 
-  // Group feed by date (YYYY-MM-DD).
+  // Group feed by local calendar date (YYYY-MM-DD). Using UTC ISO slice
+  // shifts evening/midnight local watches onto the previous day.
   const grouped: Record<string, typeof feedItems> = {};
   for (const item of feedItems) {
-    const key = item.at.toISOString().slice(0, 10);
+    const key = localDateKey(item.at);
     grouped[key] ??= [];
     grouped[key].push(item);
   }
@@ -324,7 +326,7 @@ export default async function HistoryPage({
           dateKeys.map((date) => (
             <div key={date}>
               <h2 className="mb-3 font-serif text-xl">
-                {new Date(date).toLocaleDateString(dateLocale(locale), {
+                {parseLocalDateKey(date).toLocaleDateString(dateLocale(locale), {
                   weekday: "long",
                   month: "long",
                   day: "numeric",

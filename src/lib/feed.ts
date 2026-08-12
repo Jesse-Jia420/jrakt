@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import type { MediaKind, MediaSource } from "@/lib/media";
 import { computeStats, type Stats } from "@/lib/stats";
 import { excludeInProgressStatus } from "@/lib/status";
+import { localMonthKey } from "@/lib/utils";
 
 // Re-export the v2 type aliases so callers can `import { ... } from "@/lib/feed"`.
 export type { MediaKind, MediaSource };

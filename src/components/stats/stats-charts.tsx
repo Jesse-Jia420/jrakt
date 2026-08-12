@@ -16,6 +16,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { dateLocale, type Locale } from "@/i18n/config";
 import type { Stats } from "@/lib/stats";
+import { localDateKey } from "@/lib/utils";
 
 const COLORS = ["#ff8000", "#40b869", "#3b82f6", "#a855f7", "#ef4444", "#f59e0b", "#10b981", "#06b6d4", "#8b5cf6", "#ec4899", "#f97316", "#84cc16"];
 
@@ -121,13 +122,13 @@ export function StatsCharts({ stats }: { stats: Stats }) {
 function Heatmap({ data }: { data: Record<string, number> }) {
   const t = useTranslations("stats");
   const locale = useLocale() as Locale;
-  // Build last 365 days
+  // Build last 365 local calendar days (must match `localDateKey` used
+  // when aggregating WatchHistory into the heatmap).
   const days: { date: Date; key: string; count: number }[] = [];
   const today = new Date();
   for (let i = 364; i >= 0; i--) {
-    const d = new Date(today);
-    d.setUTCDate(today.getUTCDate() - i);
-    const key = d.toISOString().slice(0, 10);
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+    const key = localDateKey(d);
     days.push({ date: d, key, count: data[key] ?? 0 });
   }
   const max = Math.max(1, ...days.map((d) => d.count));

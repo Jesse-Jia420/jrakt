@@ -1,3 +1,5 @@
+import { localDateKey } from "@/lib/utils";
+
 export interface StatsInputHistory {
   watchedAt: Date;
   mediaItem: {
@@ -56,7 +58,7 @@ export function computeStats(
 
   for (const h of history) {
     const date = h.watchedAt;
-    const dateKey = date.toISOString().slice(0, 10);
+    const dateKey = localDateKey(date);
     heatmap[dateKey] = (heatmap[dateKey] ?? 0) + 1;
 
     if (date.getFullYear() === thisYear) {

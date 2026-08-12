@@ -11,6 +11,37 @@ export function formatYear(releaseDate?: string | null): string {
   return year || "—";
 }
 
+/**
+ * Calendar day key (YYYY-MM-DD) in the *runtime local* timezone.
+ *
+ * Do NOT use `date.toISOString().slice(0, 10)` for user-facing watch
+ * dates — custom "watched on Aug 9" is stored as local midnight, which
+ * is the previous UTC calendar day in Asia/Shanghai (and similar zones),
+ * so the ISO slice silently shifts the day backward.
+ */
+export function localDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** Calendar month key (YYYY-MM) in the runtime local timezone. */
+export function localMonthKey(date: Date): string {
+  return localDateKey(date).slice(0, 7);
+}
+
+/**
+ * Parse a YYYY-MM-DD key as local midnight. `new Date("YYYY-MM-DD")` is
+ * UTC midnight and will again shift the displayed day in positive-offset
+ * timezones.
+ */
+export function parseLocalDateKey(key: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return new Date(NaN);
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
 export type TmdbImageSize =
   | "w45" // profile tiny
   | "w92" // profile micro
