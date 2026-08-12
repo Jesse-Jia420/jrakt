@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+import { persistActiveTypeClient } from "@/lib/active-type-client";
 
 export type SignInProviders = {
   github: boolean;
@@ -106,7 +107,9 @@ export function SignInForm({
     });
     setLoading(false);
     if (res?.ok) {
-      router.push("/movies");
+      // Land on Home → All (not /movies or a remembered type tab).
+      persistActiveTypeClient("all");
+      router.push("/home");
       router.refresh();
       return;
     }
@@ -196,7 +199,8 @@ export function SignInForm({
   }
 
   function startOauth(provider: "github" | "google" | "oidc") {
-    void signIn(provider, { callbackUrl: "/movies" });
+    persistActiveTypeClient("all");
+    void signIn(provider, { callbackUrl: "/home" });
   }
 
   const hasAnyInput = useMemo(() => Boolean(email && password), [email, password]);
