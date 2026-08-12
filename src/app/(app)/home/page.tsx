@@ -158,15 +158,17 @@ export default async function HomePage({
     ? recsRaw.slice(0, 10).map(toPosterCardData)
     : [];
 
-  // Hide directors the user has fully completed (100%) from the home
-  // surface — those rows aren't actionable and the section is a glance
-  // view, not a leaderboard. The /completion page still shows them.
-  // Fetch a wide pool first: getDirectorCompletions sorts incomplete
-  // rows first, but a thin filmography cache can still produce many
-  // false-100% rows that would otherwise crowd out the incompletes
-  // before this filter runs.
+  // Home shows the 5 highest incomplete completion % rows. Fully complete
+  // (100%) directors stay on /completion. Fetch a wide pool first so a
+  // thin filmography cache's false-100% rows cannot crowd out real
+  // incompletes before we filter + re-rank by percent.
   const directorRows = directorRowsRaw
     .filter((row) => row.percent < 100)
+    .sort((a, b) => {
+      if (b.percent !== a.percent) return b.percent - a.percent;
+      if (b.watched !== a.watched) return b.watched - a.watched;
+      return b.total - a.total;
+    })
     .slice(0, 5);
 
   return (
