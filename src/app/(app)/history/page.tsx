@@ -76,11 +76,11 @@ export default async function HistoryPage({
   const range = searchParams.range === "month" ? "month" : "all";
   const since = range === "month" ? startOfThisMonth() : null;
 
-  const [feedItems, reviews] = await Promise.all([
+  const [feedRaw, reviews] = await Promise.all([
     getUnifiedFeed(session.user.id, {
       mediaType: filterType,
       since: since ?? undefined,
-      limit: 250,
+      limit: 500,
       kinds: ["movie_watched", "tv_episode", "anime_episode", "manga_chapter", "book_progress", "game_progress"],
     }),
     prisma.review.findMany({
@@ -93,6 +93,16 @@ export default async function HistoryPage({
       take: 50,
     }),
   ]);
+
+// Game history is "玩过" not "想过" — only show completed games. Adding
+  // a game to your backlog / want list isn't history yet. Other types don't
+  // need this: movies/tv use watchHistory.status (already excluded via
+  // markScrobbleWatched's filtering), books use `finished` semantics in
+  // /history by virtue of how book_progress rows are written, manga uses
+  // chapter reads.
+  const feedItems = filterType === "game"
+    ? feedRaw.filter((it) => it.kind !== "game_progress" || it.gameStatus === "completed")
+    : feedRaw;
 
   // Group feed by local calendar date (YYYY-MM-DD). Using UTC ISO slice
   // shifts evening/midnight local watches onto the previous day.
@@ -303,7 +313,11 @@ export default async function HistoryPage({
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-4xl">{t("title")}</h1>
+          <h1 className="font-serif text-4xl">
+            {filterType === "all"
+              ? t("title")
+              : t(`titleByKind.${filterType}`)}
+          </h1>
           <p className="mt-1 text-muted-foreground">
             {t("watched", { count: feedItems.length })} · {t(reviews.length === 1 ? "reviews" : "reviewsPlural", { count: reviews.length })}
           </p>
@@ -320,7 +334,9 @@ export default async function HistoryPage({
       <section className="space-y-8">
         {dateKeys.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
-            {tFeed("empty")}
+            {filterType === "all"
+              ? tFeed("empty")
+              : t(`emptyByKind.${filterType}`)}
           </div>
         ) : (
           dateKeys.map((date) => (

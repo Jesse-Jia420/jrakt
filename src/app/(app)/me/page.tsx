@@ -12,6 +12,9 @@ import {
   ChevronRight,
   Bug,
   Smartphone,
+  History as HistoryIcon,
+  Gamepad2,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -90,6 +93,24 @@ export default async function MePage() {
       icon: Play,
       label: t("sections.upNext"),
       body: t("upNextBody"),
+    },
+    {
+      href: "/history?type=movie",
+      icon: HistoryIcon,
+      label: t("sections.watchHistory"),
+      body: t("watchHistoryBody"),
+    },
+    {
+      href: "/history?type=game",
+      icon: Gamepad2,
+      label: t("sections.gameHistory"),
+      body: t("gameHistoryBody"),
+    },
+    {
+      href: "/history?type=book",
+      icon: BookOpen,
+      label: t("sections.readHistory"),
+      body: t("readHistoryBody"),
     },
     {
       href: "/stats",
