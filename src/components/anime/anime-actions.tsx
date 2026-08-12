@@ -51,7 +51,7 @@ export function AnimeActions({
             inWatchlist={inWatchlist}
             disabled={pending}
             onAddDefault={() =>
-              run(tt("addedToWatchlist"), () => addAnimeToWatchlist({ anilistId }))
+              run(tt("addedAnticipate.anime"), () => addAnimeToWatchlist({ anilistId }))
             }
           />
           <div className="text-xs text-muted-foreground self-center">

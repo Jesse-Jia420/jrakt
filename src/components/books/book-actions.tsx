@@ -51,7 +51,7 @@ export function BookActions({
             inWatchlist={inWatchlist}
             disabled={pending}
             onAddDefault={() =>
-              run(tt("addedToWatchlist"), () => addBookToWatchlist({ sourceId }))
+              run(tt("addedAnticipate.book"), () => addBookToWatchlist({ sourceId }))
             }
           />
           {currentPage != null && (
