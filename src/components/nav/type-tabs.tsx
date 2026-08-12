@@ -128,10 +128,30 @@ export function TypeTabs({ basePath, active, className, extraParams, onChange }:
  * Completion, Search). Keeps TypeTabs flush under the h-14 app header
  * with the same chrome everywhere — do not reimplement this wrapper
  * inline on individual pages.
+ *
+ * Implementation notes (the bar had a 1-px vertical jitter on scroll):
+ *
+ *   - `backdrop-blur` was the primary culprit. backdrop-filter forces a
+ *     new compositor layer per scroll tick in some browsers (Safari /
+ *     older Chrome), and that re-rasterization produces sub-pixel
+ *     rounding errors that look like vertical shake. We drop it; the
+ *     opaque `bg-background` + `border-b` reads as "card-like" anyway.
+ *   - `bg-background/95` had an alpha channel that, combined with the
+ *     parent's `overflow-x-clip`, was being rounded differently per
+ *     frame. Solid `bg-background` removes the variable.
+ *   - `transform: translateZ(0)` (rendered as the Tailwind `transform-gpu`
+ *     utility) promotes the sticky element to its own compositor layer
+ *     so the browser doesn't repaint it on every scroll frame.
+ *   - `willChange: transform` is the explicit hint to keep that layer
+ *     alive while the user is on a hub page. It's cheap; the bar is
+ *     the only thing in the page that animates.
  */
 export function TypeTabsBar(props: TypeTabsProps) {
   return (
-    <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+    <div
+      className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background px-4 py-1.5 will-change-transform transform-gpu"
+      style={{ transform: "translateZ(0)" }}
+    >
       <TypeTabs {...props} />
     </div>
   );
