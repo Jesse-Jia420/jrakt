@@ -120,7 +120,7 @@ export function MediaActions(props: MediaActionsProps) {
           inWatchlist={inList}
           disabled={isPending}
           onAddDefault={() =>
-            withToast(tt("addedToWatchlist"), () =>
+            withToast(tt(`addedAnticipate.${props.mediaType}`), () =>
             addMediaToDefaultList({ tmdbId: props.tmdbId, mediaType: props.mediaType })
             , () => setInList(true))
           }
@@ -279,8 +279,8 @@ export function AddToListPopover({
   }, [open, tmdbId, sourceId, mediaType, push]);
 
   // Toggle the system default watchlist (movie/tv only). Reuses
-  // addToWatchlist / removeFromWatchlist — the same actions the main
-  // "Add to Watchlist" button uses — so optimistic state stays consistent.
+  // add/remove list actions — the same path the main Anticipate button
+  // uses — so optimistic state stays consistent.
   function handleToggleDefault() {
     if (!systemDefault || togglingDefault) return;
     const isIn = systemDefault.containsCurrent;
@@ -292,7 +292,12 @@ export function AddToListPopover({
       .then((res) => {
         if ("error" in res) throw new Error(res.error);
         setSystemDefault((cur) => cur ? { ...cur, containsCurrent: !isIn, itemCount: cur.itemCount + (isIn ? -1 : 1) } : cur);
-        push({ title: isIn ? tt("removedFromWatchlist") : tt("addedToWatchlist"), variant: "leaf" });
+        push({
+          title: isIn
+            ? tt(`removedAnticipate.${mediaType}`)
+            : tt(`addedAnticipate.${mediaType}`),
+          variant: "leaf",
+        });
       })
       .catch((e) => push({ title: tt("failed"), description: String(e), variant: "danger" }))
       .finally(() => setTogglingDefault(false));
@@ -390,10 +395,10 @@ export function AddToListPopover({
           variant={inList ? "default" : "outline"}
           className="w-full active:scale-95"
           disabled={disabled}
-          aria-label={ta("lists")}
+          aria-label={inList ? ta(`inAnticipate.${mediaType}`) : ta(`anticipate.${mediaType}`)}
         >
           {inList ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          {inList ? ta("inWatchlist") : ta("lists")}
+          {inList ? ta(`inAnticipate.${mediaType}`) : ta(`anticipate.${mediaType}`)}
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -469,7 +474,7 @@ export function AddToListPopover({
                           ) : (
                             <>
                               <Check className="h-3.5 w-3.5 text-leaf" />
-                              {ta("inWatchlist")}
+                              {ta(`inAnticipate.${mediaType}`)}
                             </>
                           )}
                         </Button>
@@ -487,7 +492,7 @@ export function AddToListPopover({
                           ) : (
                             <>
                               <Plus className="h-3.5 w-3.5" />
-                              {ta("addToWatchlist")}
+                              {ta(`anticipate.${mediaType}`)}
                             </>
                           )}
                         </Button>
