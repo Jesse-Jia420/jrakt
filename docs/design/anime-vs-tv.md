@@ -1,194 +1,133 @@
-# Anime vs TV — merge analysis
+# 动画 vs 电视 —— 合并策略分析
 
-> Document-only design discussion for jrakt v1.0 item #7.
-> No code changes follow this — the goal is to commit to a direction
-> before we ship a UI for it.
-> Author: jrakt product review. 2026-08-12.
-
----
-
-## TL;DR
-
-We **don't merge** anime and TV at the data layer. We **do merge them
-in the "TV" tab** of the bottom navigation, with an optional inline
-filter to peel off the anime rows.
-
-Reasoning: the data sources are fundamentally different (TMDB vs
-AniList), so conflating them in the database would lose information
-that's already useful (AniList staff, MAL scores, broadcast season).
-The bottom nav is a UX surface — users don't care about source
-taxonomy, they care about "what do I watch next." Mapping both to
-the TV tab solves the navigation question without breaking the data
-model.
+> jrakt v1.0 第 7 项的纯设计文档。
+> 本次不写代码 —— 落笔前先定方向。
+> 作者:jrakt 产品评审。2026-08-12。
 
 ---
 
-## What's actually overlapping
+## 一句话结论
 
-The same work can show up twice in jrakt today:
+**数据层不合并**,但在底部导航的 **"TV" 标签里软合并**,再提供一个内嵌子筛选把动画剥离出去。
 
-1. **Co-produced shows** — e.g. *Neon Genesis Evangelion*, *Attack on
-   Titan*, *Cyberpunk: Edgerunners*. TMDB has a "tv" entry; AniList
-   has a better entry (correct episode count, accurate broadcast
-   order, staff).
-2. **Adaptations aired on TV** — e.g. *Cowboy Bebop* (1998 TV) is on
-   TMDB; the *Knights of Sidonia* ONA is AniList only.
-3. **Mecha / tokusatsu** — Gundam, Kamen Rider, Ultraman. They have
-   Japanese-airdate first runs (AniList native) but TMDB entries
-   too.
-
-What's **not** overlapping:
-
-- Pure terrestrial TV dramas (Breaking Bad, Severance) — TMDB only.
-- Pure ONA / OVA / OAD anime without a TV broadcast — AniList only.
-- Light-novel / webcomic adaptations that never aired (comics / manga
-  readers will land on the manga tab, not TV).
+理由:数据来源本身不同(TMDB vs AniList),合并进数据库会丢掉那些已经在用的字段(AniList staff、MAL 评分、首播季);但底部导航只是 UX 表层,用户关心的是"我接下来看什么",不会纠结来源分类。两个都映射到 TV 标签,既解决导航问题,又不破坏数据模型。
 
 ---
 
-## What users actually want
+## 实际会重叠的作品
 
-Surveying the four user-archetypes from the jrakt persona set:
+jrakt 现状下,同一部作品能以两种身份出现:
 
-| Persona | Behavior with anime overlap today |
-| --- | --- |
-| **Self-hosting power user** (jrakt's target) | Wants every title in one library. Doesn't care if it's "anime" or "TV." |
-| **Tertiary viewer** (watches 1–2 shows/week) | Wants recommendations that don't feel weird. *Cyberpunk: Edgerunners* should sit next to *Severance* in "TV" — both are 1-season sci-fi. |
-| **Anime-only collector** | Wants a clean list of anime, with MAL scores, season/year, AniList staff. Currently gets this on `?type=anime`. |
-| **TV-only viewer** | Doesn't want anime cluttering their "TV" tab. Expects the kind of content they'd find on Netflix's TV section. |
+1. **联合制作** —— 比如《新世纪福音战士》《进击的巨人》《赛博朋克:边缘行者》。TMDB 上有 `tv` 条目;AniList 那边的条目更准(集数、首播顺序、staff 完整)。
+2. **电视播出的改编** —— 比如 1998 版《星际牛仔》在 TMDB;《希德尼娅的骑士》ONA 只在 AniList。
+3. **机甲 / 特摄** —— 高达、假面骑士、Ultraman。AniList 是日本首播的真相源,但 TMDB 也都有。
 
-These are mutually exclusive. The fix is **not a default** — it's an
-explicit sub-filter inside the TV tab.
+**不重叠的部分:**
 
----
-
-## Three options on the table
-
-### Option 1: Merge completely (TV tab absorbs anime)
-
-- `?type=tv` shows both. `?type=anime` is hidden.
-- Schema: keeps `mediaType: "anime"` distinct — we just don't expose
-  it in the bottom nav.
-- **Cost**: Loses the user who *only* watches anime. Breaks a power
-  feature that already works.
-- **Gain**: Every other user gets a unified TV view.
-
-### Option 2: Keep separate, deduplicate at the source
-
-- Detect duplicates (TMDB id ↔ AniList id mapping) and pick one.
-  Promote the AniList rows to a "TV" view when they have a TMDB
-  equivalent, but keep the AniList source of truth.
-- **Cost**: Significant one-time mapping work. AniList → TMDB is
-  unreliable (no `id_mappings` API for TV ↔ anime specifically).
-- **Gain**: Cleaner data, no UI work needed.
-
-### Option 3: Soft merge in the TV tab, keep the Anime tab visible
-
-- TypeTabs stays as today (movie / tv / anime / manga / books /
-  games).
-- `?type=tv` shows both TV and anime rows.
-- A small inline sub-filter (`TV only` / `Anime only` / `Both`) on
-  the TV tab.
-- `?type=anime` is unchanged: still shows only anime.
-- **Cost**: One new query parameter; small UI work.
-- **Gain**: Best of both worlds. Anime-only users keep their clean
-  view. General users get the unified TV experience. We don't have
-  to solve the AniList↔TMDB mapping puzzle.
+- 纯陆 / 欧美剧 —— 《绝命毒师》《人生切割术》,TMDB only。
+- 没有电视首播的纯 ONA / OVA / OAD —— AniList only。
+- 轻小说 / 网漫改编但从未动画化的作品 —— 这种会落到 manga tab,不是 TV。
 
 ---
 
-## Why Option 3 wins
+## 用户实际想看什么
 
-1. **No data loss.** The `mediaType` discriminator stays. AniList
-   metadata (MAL scores, broadcast season, JP/EN titles, OP/ED
-   metadata) keeps shipping with the row.
-2. **Persona coverage.** Power users get the clean anime tab.
-   Casual users get the unified TV tab. Default to "Both" with an
-   "Anime only" toggle for the rare case where the user wants to
-   peel anime off.
-3. **Reuses the existing unify work.** `getUnifiedFeed` already
-   joins anime_episode rows. We just need to allow the unified
-   feed to optionally include `anime_episode` when `mediaType =
-   "tv"` is selected.
-4. **Map-aware.** The bottom nav already silently inherits the
-   user's `jrakt:type` cookie. If they last picked "anime" they
-   land on the anime tab; if they last picked "tv" they land on
-   the merged TV tab. No breakage.
+从 jrakt 的四类典型用户看:
 
-The historical cost of pulling off Option 3 is **a single line in
-`getUnifiedFeed`**: add `anime_episode` to the `include` set when
-`mediaType === "tv"` AND a `?only` parameter doesn't exclude it.
+| 用户 | 对动画重叠的当前行为 |
+|---|---|
+| **自托管硬核玩家**(jrakt 目标用户) | 想在同一个库里看到所有作品。不在意"动画"还是"电视"。 |
+| **轻度观众**(每周一两部) | 想要"看起来不别扭"的推荐。《赛博朋克:边缘行者》应该跟《人生切割术》摆在同一屏,它们都是单季科幻。 |
+| **纯动画收藏者** | 想要一份干净的动画清单,带 MAL 评分、季 / 年、AniList staff。今天在 `?type=anime` 上能拿到。 |
+| **只看剧** | 不希望动画污染自己的 "TV" 标签。期望的内容大致是 Netflix TV section 里那种。 |
+
+这四类需求互相矛盾。修复方案**不能是默认行为**,而必须是 TV 标签里的显式子筛选。
 
 ---
 
-## Sub-filter UX sketch
+## 桌上三选项
+
+### 选项 1:完全合并(TV 标签吞掉动画)
+
+- `?type=tv` 同时显示 TV 和动画。`?type=anime` 隐藏。
+- Schema:保留 `mediaType: "anime"`,只是底部导航不再暴露。
+- **代价**:丢失"只看动画"的用户。直接砍掉一个已经在用的强功能。
+- **收益**:其他所有用户都拿到统一 TV 视图。
+
+### 选项 2:保持分开,在源头去重
+
+- 检测重复(TMDB id ↔ AniList id 映射),挑一条留下。如果一行既有 TMDB 又有 AniList 等价物,就把动画那行提到 TV 视图,但 AniList 仍是真相源。
+- **代价**:一次性映射工作量很大。AniList → TMDB 的"TV ↔ 动画"映射 API 不存在,只能靠 title + 年份 + staff 模糊匹配,边角情况多。
+- **收益**:数据干净,UI 不用动。
+
+### 选项 3:TV 标签软合并,保留 Anime 标签
+
+- TypeTabs 维持今天的样子(电影 / TV / 动画 / 漫画 / 图书 / 游戏)。
+- `?type=tv` 同时显示 TV 和动画。
+- TV 标签里挂一个内嵌子筛选:`仅 TV` / `仅动画` / `全部`。
+- `?type=anime` 行为不变:仍只显示动画。
+- **代价**:一个新增查询参数;少量 UI。
+- **收益**:两全。纯动画用户保留干净视图,大众用户拿到合并 TV 视图。我们不必硬解 AniList ↔ TMDB 映射的难题。
+
+---
+
+## 为什么选项 3 赢
+
+1. **不丢数据** —— `mediaType` discriminator 保持原样。AniList 那边的元数据(MAL 评分、首播季、日 / 英标题、片头片尾)继续随行。
+2. **覆盖全 persona** —— 硬核用户拿干净的动画 tab;休闲用户拿合并 TV tab。默认 "全部",动画 tab 上挂个 "仅动画" 开关满足少数剥离动画的需求。
+3. **复用现有的 unify 链路** —— `getUnifiedFeed` 已经把 `anime_episode` 合并进来了。我们只需在 `mediaType === "tv"` 时让 anime 行也进入结果集。
+4. **跟随 cookie 导航** —— 底部导航已经会读取 `jrakt:type` cookie 沿用上次选择。用户上次挑的 "anime" 就落 anime tab;上次挑的 "tv" 就落合并 TV tab。不破任何东西。
+
+选项 3 的实现代价**一句话**:在 `getUnifiedFeed` 里加一个开关 —— `mediaType === "tv"` 时把 `anime_episode` 也纳入候选。
+
+---
+
+## 子筛选 UX 草图
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ TV                                  [TV only | Anime | Both]│
+│ TV                                  [仅 TV | 仅动画 | 全部] │
 ├─────────────────────────────────────────────────────────────┤
-│ Continue Watching                                            │
-│  ▶ Severance S2E3  (24m left)                                │
-│  ▶ Cyberpunk: Edgerunners S1E5  (8m left)                    │
-│  ▶ The Bear S4E1  (3m left)                                  │
+│ 继续观看                                                    │
+│  ▶ Severance S2E3  (剩余 24 分钟)                            │
+│  ▶ 赛博朋克:边缘行者 S1E5  (剩余 8 分钟)                       │
+│  ▶ The Bear S4E1  (剩余 3 分钟)                              │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- Default: **Both**. This matches the user expectation that the TV
-  tab is "everything I watch on a screen."
-- "Anime only" reverse-hides TV rows in the same tab. Distinct from
-  the separate Anime tab — it's a sub-filter, not a tab.
-- Sticky via the cookie / URL `?only=` param so it survives nav.
+- 默认:**全部**。这符合"TV 标签 = 我在屏幕上看的所有东西"的常识。
+- "仅动画" 把 TV 行从同一标签里反向隐藏。它和独立 Anime tab 是两回事 —— 它是子筛选,不是 tab。
+- 状态跟着 cookie / URL `?only=` 参数走,跨导航不丢。
 
 ---
 
-## False starts we should NOT pursue
+## 别去碰的岔路
 
-- **Mapping TMDB↔AniList ids at the DB level.** Too much edge work,
-  low payoff. The source-of-truth fields (MAL score, JP staff)
-  live on the AniList row already; the user can see them on the
-  anime tab.
-- **Hiding the Anime tab entirely.** Breaks the anime-only persona.
-- **Defaulting new accounts to "anime only off."** This is a
-  *cosmetic* preference, not a feature flag. Don't make the user
-  re-toggle it on every device.
-- **Per-user "I only watch X" preference.** Powerful but premature.
-  The Type tab system already does this with `jrakt:type` cookie.
+- **DB 层做 TMDB ↔ AniList id 映射** —— 边角工作量大、收益小。AniList 那边的真相字段(MAL 评分、日方 staff)已经随行;用户在动画 tab 能看到。
+- **直接干掉 Anime tab** —— 砍掉纯动画 persona 的功能。
+- **默认对新账号关掉动画** —— 这是审美偏好,不是功能开关。别让用户在每台设备上都重新点。
+- **"我只玩 X" 这种 per-user 偏好** —— 功能太强,时机太早。Type tab + `jrakt:type` cookie 已经在做这件事了。
 
 ---
 
-## Implementation outline (when we pick this up)
+## 实现大纲(我们真要做的时候)
 
-Two files, no new schema:
+两个文件,不动 schema:
 
-1. `src/lib/feed.ts` — `getUnifiedFeed` accepts an optional
-   `includeAnimeInTv: boolean` (or a `mediaTypeHint` enum). When
-   set, the function's `wantAnime` flag also follows `mediaType
-   === "tv"`.
-2. `src/app/(app)/tv/page.tsx` (or `/shows/page.tsx`) — reads
-   `?only=` from `searchParams`, passes the flag into the feed
-   call, and renders the 3-button sub-filter.
-3. `src/components/nav/type-tabs.tsx` — no change. The TV tab
-   stays pinned; the new sub-filter is a per-page element.
+1. `src/lib/feed.ts` —— `getUnifiedFeed` 加一个可选参数 `includeAnimeInTv: boolean`(或者一个 `mediaTypeHint` 枚举)。打开后,函数里的 `wantAnime` 标志位同时响应 `mediaType === "tv"`。
+2. `src/app/(app)/tv/page.tsx`(或 `/shows/page.tsx`)—— 读 `?only=` 参数,把开关传给 feed 调用,渲染 3 按钮子筛选。
+3. `src/components/nav/type-tabs.tsx` —— 不动。TV tab 保留原位,新子筛选是每个页面自己的事。
 
-i18n: 3 new keys in `home` / `tv` dictionary — `subFilterAll`,
-`subFilterTvOnly`, `subFilterAnimeOnly`. Both languages.
+i18n:`home` / `tv` 字典里加 3 个 key —— `subFilterAll`、`subFilterTvOnly`、`subFilterAnimeOnly`。中英文两套。
 
-That's a future PR. This doc is the conversation artifact.
+那都是未来 PR。本文只是讨论存档。
 
 ---
 
-## Open questions for the user
+## 给用户留的三个 open question
 
-1. Default sub-filter state for **new users**: "Both" or "TV only"?
-   "Both" matches the casual viewer; "TV only" matches the brand
-   promise ("TV" = traditional TV first).
-2. Should the Anime tab stay in the bottom nav, or collapse into a
-   "?only=anime" sub-filter inside TV? Collapse saves a slot;
-   keeping it gives the anime-only persona a one-click entry.
-3. If we keep the Anime tab, do we still render its row of credits
-   / AniList staff? (today: yes.) Or do we redirect `/anime` to
-   `/tv?only=anime`?
+1. **新用户的默认子筛选状态**:"全部" 还是 "仅 TV"?"全部" 偏休闲; "仅 TV" 偏品牌承诺("TV" 首先是传统电视)。
+2. **Anime tab 在底部导航里保留还是折叠成"TV tab 里的 ?only=anime"子筛选?** 折叠能省一个 slot;保留给纯动画 persona 一个一键入口。
+3. **如果保留 Anime tab,要不要还在它里面渲染 AniList staff 那一行?**(今天:会。)还是直接 `/anime` 重定向到 `/tv?only=anime`?
 
-These are the three calls to make before we write the UI. We don't
-need to make them now — this PR is the analysis only.
+这三个问题没拍板之前别动 UI。本文是讨论存档,不是交付清单。
