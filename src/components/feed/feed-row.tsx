@@ -10,10 +10,9 @@ import {
   Star,
   type LucideIcon,
 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
 import { enUS, zhCN } from "date-fns/locale";
 import type { FeedItem, MediaKind } from "@/lib/feed";
-import { tmdbImage } from "@/lib/utils";
+import { formatRelativeLocalDay, tmdbImage } from "@/lib/utils";
 
 const TYPE_ICON: Record<MediaKind, LucideIcon> = {
   movie: Film,
@@ -119,9 +118,9 @@ export function FeedRow({
           </span>
         )}
         <span>
-          {formatDistanceToNow(item.at, {
-            addSuffix: true,
-            locale: DATE_FNS_LOCALES[locale] ?? enUS,
+          {formatRelativeLocalDay(item.at, {
+            locale,
+            dateFnsLocale: DATE_FNS_LOCALES[locale] ?? enUS,
           })}
         </span>
       </div>

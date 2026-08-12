@@ -1,5 +1,10 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import {
+  differenceInCalendarDays,
+  formatDistanceToNow,
+  type Locale as DateFnsLocale,
+} from "date-fns";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -40,6 +45,41 @@ export function parseLocalDateKey(key: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
   if (!m) return new Date(NaN);
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+/**
+ * Relative label for a watch/activity timestamp, aligned to *local calendar
+ * days* (same basis as `localDateKey`).
+ *
+ * `date-fns` `formatDistanceToNow` rounds by elapsed hours, so two watches on
+ * the same local day (e.g. local midnight vs 22:32) can render as
+ * "3 days ago" and "4 days ago". History / feed rows should agree with the
+ * calendar day the user picked.
+ *
+ * Same calendar day still uses hour/minute distance ("3 hours ago").
+ */
+export function formatRelativeLocalDay(
+  date: Date,
+  opts: {
+    locale?: string;
+    now?: Date;
+    /** Optional date-fns locale for same-day hour/minute phrasing. */
+    dateFnsLocale?: DateFnsLocale;
+  } = {}
+): string {
+  const now = opts.now ?? new Date();
+  const days = differenceInCalendarDays(now, date);
+  if (days <= 0) {
+    return formatDistanceToNow(date, {
+      addSuffix: true,
+      locale: opts.dateFnsLocale,
+    });
+  }
+  const lang = opts.locale ?? "en";
+  if (lang === "zh") {
+    return days === 1 ? "1 天前" : `${days} 天前`;
+  }
+  return days === 1 ? "1 day ago" : `${days} days ago`;
 }
 
 export type TmdbImageSize =
