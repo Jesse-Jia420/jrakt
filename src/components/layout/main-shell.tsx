@@ -35,7 +35,9 @@ export function MainShell({ children }: { children: React.ReactNode }) {
       className={cn(
         // min-w-0 + overflow-x-hidden: keep wide children (poster rows,
         // auto-sized grid cards) from expanding the page past the viewport.
-        "container min-w-0 max-w-full overflow-x-hidden py-6",
+        // pt-0: TypeTabs / page titles sit flush under the sticky header —
+        // py-6 left a large empty band above every hub page.
+        "container min-w-0 max-w-full overflow-x-hidden pt-0",
         // Mobile: clear the bottom tab bar (≈82px) + the floating search
         // bar (≈44px stacked). pb-[150px] covers iPhone with safe-area.
         "pb-[150px]",
@@ -43,8 +45,8 @@ export function MainShell({ children }: { children: React.ReactNode }) {
         // search bar sits flush against the safe area. Reduce pb to
         // 80px so content can scroll closer to the dock.
         isSearchActive && "pb-20",
-        // Desktop: small buffer. Bottom tabs are hidden at md+, search bar
-        // floats bottom-right.
+        // Desktop: small bottom buffer. Bottom tabs are hidden at md+,
+        // search bar floats bottom-right.
         "md:pb-6"
       )}
     >

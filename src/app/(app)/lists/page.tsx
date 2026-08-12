@@ -182,7 +182,7 @@ export default async function ListsIndexPage({
         </div>
       </header>
 
-      <div className="min-w-0 rounded-md bg-background/85 py-1 backdrop-blur">
+      <div className="min-w-0 py-0">
         <TypeTabs basePath="/lists" active={filterType} />
       </div>
 
