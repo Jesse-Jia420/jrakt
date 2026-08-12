@@ -1084,3 +1084,156 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
   entries.sort((a, b) => b.lastAt.getTime() - a.lastAt.getTime());
   return entries.slice(0, limit);
 }
+
+// --- Unified anticipated / want list --------------------------------------
+
+export interface AnticipatedEntry {
+  mediaItemId: string;
+  mediaType: MediaKind;
+  source: MediaSource;
+  sourceId: string;
+  tmdbId?: number;
+  title: string;
+  posterPath: string | null;
+  /** When the item was added to the want shelf. */
+  addedAt: Date;
+}
+
+const ANTICIPATED_MEDIA_SELECT = {
+  id: true,
+  source: true,
+  sourceId: true,
+  tmdbId: true,
+  mediaType: true,
+  title: true,
+  posterPath: true,
+} as const;
+
+const ANTICIPATED_KINDS = new Set<string>([
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+]);
+
+/**
+ * Returns a unified "期待" / anticipated shelf across types:
+ *   - Default-list (watchlist) entries for all six media kinds
+ *   - BookProgress / GameProgress rows with `status = "want"`
+ *
+ * Excludes items that have moved on (completed/playing games,
+ * finished/reading books, movies already watched or in progress).
+ * Sorted by most recently added.
+ */
+export async function getUnifiedAnticipated(
+  userId: string,
+  limit = 30
+): Promise<AnticipatedEntry[]> {
+  const [
+    listEntries,
+    bookWants,
+    gameWants,
+    blockedGames,
+    blockedBooks,
+    engagedMovies,
+    inProgressShows,
+  ] = await Promise.all([
+    prisma.listEntry.findMany({
+      where: { customList: { userId, isDefault: true } },
+      orderBy: { addedAt: "desc" },
+      take: Math.max(limit * 4, 60),
+      include: { mediaItem: { select: ANTICIPATED_MEDIA_SELECT } },
+    }),
+    prisma.bookProgress.findMany({
+      where: { userId, status: "want" },
+      orderBy: { updatedAt: "desc" },
+      include: { mediaItem: { select: ANTICIPATED_MEDIA_SELECT } },
+    }),
+    prisma.gameProgress.findMany({
+      where: { userId, status: "want" },
+      orderBy: { updatedAt: "desc" },
+      include: { mediaItem: { select: ANTICIPATED_MEDIA_SELECT } },
+    }),
+    prisma.gameProgress.findMany({
+      where: {
+        userId,
+        status: { in: ["completed", "playing", "dropped"] },
+      },
+      select: { mediaItemId: true },
+    }),
+    prisma.bookProgress.findMany({
+      where: {
+        userId,
+        status: { in: ["finished", "reading", "dnf"] },
+      },
+      select: { mediaItemId: true },
+    }),
+    prisma.watchHistory.findMany({
+      where: {
+        userId,
+        status: { in: ["completed", "watching", "paused"] },
+        mediaItem: { mediaType: "movie" },
+      },
+      select: { mediaItemId: true },
+    }),
+    // Shows already in Continue (any watched episode) shouldn't also sit in 期待.
+    prisma.episodeProgress.findMany({
+      where: { userId },
+      distinct: ["mediaItemId"],
+      select: { mediaItemId: true },
+    }),
+  ]);
+
+  const blocked = new Set<string>([
+    ...blockedGames.map((r) => r.mediaItemId),
+    ...blockedBooks.map((r) => r.mediaItemId),
+    ...engagedMovies.map((r) => r.mediaItemId),
+    ...inProgressShows.map((r) => r.mediaItemId),
+  ]);
+
+  const byId = new Map<string, AnticipatedEntry>();
+
+  const push = (
+    media: {
+      id: string;
+      source: string | null;
+      sourceId: string | null;
+      tmdbId: number;
+      mediaType: string;
+      title: string;
+      posterPath: string | null;
+    },
+    addedAt: Date
+  ) => {
+    if (!ANTICIPATED_KINDS.has(media.mediaType)) return;
+    if (blocked.has(media.id)) return;
+    const existing = byId.get(media.id);
+    if (existing && existing.addedAt.getTime() >= addedAt.getTime()) return;
+    byId.set(media.id, {
+      mediaItemId: media.id,
+      mediaType: media.mediaType as MediaKind,
+      source: (media.source as MediaSource) ?? "tmdb",
+      sourceId: media.sourceId ?? String(media.tmdbId),
+      tmdbId: media.tmdbId,
+      title: media.title,
+      posterPath: media.posterPath,
+      addedAt,
+    });
+  };
+
+  for (const r of listEntries) {
+    push(r.mediaItem, r.addedAt);
+  }
+  for (const r of bookWants) {
+    push(r.mediaItem, r.updatedAt);
+  }
+  for (const r of gameWants) {
+    push(r.mediaItem, r.updatedAt);
+  }
+
+  return Array.from(byId.values())
+    .sort((a, b) => b.addedAt.getTime() - a.addedAt.getTime())
+    .slice(0, limit);
+}

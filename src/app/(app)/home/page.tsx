@@ -9,7 +9,7 @@ import {
   type PosterCardData,
 } from "@/components/poster/poster-card";
 import { DirectorCompletionRowView } from "@/components/home/director-completion-row";
-import { getUnifiedFeed, getUnifiedUpNext } from "@/lib/feed";
+import { getUnifiedFeed, getUnifiedUpNext, getUnifiedAnticipated } from "@/lib/feed";
 import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { getDirectorCompletions } from "@/lib/director-completion";
 import { backfillUserMovieCredits } from "@/lib/completion";
@@ -81,9 +81,10 @@ export default async function HomePage({
     });
   }
 
-  const [upNextRaw, feedRaw, recsRaw, directorRowsRaw, topRatingsRaw, historyForStats, ratingsForStats] = await Promise.all([
+  const [upNextRaw, feedRaw, anticipatedRaw, recsRaw, directorRowsRaw, topRatingsRaw, historyForStats, ratingsForStats] = await Promise.all([
     getUnifiedUpNext(session.user.id, 30),
     getUnifiedFeed(session.user.id, { limit: 30 }),
+    getUnifiedAnticipated(session.user.id, 30),
     getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
     directorCompletionEnabled
       ? getDirectorCompletions(session.user.id, 20).catch(() => [])
@@ -145,6 +146,11 @@ export default async function HomePage({
       if (!f) return false;
       return filterType(f.mediaType);
     })
+    .slice(0, 12);
+
+  // --- Anticipated / want row (watchlist + status=want) ---
+  const anticipatedItems = anticipatedRaw
+    .filter((it) => filterType(it.mediaType))
     .slice(0, 12);
 
   // --- Recommended row (DiscoverItem is always movie; we cap to 10) ---
@@ -209,6 +215,34 @@ export default async function HomePage({
                 className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
               >
                 {renderFeed(f)}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="min-w-0">
+        <header className="mb-3 flex items-end justify-between">
+          <h2 className="font-serif text-2xl">{t("anticipated")}</h2>
+          <Link
+            href="/lists"
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            {t("viewAll")} →
+          </Link>
+        </header>
+        {anticipatedItems.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+            {t("emptyAnticipated")}
+          </div>
+        ) : (
+          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
+            {anticipatedItems.map((it) => (
+              <div
+                key={`want-${it.mediaItemId}`}
+                className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+              >
+                {renderAnticipated(it)}
               </div>
             ))}
           </div>
@@ -435,6 +469,16 @@ function renderFeed(f: {
       </div>
     </Link>
   );
+}
+
+function renderAnticipated(it: {
+  mediaType: MediaKind;
+  sourceId: string;
+  tmdbId?: number;
+  title: string;
+  posterPath: string | null;
+}) {
+  return renderFeed(it);
 }
 
 function feedItemToMedia(f: any): {

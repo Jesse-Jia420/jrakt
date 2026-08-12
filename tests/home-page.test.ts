@@ -18,7 +18,21 @@ describe("/home page", () => {
     );
     expect(src).toMatch(/continueWatching/);
     expect(src).toMatch(/recentlyWatched/);
+    expect(src).toMatch(/anticipated/);
     expect(src).toMatch(/recommended/);
+  });
+
+  it("places Anticipated between Recently and Completion", async () => {
+    const src = await readFile(
+      path.join(process.cwd(), "src/app/(app)/home/page.tsx"),
+      "utf8"
+    );
+    const recent = src.indexOf('t("recentlyWatched")');
+    const anticipated = src.indexOf('t("anticipated")');
+    const completion = src.indexOf('t("completion")');
+    expect(recent).toBeGreaterThan(-1);
+    expect(anticipated).toBeGreaterThan(recent);
+    expect(completion).toBeGreaterThan(anticipated);
   });
 
   it("uses TypeTabs as the sub-nav filter", async () => {
