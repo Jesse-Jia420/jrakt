@@ -23,6 +23,7 @@ import { GripVertical, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { moveListEntry, removeListEntry } from "@/app/(app)/lists/actions";
+import { tmdbImage } from "@/lib/utils";
 
 // Toast notifications are intentionally omitted here: the shared `useToast`
 // hook throws when called outside a mounted <Toaster />, which is a separate
@@ -181,11 +182,7 @@ function SortableRow({
 
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={
-          entry.mediaItem.posterPath
-            ? `https://image.tmdb.org/t/p/w92${entry.mediaItem.posterPath}`
-            : ""
-        }
+        src={tmdbImage(entry.mediaItem.posterPath, "w92") ?? ""}
         alt=""
         className="h-16 w-11 shrink-0 rounded object-cover ring-1 ring-white/5"
       />
