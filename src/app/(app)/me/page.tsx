@@ -51,6 +51,12 @@ export default async function MePage() {
 
   const cards: CardSpec[] = [
     {
+      href: "/settings/account",
+      icon: ShieldAlert,
+      label: t("sections.account"),
+      body: t("accountBody"),
+    },
+    {
       href: "/calendar",
       icon: CalendarDays,
       label: t("sections.calendar"),
@@ -67,12 +73,6 @@ export default async function MePage() {
       icon: Settings,
       label: t("sections.settings"),
       body: t("settingsBody"),
-    },
-    {
-      href: "/settings/account",
-      icon: ShieldAlert,
-      label: t("sections.account"),
-      body: t("accountBody"),
     },
     {
       href: "/settings/widget",

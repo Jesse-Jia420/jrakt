@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Database, Tv, LockKeyhole, Link2, Webhook, Plug, Bell, Radio, Film, Settings2, Smartphone } from "lucide-react";
+import { Database, Tv, Link2, Webhook, Plug, Bell, Radio, Film, Settings2, Smartphone } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { revokeSyncToken, updateDefaultMediaType, updateWatchCountry } from "./a
 import { TokenForm } from "./token-form";
 import { SyncTokenStorage } from "./sync-token-storage";
 import { LinkedAccountsForm } from "./linked-accounts-form";
-import { ChangePasswordForm } from "./change-password-form";
 import { ResendVerificationButton } from "./resend-verification-button";
 import { DefaultListPerKindSection } from "./default-list-per-kind";
 import { defaultListName } from "@/lib/default-lists";
@@ -186,14 +185,6 @@ export default async function SettingsPage() {
           hasPassword={hasPassword}
           providers={providers}
         />
-      </section>
-
-      <section className="rounded-lg border border-border bg-card p-6">
-        <div className="flex items-center gap-2">
-          <LockKeyhole className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-serif text-2xl">{tAuth("changePassword")}</h2>
-        </div>
-        <ChangePasswordForm hasExistingPassword={hasPassword} />
       </section>
 
       <section className="rounded-lg border border-border bg-card p-6">

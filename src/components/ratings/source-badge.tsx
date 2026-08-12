@@ -2,250 +2,333 @@ import { Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Source-aware rating pills.
+ * Source-aware rating chips — icon + score, no letter labels.
  *
- * Each badge is a small rounded pill that pairs a colored source label
- * (TMDB blue / IMDb gold / RT red / Douban green) with the numeric
- * score. They're used in three places:
- *
- *   - PosterCard / TrendingCard — bottom-of-card pill row, "sm" size.
- *   - RatingPills — the detail-page community-score row, "md" size.
- *
- * Why distinct per-source colors:
- *   The card row historically rendered all three as near-identical
- *   mono-font number chips, which made them visually interchangeable
- *   with the user's personal Star score (Top 100 row). Coloring the
- *   source label fixes that — TMDB/IMDb/RT/豆瓣 each get their own
- *   hue, and Personal uses a golden Star icon that's clearly different
- *   from the label-only network badges.
- *
- * Pass `value` as either a number (formatted with `.toFixed(1)`) or a
- * pre-formatted string (e.g. "92%" from OMDB Rotten Tomatoes).
+ * Brand cues (color + glyph) replace TMDB / IMDb / RT text so a single
+ * row of chips stays readable when overlaid on a poster cover.
  */
 
 type BadgeSize = "sm" | "md";
 
-const SIZE_CLASS: Record<BadgeSize, string> = {
-  // Card-row pill: ~16 px tall, 10 px text.
-  sm: "px-1.5 py-0.5 text-[10px]",
-  // Detail-page pill: ~24 px tall, 12 px text — matches the
-  // pre-existing RatingPills sizing on /movies/[id] and /shows/[id].
-  md: "px-3 py-1 text-xs",
+const SIZE_CLASS: Record<BadgeSize, { chip: string; icon: string; text: string }> = {
+  sm: { chip: "gap-0.5 px-1 py-0.5 text-[10px]", icon: "h-3 w-3", text: "text-[10px]" },
+  md: { chip: "gap-1 px-1.5 py-1 text-xs", icon: "h-3.5 w-3.5", text: "text-xs" },
 };
 
 interface BadgeProps {
-  /** Numeric score, formatted to one decimal. Ignored when `value` is set. */
   score?: number | null;
-  /** Pre-formatted value (e.g. "92%"). Wins over `score` when both are set. */
   value?: string | null;
   size?: BadgeSize;
   className?: string;
-  /** Tooltip / aria-label override (otherwise we use the source name). */
   title?: string;
+  /** Darker chip for poster overlays (default true for visual contrast). */
+  onPoster?: boolean;
 }
 
 function formatScore(score: number): string {
   return score.toFixed(1);
 }
 
-function PillShell({
-  label,
-  body,
-  bg,
-  ring,
-  text,
-  valueText,
+function Chip({
+  title,
   size,
   className,
-  title,
+  onPoster,
+  children,
 }: {
-  label: string;
-  body: React.ReactNode;
-  bg: string;
-  ring: string;
-  text: string;
-  valueText: string;
+  title: string;
   size: BadgeSize;
   className?: string;
-  title?: string;
+  onPoster?: boolean;
+  children: React.ReactNode;
 }) {
   return (
     <span
-      title={title ?? label}
+      title={title}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full ring-1 ring-inset font-medium",
-        bg,
-        ring,
-        SIZE_CLASS[size],
+        "inline-flex max-w-full items-center rounded-md font-medium backdrop-blur-[2px]",
+        onPoster
+          ? "bg-black/70 text-white shadow-sm ring-1 ring-white/10"
+          : "ring-1 ring-inset",
+        SIZE_CLASS[size].chip,
         className
       )}
     >
-      <span
-        className={cn(
-          "font-semibold uppercase tracking-widest",
-          size === "sm" ? "text-[9px]" : "text-[10px]",
-          text
-        )}
-      >
-        {label}
-      </span>
-      <span className={cn("font-mono", text)}>{body}</span>
-      {valueText}
+      {children}
     </span>
   );
 }
 
-/** TMDB community score (0–10). Blue label. */
-export function TmdbBadge({ score, value, size = "sm", className, title }: BadgeProps) {
+/** TMDB mark — cyan film clapper glyph. */
+function TmdbIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <rect x="2" y="5" width="20" height="14" rx="2" fill="#01b4e4" />
+      <path
+        d="M6 5l2 3H6L4 5h2zm5 0l2 3h-2l-2-3h2zm5 0l2 3h-2l-2-3h2z"
+        fill="#0d253f"
+      />
+      <circle cx="12" cy="13" r="3.2" fill="#90cea1" />
+    </svg>
+  );
+}
+
+/** IMDb yellow badge. */
+function ImdbIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 16" className={className} aria-hidden>
+      <rect width="32" height="16" rx="2" fill="#f5c518" />
+      <text
+        x="16"
+        y="12"
+        textAnchor="middle"
+        fontSize="9"
+        fontWeight="800"
+        fontFamily="Arial Black, Helvetica, sans-serif"
+        fill="#000"
+      >
+        IMDb
+      </text>
+    </svg>
+  );
+}
+
+/** Rotten Tomatoes tomato. */
+function TomatoIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <path
+        d="M12 4c1.2 0 2.2.4 3 .9-.2-1 .3-2.2 1.2-2.9-.2 1.4.4 2.6 1.5 3.1C19.2 6.2 21 8.7 21 12c0 5-4 8-9 8s-9-3-9-8c0-3.3 1.8-5.8 3.3-6.9 1.1-.5 1.7-1.7 1.5-3.1.9.7 1.4 1.9 1.2 2.9.8-.5 1.8-.9 3-.9z"
+        fill="#fa320a"
+      />
+      <path
+        d="M12 4c.6 1.2.4 2.4 0 3.2-.4-.8-.6-2 0-3.2z"
+        fill="#0a0"
+        opacity="0.85"
+      />
+      <ellipse cx="12" cy="13.5" rx="5.5" ry="5" fill="#fa320a" />
+      <ellipse cx="10" cy="12" rx="1.2" ry="1.6" fill="#ff6a4a" opacity="0.55" />
+    </svg>
+  );
+}
+
+/** Douban green mark. */
+function DoubanIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <rect x="3" y="3" width="18" height="18" rx="3" fill="#2ab770" />
+      <path
+        d="M7 8h10v1.6H7V8zm1.2 3.2h7.6v5.2H15v-1.4h-6v1.4H8.2v-5.2zm1.6 1.4v1.2h4.4v-1.2H9.8z"
+        fill="#fff"
+      />
+    </svg>
+  );
+}
+
+/** TMDB community score (0–10). */
+export function TmdbBadge({
+  score,
+  value,
+  size = "sm",
+  className,
+  title,
+  onPoster = false,
+}: BadgeProps) {
   const display = value ?? (score != null ? formatScore(score) : null);
   if (display == null) return null;
+  const s = SIZE_CLASS[size];
   return (
-    <PillShell
-      label="TMDB"
-      body={display}
-      bg="bg-sky-500/15 dark:bg-sky-400/15"
-      ring="ring-sky-500/30 dark:ring-sky-400/30"
-      text="text-sky-700 dark:text-sky-300"
-      valueText=""
+    <Chip
+      title={title ?? "TMDB"}
       size={size}
-      className={className}
-      title={title}
-    />
+      onPoster={onPoster}
+      className={cn(!onPoster && "bg-sky-500/15 ring-sky-500/30 text-sky-700 dark:text-sky-300", className)}
+    >
+      <TmdbIcon className={cn(s.icon, "flex-none")} />
+      <span className={cn("font-mono tabular-nums", s.text)}>{display}</span>
+    </Chip>
   );
 }
 
-/** IMDb community score (e.g. "8.8"). Gold/amber label. */
-export function ImdbBadge({ value, score, size = "sm", className, title }: BadgeProps) {
+/** IMDb community score (e.g. "8.8"). */
+export function ImdbBadge({
+  value,
+  score,
+  size = "sm",
+  className,
+  title,
+  onPoster = false,
+}: BadgeProps) {
   const display = value ?? (score != null ? formatScore(score) : null);
   if (!display) return null;
+  const s = SIZE_CLASS[size];
   return (
-    <PillShell
-      label="IMDb"
-      body={display}
-      bg="bg-amber-500/15 dark:bg-amber-400/15"
-      ring="ring-amber-500/30 dark:ring-amber-400/30"
-      text="text-amber-700 dark:text-amber-300"
-      valueText=""
-      size={size}
-      className={className}
+    <Chip
       title={title ?? "IMDb"}
-    />
+      size={size}
+      onPoster={onPoster}
+      className={cn(!onPoster && "bg-amber-500/15 ring-amber-500/30 text-amber-800 dark:text-amber-300", className)}
+    >
+      <ImdbIcon className={cn(size === "sm" ? "h-3 w-6" : "h-3.5 w-7", "flex-none")} />
+      <span className={cn("font-mono tabular-nums", s.text)}>{display}</span>
+    </Chip>
   );
 }
 
-/** Rotten Tomatoes score (e.g. "92%"). Red label. */
-export function RottenTomatoesBadge({ value, score, size = "sm", className, title }: BadgeProps) {
+/** Rotten Tomatoes score (e.g. "92%"). */
+export function RottenTomatoesBadge({
+  value,
+  score,
+  size = "sm",
+  className,
+  title,
+  onPoster = false,
+}: BadgeProps) {
   const display = value ?? (score != null ? formatScore(score) : null);
   if (!display) return null;
+  const s = SIZE_CLASS[size];
   return (
-    <PillShell
-      label="RT"
-      body={display}
-      bg="bg-red-500/15 dark:bg-red-400/15"
-      ring="ring-red-500/30 dark:ring-red-400/30"
-      text="text-red-700 dark:text-red-300"
-      valueText=""
-      size={size}
-      className={className}
+    <Chip
       title={title ?? "Rotten Tomatoes"}
-    />
+      size={size}
+      onPoster={onPoster}
+      className={cn(!onPoster && "bg-red-500/15 ring-red-500/30 text-red-700 dark:text-red-300", className)}
+    >
+      <TomatoIcon className={cn(s.icon, "flex-none")} />
+      <span className={cn("font-mono tabular-nums", s.text)}>{display}</span>
+    </Chip>
   );
 }
 
 /**
- * 豆瓣 (Douban). Always shown as a search-by-title link rather than a
- * score, because Douban's anti-scraping posture makes a live rating
- * fetch unreliable — see RatingPills for the original rationale.
+ * 豆瓣 (Douban) — search-by-title link (no live score fetch).
  */
 export function DoubanBadge({
   title,
   href,
   size = "md",
   className,
-  label = "豆瓣",
+  onPoster = false,
 }: {
   title: string;
   href: string;
   size?: BadgeSize;
   className?: string;
-  label?: string;
+  onPoster?: boolean;
 }) {
+  const s = SIZE_CLASS[size];
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
+      title={`Open 豆瓣 search for "${title}"`}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full ring-1 ring-inset font-medium transition",
-        "bg-green-500/15 dark:bg-green-400/15",
-        "ring-green-500/30 dark:ring-green-400/30",
-        "text-green-700 dark:text-green-300",
-        "hover:bg-green-500/25 dark:hover:bg-green-400/25",
-        SIZE_CLASS[size],
+        "inline-flex items-center rounded-md font-medium transition",
+        onPoster
+          ? "bg-black/70 text-white shadow-sm ring-1 ring-white/10 hover:bg-black/80"
+          : "bg-green-500/15 ring-1 ring-inset ring-green-500/30 text-green-700 hover:bg-green-500/25 dark:text-green-300",
+        SIZE_CLASS[size].chip,
         className
       )}
-      title={`Open 豆瓣 search for "${title}"`}
     >
-      <span
-        className={cn(
-          "font-semibold uppercase tracking-widest",
-          size === "sm" ? "text-[9px]" : "text-[10px]"
-        )}
-      >
-        {label}
-      </span>
-      {size === "md" ? (
-        <span className="text-green-700/70 dark:text-green-400/70">search →</span>
-      ) : (
-        <span className="text-green-700/70 dark:text-green-400/70">→</span>
-      )}
+      <DoubanIcon className={cn(s.icon, "flex-none")} />
     </a>
   );
 }
 
-/**
- * Personal (user) rating pill — distinct from the network pills by
- * using a filled golden Star icon plus the user's 0–10 score. Used
- * by the Home Top-100 row, which shows the user's score as the
- * primary rating value (the underlying `rating` field on
- * `PosterCardData`).
- *
- * i18n note: the tooltip defaults to "My rating" / "我的评分" but
- * callers should pass an explicit `tooltip` so we localize via the
- * next-intl dict instead of hard-coding English/Chinese.
- */
+/** Personal (user) rating — golden Star. */
 export function PersonalRatingBadge({
   score,
   size = "sm",
   className,
   tooltip,
+  onPoster = false,
 }: {
   score: number;
   size?: BadgeSize;
   className?: string;
   tooltip?: string;
+  onPoster?: boolean;
 }) {
+  const s = SIZE_CLASS[size];
   return (
-    <span
+    <Chip
       title={tooltip ?? "My rating"}
+      size={size}
+      onPoster={onPoster}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full ring-1 ring-inset font-medium",
-        "bg-amber-400/15 dark:bg-amber-300/15",
-        "ring-amber-500/40 dark:ring-amber-300/40",
-        "text-amber-700 dark:text-amber-300",
-        SIZE_CLASS[size],
+        !onPoster &&
+          "bg-amber-400/15 ring-amber-500/40 text-amber-700 dark:text-amber-300",
         className
       )}
     >
-      <Star className={cn("fill-amber-500 text-amber-500 dark:fill-amber-300 dark:text-amber-300", size === "sm" ? "h-2.5 w-2.5" : "h-3 w-3")} />
-      <span className={cn("font-mono", size === "md" ? "text-xs" : "text-[10px]")}>
-        {score.toFixed(1)}
-      </span>
-      {size === "md" && (
-        <span className="font-semibold uppercase tracking-widest text-[10px] text-amber-700/70 dark:text-amber-300/70">
-          {tooltip ?? "Mine"}
-        </span>
+      <Star
+        className={cn(
+          "flex-none fill-amber-400 text-amber-400",
+          s.icon
+        )}
+      />
+      <span className={cn("font-mono tabular-nums", s.text)}>{score.toFixed(1)}</span>
+    </Chip>
+  );
+}
+
+/**
+ * One-row poster overlay for network / personal ratings.
+ * Renders at the bottom of a `relative` poster frame.
+ */
+export function PosterRatingOverlay({
+  tmdbScore,
+  imdbRating,
+  rottenTomatoes,
+  personalScore,
+  personalTooltip,
+  doubanHref,
+  doubanTitle,
+  size = "sm",
+  className,
+}: {
+  tmdbScore?: number | null;
+  imdbRating?: string | null;
+  rottenTomatoes?: string | null;
+  personalScore?: number | null;
+  personalTooltip?: string;
+  doubanHref?: string | null;
+  doubanTitle?: string;
+  size?: BadgeSize;
+  className?: string;
+}) {
+  const showPersonal = personalScore != null && personalScore > 0;
+  const showTmdb = !showPersonal && tmdbScore != null && tmdbScore > 0;
+  const showImdb = !!imdbRating && imdbRating !== "N/A";
+  const showRt = !!rottenTomatoes && rottenTomatoes !== "N/A";
+  const showDouban = !!doubanHref && !!doubanTitle;
+  if (!showPersonal && !showTmdb && !showImdb && !showRt && !showDouban) return null;
+
+  return (
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-black/80 via-black/40 to-transparent px-1.5 pb-1.5 pt-6",
+        className
       )}
-    </span>
+    >
+      <div className="pointer-events-auto flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
+        {showPersonal && (
+          <PersonalRatingBadge
+            score={personalScore!}
+            size={size}
+            tooltip={personalTooltip}
+            onPoster
+          />
+        )}
+        {showTmdb && <TmdbBadge score={tmdbScore} size={size} onPoster />}
+        {showImdb && <ImdbBadge value={imdbRating} size={size} onPoster />}
+        {showRt && <RottenTomatoesBadge value={rottenTomatoes} size={size} onPoster />}
+        {showDouban && (
+          <DoubanBadge title={doubanTitle!} href={doubanHref!} size={size} onPoster />
+        )}
+      </div>
+    </div>
   );
 }

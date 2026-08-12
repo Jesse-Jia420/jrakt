@@ -13,11 +13,7 @@ import {
 import { enUS, zhCN } from "date-fns/locale";
 import type { FeedItem, MediaKind } from "@/lib/feed";
 import { formatRelativeLocalDay, tmdbImage } from "@/lib/utils";
-import {
-  ImdbBadge,
-  RottenTomatoesBadge,
-  TmdbBadge,
-} from "@/components/ratings/source-badge";
+import { PosterRatingOverlay } from "@/components/ratings/source-badge";
 
 const TYPE_ICON: Record<MediaKind, LucideIcon> = {
   movie: Film,
@@ -101,9 +97,8 @@ export function FeedRow({
       ? tmdbImage(item.posterPath, "w185")
       : item.posterPath;
   // Only surface ratings for movie/tv — OMDb has no coverage for anime,
-  // manga, books, or games. Hide the pill column entirely when there's
-  // nothing meaningful to show.
-  const showRatingPills =
+  // manga, books, or games.
+  const showRatingOverlay =
     !!ratings &&
     (item.mediaType === "movie" || item.mediaType === "tv") &&
     (ratings.tmdbRating != null ||
@@ -123,6 +118,14 @@ export function FeedRow({
               unoptimized={item.source !== "tmdb"}
             />
           )}
+          {showRatingOverlay && (
+            <PosterRatingOverlay
+              tmdbScore={ratings?.tmdbRating}
+              imdbRating={ratings?.imdbRating}
+              rottenTomatoes={ratings?.rottenTomatoes}
+              className="px-0.5 pb-0.5 pt-4"
+            />
+          )}
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -135,19 +138,6 @@ export function FeedRow({
           <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
         </div>
       </Link>
-      {showRatingPills && (
-        <div className="hidden flex-none flex-wrap items-center justify-end gap-1.5 sm:flex">
-          {ratings?.tmdbRating != null && ratings.tmdbRating > 0 && (
-            <TmdbBadge score={ratings.tmdbRating} />
-          )}
-          {ratings?.imdbRating && ratings.imdbRating !== "N/A" && (
-            <ImdbBadge value={ratings.imdbRating} />
-          )}
-          {ratings?.rottenTomatoes && ratings.rottenTomatoes !== "N/A" && (
-            <RottenTomatoesBadge value={ratings.rottenTomatoes} />
-          )}
-        </div>
-      )}
       <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground">
         {item.kind === "rating" && (
           <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">

@@ -13,9 +13,7 @@ import { resolveActiveType } from "@/lib/active-type";
 import { CalendarClock, Tv, Gamepad2, BookOpen, BookText, Film, Sparkles, Check } from "lucide-react";
 import { enrichManyWithRatings } from "@/lib/ratings";
 import {
-  ImdbBadge,
-  RottenTomatoesBadge,
-  TmdbBadge,
+  PosterRatingOverlay,
 } from "@/components/ratings/source-badge";
 
 export const dynamic = "force-dynamic";
@@ -222,7 +220,7 @@ function Row({
 }) {
   const Icon = TYPE_ICONS[entry.mediaType as keyof typeof TYPE_ICONS] ?? Sparkles;
   const href = buildHref(entry);
-  const showRatingPills =
+  const showRatingOverlay =
     !!ratings &&
     (entry.mediaType === "movie" || entry.mediaType === "tv") &&
     ((ratings.tmdbRating ?? 0) > 0 ||
@@ -243,6 +241,14 @@ function Row({
               className="absolute inset-0 h-full w-full object-cover"
             />
           ) : null}
+          {showRatingOverlay && ratings && (
+            <PosterRatingOverlay
+              tmdbScore={ratings.tmdbRating}
+              imdbRating={ratings.imdbRating}
+              rottenTomatoes={ratings.rottenTomatoes}
+              className="px-0.5 pb-0.5 pt-3"
+            />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -259,19 +265,6 @@ function Row({
             <AvailabilityFlags availability={availability} />
           )}
         </div>
-        {showRatingPills && ratings && (
-          <div className="hidden flex-none flex-wrap items-center justify-end gap-1.5 sm:flex">
-            {ratings.tmdbRating != null && ratings.tmdbRating > 0 && (
-              <TmdbBadge score={ratings.tmdbRating} />
-            )}
-            {ratings.imdbRating && ratings.imdbRating !== "N/A" && (
-              <ImdbBadge value={ratings.imdbRating} />
-            )}
-            {ratings.rottenTomatoes && ratings.rottenTomatoes !== "N/A" && (
-              <RottenTomatoesBadge value={ratings.rottenTomatoes} />
-            )}
-          </div>
-        )}
       </Link>
     </li>
   );

@@ -100,17 +100,15 @@ export function HomeSection({
       <div
         className={cn(
           "grid transition-all duration-200 ease-out",
-          expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          // Only clip when collapsed. A permanent overflow:hidden here
+          // was blocking nested overflow-x-auto rows (History / Completion)
+          // from receiving horizontal touch/wheel scroll.
+          expanded ? "overflow-visible" : "overflow-hidden"
         )}
-        // The hidden grid row + overflow-hidden pair is the standard
-          // CSS-only collapsible trick — works without measuring DOM
-          // heights, so the children render normally when expanded and
-          // are clipped to 0px when collapsed. The opacity fade softens
-          // the snap on collapse.
-        style={{ overflow: "hidden" }}
         aria-hidden={!expanded}
       >
-        <div className="min-h-0">{children}</div>
+        <div className={cn("min-h-0", expanded && "overflow-visible")}>{children}</div>
       </div>
     </section>
   );

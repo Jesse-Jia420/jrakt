@@ -24,11 +24,7 @@ import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 import { searchModeStore } from "@/lib/stores/search-mode";
 import { readActiveTypeClient } from "@/lib/active-type-client";
-import {
-  ImdbBadge,
-  RottenTomatoesBadge,
-  TmdbBadge,
-} from "@/components/ratings/source-badge";
+import { PosterRatingOverlay } from "@/components/ratings/source-badge";
 
 type SearchKind = MediaKind;
 type ActiveType = TypeTabsActive;
@@ -562,7 +558,7 @@ function PersonAvatar({ item }: { item: SearchItem }) {
 
 function ResultItemCard({ item }: { item: SearchItem }) {
   const isExternal = /^https?:\/\//.test(item.href);
-  const showRatingPills =
+  const showRatingOverlay =
     item.source === "tmdb" &&
     (item.tmdbRating != null ||
       (item.imdbRating != null && item.imdbRating !== "N/A") ||
@@ -589,25 +585,19 @@ function ResultItemCard({ item }: { item: SearchItem }) {
             {item.title.slice(0, 8)}
           </div>
         )}
+        {showRatingOverlay && (
+          <PosterRatingOverlay
+            tmdbScore={item.tmdbRating}
+            imdbRating={item.imdbRating}
+            rottenTomatoes={item.rottenTomatoes}
+          />
+        )}
       </div>
       <div className="min-w-0 px-1">
         <p className="truncate text-sm font-medium">{item.title}</p>
         <p className="truncate text-[11px] text-muted-foreground">
           {[item.year, item.subtitle].filter(Boolean).join(" · ") || "—"}
         </p>
-        {showRatingPills && (
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            {item.tmdbRating != null && item.tmdbRating > 0 && (
-              <TmdbBadge score={item.tmdbRating} />
-            )}
-            {item.imdbRating && item.imdbRating !== "N/A" && (
-              <ImdbBadge value={item.imdbRating} />
-            )}
-            {item.rottenTomatoes && item.rottenTomatoes !== "N/A" && (
-              <RottenTomatoesBadge value={item.rottenTomatoes} />
-            )}
-          </div>
-        )}
       </div>
     </Link>
   );

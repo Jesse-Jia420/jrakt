@@ -5,11 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Sparkles, Film, Tv, BookOpen, BookText, Gamepad2, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  ImdbBadge,
-  RottenTomatoesBadge,
-  TmdbBadge,
-} from "@/components/ratings/source-badge";
+import { PosterRatingOverlay } from "@/components/ratings/source-badge";
 
 export type TrendingMediaKind = "movie" | "tv" | "anime" | "manga" | "book" | "game";
 
@@ -62,9 +58,6 @@ const KIND_ICONS: Record<TrendingMediaKind, LucideIcon> = {
  * the server can pull cheaply.
  */
 export function TrendingCard({ item }: { item: TrendingCardData }) {
-  const hasExtra =
-    (item.imdbRating && item.imdbRating !== "N/A") ||
-    (item.rottenTomatoes && item.rottenTomatoes !== "N/A");
   return (
     <Link
       href={item.href}
@@ -85,6 +78,11 @@ export function TrendingCard({ item }: { item: TrendingCardData }) {
             {item.title}
           </div>
         )}
+        <PosterRatingOverlay
+          tmdbScore={item.rating}
+          imdbRating={item.imdbRating}
+          rottenTomatoes={item.rottenTomatoes}
+        />
       </div>
       <div className="mt-2 px-0.5">
         <h3 className="truncate text-sm font-medium" title={item.title}>
@@ -93,17 +91,6 @@ export function TrendingCard({ item }: { item: TrendingCardData }) {
         <p className="text-xs text-muted-foreground">
           {item.year ?? "—"}
         </p>
-        {(item.rating || hasExtra) && (
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            {item.rating != null && item.rating > 0 && <TmdbBadge score={item.rating} />}
-            {item.imdbRating && item.imdbRating !== "N/A" && (
-              <ImdbBadge value={item.imdbRating} />
-            )}
-            {item.rottenTomatoes && item.rottenTomatoes !== "N/A" && (
-              <RottenTomatoesBadge value={item.rottenTomatoes} />
-            )}
-          </div>
-        )}
       </div>
     </Link>
   );

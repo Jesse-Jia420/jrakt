@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Play, Youtube, Tv } from "lucide-react";
+import { Play, Tv } from "lucide-react";
 import { tmdb, type TmdbWatchProvider, type TmdbVideo } from "@/lib/tmdb";
 import { tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
@@ -160,21 +160,10 @@ export async function WatchProviders({
         </Subsection>
       )}
 
-      {/* Trailer — TMDB YouTube + Bilibili search */}
+      {/* Trailer — Bilibili search above, YouTube embed below (like games) */}
       {(hasTrailer || title) && (
         <Subsection label={t("sectionTrailer")}>
-          <div className="flex flex-wrap gap-2">
-            {trailer && (
-              <Link
-                href={`https://www.youtube.com/watch?v=${trailer.key}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-md bg-red-600/90 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-red-600"
-              >
-                <Youtube className="h-4 w-4" />
-                {t("watchTrailer")}
-              </Link>
-            )}
+          <div className="space-y-3">
             <Link
               href={bilibiliSearch}
               target="_blank"
@@ -184,10 +173,18 @@ export async function WatchProviders({
               <Tv className="h-4 w-4" />
               {t("watchTrailerCN")}
             </Link>
+            {trailer ? (
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${trailer.key}`}
+                title={trailer.name || t("watchTrailer")}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                className="aspect-video w-full rounded-lg border border-border bg-ink-900"
+              />
+            ) : (
+              <p className="text-[10px] text-muted-foreground">{t("noTrailer")}</p>
+            )}
           </div>
-          {!hasTrailer && (
-            <p className="mt-1 text-[10px] text-muted-foreground">{t("noTrailer")}</p>
-          )}
         </Subsection>
       )}
     </section>
