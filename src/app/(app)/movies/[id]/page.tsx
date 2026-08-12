@@ -7,11 +7,13 @@ import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { AuthorRow } from "@/components/media/author-row";
+import { RatingPills } from "@/components/media/rating-pills";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
 import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { loadMediaItemCredits, persistMovieCredits } from "@/lib/person-cache";
+import { getOmdbRatingsByImdbId } from "@/lib/omdb";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Star, Clock } from "lucide-react";
@@ -93,6 +95,16 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   // whatever credits are already in the local DB. The user sees an
   // empty AuthorRow for the first request; the next request (or page
   // reload) shows the populated row.
+  // IMDb id lives in `MediaItem.metadata` (JSON) — written by the movie
+  // detail cache in src/lib/media.ts (the `imdb_id` from TMDB is stashed
+  // alongside the row). For movies without it (very old releases, anime
+  // re-cached from a different source) we just skip the IMDb + RT pills.
+  const imdbId = parseImdbId(local.metadata);
+  // OMDb fetch is fail-silent — see src/lib/omdb.ts. Returns null on any
+  // error, including "API key not configured". The page renders the pill
+  // row with just TMDB in that case.
+  const omdbRatings = imdbId ? await getOmdbRatingsByImdbId(imdbId) : null;
+
   const credits = await loadMediaItemCredits(local.id);
   if (credits.length === 0) {
     const ingestPromise = persistMovieCredits(local.id, id).catch(() => {
@@ -159,6 +171,16 @@ export default async function MovieDetailPage({ params }: { params: { id: string
                 </span>
               )}
             </div>
+
+            <RatingPills
+              tmdbRating={detail.vote_average ?? null}
+              tmdbVotes={detail.vote_count ?? null}
+              imdbId={imdbId}
+              imdbRating={omdbRatings?.imdbRating ?? null}
+              imdbVotes={omdbRatings?.imdbVotes ?? null}
+              rottenTomatoes={omdbRatings?.rottenTomatoes ?? null}
+              title={detail.title ?? detail.original_title ?? ""}
+            />
 
             {session?.user ? (
               <div className="mt-6 space-y-3">
@@ -231,4 +253,23 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       </details>
     </article>
   );
+}
+
+/**
+ * Pull the IMDb id out of `MediaItem.metadata` JSON. TMDB's `movieDetail`
+ * returns an `imdb_id` field that the cache layer stores as
+ * `{ "imdb_id": "tt2278388" }` — see `cacheMediaItem` in
+ * `src/lib/media.ts`. Defensive against malformed / null payloads.
+ */
+function parseImdbId(metadata: string | null): string | null {
+  if (!metadata) return null;
+  try {
+    const parsed = JSON.parse(metadata);
+    if (parsed && typeof parsed.imdb_id === "string" && parsed.imdb_id) {
+      return parsed.imdb_id;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
