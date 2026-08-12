@@ -70,7 +70,13 @@ function safeGenres(genres: string | null | undefined): string[] {
 }
 
 function utcDayKey(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  // Re-export naming kept for call sites inside this file; keys must be
+  // local calendar days so a "watched on Aug 9" local-midnight stamp
+  // does not land on Aug 8 in the year-in-review heatmap.
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 /** Longest consecutive-day streak within the year's heatmap. */

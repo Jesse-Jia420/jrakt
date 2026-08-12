@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
+import { localMonthKey } from "@/lib/utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
