@@ -6,6 +6,7 @@ import * as anilist from "@/lib/sources/anilist";
 import * as igdb from "@/lib/sources/igdb";
 import * as openlibrary from "@/lib/sources/openlibrary";
 import { schedulePrewarm } from "@/lib/prewarm";
+import { enrichManyWithRatings, type RatingEnrichable } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,16 @@ interface ItemBase {
   posterPath?: string | null;
   subtitle?: string | null;
   href: string;
+  /**
+   * TMDB 0-10 community score (movie/tv only). The "top" endpoint
+   * surfaces trending TMDB rows that may or may not be in the local DB
+   * yet (the user may never have added them), so this is usually `null`.
+   */
+  tmdbRating?: number | null;
+  /** IMDb rating string from OMDb (movie/tv only). */
+  imdbRating?: string | null;
+  /** Rotten Tomatoes string from OMDb (movie/tv only). */
+  rottenTomatoes?: string | null;
 }
 
 interface Group {
@@ -82,6 +93,40 @@ export async function GET(req: Request) {
     groupOrEmpty("book", bookRes, limit),
     groupOrEmpty("game", gameRes, limit),
   ];
+
+  // Enrich movie/tv groups with IMDb + RT via OMDb. The "top" endpoint
+  // surfaces trending TMDB rows the user hasn't necessarily added, so
+  // there's no local rating cache to look up — we go straight to OMDb.
+  // Capped at 12 items per group, cached 7d, so well within the daily
+  // quota. Best-effort: a single failure must not blank the response.
+  await Promise.all(
+    groups
+      .filter((g) => g.mediaType === "movie" || g.mediaType === "tv")
+      .map(async (g) => {
+        try {
+          const slice = g.items.slice(0, 12);
+          const enriched = await enrichManyWithRatings(
+            slice
+              .map((it) => {
+                const id = Number(it.sourceId);
+                return Number.isFinite(id) && id > 0
+                  ? ({
+                      tmdbId: id,
+                      mediaType: g.mediaType as "movie" | "tv",
+                    } as RatingEnrichable)
+                  : null;
+              })
+              .filter((v): v is RatingEnrichable => v !== null)
+          );
+          enriched.forEach((row, i) => {
+            slice[i].imdbRating = row.imdbRating ?? null;
+            slice[i].rottenTomatoes = row.rottenTomatoes ?? null;
+          });
+        } catch {
+          /* best-effort */
+        }
+      })
+  );
 
   // Prewarm: the "top" endpoint is the default render on /search, so
   // cache every surfaced item so its detail page is instant on click.

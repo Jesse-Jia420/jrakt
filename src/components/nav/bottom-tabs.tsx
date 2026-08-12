@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { Home, Sparkles, Star, User } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -18,15 +18,43 @@ const tabs = [
   { href: "/me", label: "my", icon: User },
 ];
 
+const VALID_TYPES = new Set([
+  "all",
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+]);
+
 /**
  * Mobile bottom nav. When the global search bar is in its active state,
  * the entire tab strip fades out and yields the bottom footer to the
  * search bar (which renders the active tab as a left flank).
+ *
+ * Hub-tab hrefs forward the current `?type=` query param so that the
+ * selected media kind survives navigation between `/home`, `/library`,
+ * `/lists`, and `/me`. Without this, picking "TV" on `/home` and
+ * tapping the "Discover" hub would land on `/library` (no `?type=`)
+ * and the active-type tabs on the new page would reset to "All" until
+ * the server-side cookie fallback kicked in. The URL is the source of
+ * truth — we make it carry the type forward explicitly so the user
+ * sees the choice reflected in the address bar.
  */
 export function BottomTabs() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const t = useTranslations("nav");
   const isSearchActive = useIsSearchActive();
+
+  // Forward the active type from the current page (if any) so the next
+  // hub render picks it up. Invalid values (defensive — cookies can be
+  // tampered with) are dropped.
+  const currentType = searchParams?.get("type") ?? "";
+  const typeQuery = VALID_TYPES.has(currentType) && currentType !== "all"
+    ? `?type=${currentType}`
+    : "";
 
   return (
     <nav
@@ -47,10 +75,13 @@ export function BottomTabs() {
           const active =
             pathname === href ||
             pathname.startsWith(href + "/");
+          // For the current tab we keep the URL as-is (no redirect-to-self);
+          // for the other hubs we forward the type.
+          const target = active ? href : `${href}${typeQuery}`;
           return (
             <li key={href}>
               <Link
-                href={href}
+                href={target}
                 className={cn(
                   "flex min-h-[48px] flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium uppercase tracking-wide transition-colors",
                   active ? "text-primary" : "text-muted-foreground hover:text-foreground"

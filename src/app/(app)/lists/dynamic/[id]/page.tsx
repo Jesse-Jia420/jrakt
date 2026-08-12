@@ -8,6 +8,7 @@ import { PosterCard } from "@/components/poster/poster-card";
 import { Button } from "@/components/ui/button";
 import { getTranslations } from "next-intl/server";
 import { deleteDynamicList } from "../actions";
+import { enrichManyWithRatings } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,25 @@ export default async function DynamicListDetailPage({
   }
 
   const results = query ? await evaluateDynamicList(session.user.id, query) : [];
+
+  // Enrich movie/TV cards with IMDb + RT. evaluateDynamicList already
+  // caps to 120 rows, well within OMDB daily quota for a single user.
+  const enriched = await enrichManyWithRatings(
+    results.map((r) => ({
+      tmdbId: r.tmdbId,
+      mediaType: r.mediaType,
+      rating: r.rating,
+      imdbRating: null,
+      rottenTomatoes: null,
+    }))
+  );
+  const ratingsByTmdb = new Map<number, { imdbRating: string | null; rottenTomatoes: string | null }>();
+  enriched.forEach((row, i) => {
+    ratingsByTmdb.set(results[i].tmdbId, {
+      imdbRating: row.imdbRating ?? null,
+      rottenTomatoes: row.rottenTomatoes ?? null,
+    });
+  });
 
   return (
     <div className="space-y-6">
@@ -75,19 +95,24 @@ export default async function DynamicListDetailPage({
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-x-2 gap-y-5 md:grid-cols-4 lg:grid-cols-6">
-          {results.map((item) => (
-            <PosterCard
-              key={item.id}
-              item={{
-                tmdbId: item.tmdbId,
-                mediaType: item.mediaType,
-                title: item.title,
-                posterPath: item.posterPath,
-                releaseDate: item.releaseDate,
-                rating: item.userScore ?? item.rating,
-              }}
-            />
-          ))}
+          {results.map((item) => {
+            const ratings = ratingsByTmdb.get(item.tmdbId);
+            return (
+              <PosterCard
+                key={item.id}
+                item={{
+                  tmdbId: item.tmdbId,
+                  mediaType: item.mediaType,
+                  title: item.title,
+                  posterPath: item.posterPath,
+                  releaseDate: item.releaseDate,
+                  rating: item.userScore ?? item.rating,
+                  imdbRating: ratings?.imdbRating ?? null,
+                  rottenTomatoes: ratings?.rottenTomatoes ?? null,
+                }}
+              />
+            );
+          })}
         </div>
       )}
     </div>

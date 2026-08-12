@@ -29,7 +29,8 @@ export default async function Home() {
       {/* Nav */}
       <header className="container flex items-center justify-between py-6">
         <Link href="/" className="font-serif text-2xl font-semibold tracking-tight">
-          jrakt<span className="text-primary">.</span>
+          {tc("siteName")}
+          <span className="text-primary">.</span>
         </Link>
         <nav className="flex items-center gap-2">
           <Link

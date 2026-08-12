@@ -13,7 +13,6 @@ import {
   BookOpen,
   BookText,
   Gamepad2,
-  ChevronRight,
   User,
   Home,
   Star,
@@ -25,6 +24,11 @@ import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 import { searchModeStore } from "@/lib/stores/search-mode";
 import { readActiveTypeClient } from "@/lib/active-type-client";
+import {
+  ImdbBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 type SearchKind = MediaKind;
 type ActiveType = TypeTabsActive;
@@ -39,6 +43,12 @@ interface SearchItem {
   href: string;
   avatarPath?: string | null;
   detail?: string | null;
+  /** TMDB 0-10 score (movie/tv only). */
+  tmdbRating?: number | null;
+  /** IMDb string from OMDb (movie/tv only). */
+  imdbRating?: string | null;
+  /** Rotten Tomatoes string from OMDb (movie/tv only). */
+  rottenTomatoes?: string | null;
 }
 
 interface SearchGroup {
@@ -76,15 +86,6 @@ const KIND_ORDER: ReadonlyArray<SearchKind> = [
   "book",
   "game",
 ];
-
-const KIND_HREF: Record<SearchKind, (q: string) => string> = {
-  movie: (q) => `/library?type=movie&q=${encodeURIComponent(q)}`,
-  tv: (q) => `/library?type=tv&q=${encodeURIComponent(q)}`,
-  anime: (q) => `/library?type=anime&q=${encodeURIComponent(q)}`,
-  manga: (q) => `/library?type=manga&q=${encodeURIComponent(q)}`,
-  book: (q) => `/library?type=book&q=${encodeURIComponent(q)}`,
-  game: (q) => `/library?type=game&q=${encodeURIComponent(q)}`,
-};
 
 interface SearchPageClientProps {
   initialQ: string;
@@ -287,7 +288,6 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
           <ResultsBody
             groups={visibleGroups}
             query={trimmedQ}
-            showAllGroups={showAllGroups}
           />
         )}
       </div>
@@ -430,10 +430,9 @@ function dockFlank(href: string): { Icon: LucideIcon; label: string } {
 interface ResultsBodyProps {
   groups: SearchGroup[];
   query: string;
-  showAllGroups: boolean;
 }
 
-function ResultsBody({ groups, query, showAllGroups }: ResultsBodyProps) {
+function ResultsBody({ groups, query }: ResultsBodyProps) {
   const t = useTranslations("search");
   // Sort people first, then keep the rest in their declared order.
   const ordered = [...groups].sort((a, b) => {
@@ -455,8 +454,6 @@ function ResultsBody({ groups, query, showAllGroups }: ResultsBodyProps) {
         <ResultGroup
           key={group.mediaType}
           group={group}
-          query={query}
-          showShowAll={showAllGroups}
         />
       ))}
     </div>
@@ -465,35 +462,21 @@ function ResultsBody({ groups, query, showAllGroups }: ResultsBodyProps) {
 
 function ResultGroup({
   group,
-  query,
-  showShowAll,
 }: {
   group: SearchGroup;
-  query: string;
-  showShowAll: boolean;
 }) {
   const t = useTranslations("search");
   const Icon = groupIcon(group.mediaType);
   const isPerson = group.mediaType === "person";
-  const showAllHref: string | null = isPerson
-    ? null
-    : (KIND_HREF[group.mediaType as SearchKind](query) as string);
   return (
     <section className="space-y-3">
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
           {Icon ? <Icon className="h-3.5 w-3.5" /> : null}
-          {isPerson ? t("section.person") : t(`section.${group.mediaType}`)}
+          {isPerson
+            ? t("global.section.person")
+            : t(`global.section.${group.mediaType}`)}
         </div>
-        {showShowAll && query && showAllHref && (
-          <Link
-            href={showAllHref}
-            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-          >
-            {t("showAll", { kind: t(`section.${group.mediaType}`) })}
-            <ChevronRight className="h-3 w-3" />
-          </Link>
-        )}
       </header>
       {group.items.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-xs text-muted-foreground">
@@ -579,6 +562,11 @@ function PersonAvatar({ item }: { item: SearchItem }) {
 
 function ResultItemCard({ item }: { item: SearchItem }) {
   const isExternal = /^https?:\/\//.test(item.href);
+  const showRatingPills =
+    item.source === "tmdb" &&
+    (item.tmdbRating != null ||
+      (item.imdbRating != null && item.imdbRating !== "N/A") ||
+      (item.rottenTomatoes != null && item.rottenTomatoes !== "N/A"));
   return (
     <Link
       href={item.href}
@@ -607,6 +595,19 @@ function ResultItemCard({ item }: { item: SearchItem }) {
         <p className="truncate text-[11px] text-muted-foreground">
           {[item.year, item.subtitle].filter(Boolean).join(" · ") || "—"}
         </p>
+        {showRatingPills && (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {item.tmdbRating != null && item.tmdbRating > 0 && (
+              <TmdbBadge score={item.tmdbRating} />
+            )}
+            {item.imdbRating && item.imdbRating !== "N/A" && (
+              <ImdbBadge value={item.imdbRating} />
+            )}
+            {item.rottenTomatoes && item.rottenTomatoes !== "N/A" && (
+              <RottenTomatoesBadge value={item.rottenTomatoes} />
+            )}
+          </div>
+        )}
       </div>
     </Link>
   );

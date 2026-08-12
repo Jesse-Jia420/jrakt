@@ -13,6 +13,7 @@ import {
   upsertOpenLibraryAuthor,
 } from "@/lib/person-cache";
 import { schedulePrewarm } from "@/lib/prewarm";
+import { enrichManyWithRatings } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,22 @@ interface ItemBase {
   avatarPath?: string | null;
   /** Optional secondary line under the title — e.g. "Director · 12 films". */
   detail?: string | null;
+  /**
+   * TMDB 0-10 community score (movie/tv only). Read from the local DB at
+   * response time so it's free (no extra TMDB calls).
+   */
+  tmdbRating?: number | null;
+  /**
+   * IMDb rating string ("8.8") — movie/tv only, fetched via OMDb for the
+   * top-N most visible items per group. OMDB free tier is 1000/day; see
+   * the search quota note in lib/ratings.ts.
+   */
+  imdbRating?: string | null;
+  /**
+   * Rotten Tomatoes string ("92%") — movie/tv only, same OMDb path as
+   * `imdbRating`.
+   */
+  rottenTomatoes?: string | null;
 }
 
 interface Group {
@@ -281,6 +298,57 @@ export async function GET(req: Request) {
     groupOrEmpty("game", gameMerged, limit),
     groupOrEmpty("music", musicItems, limit),
   ];
+
+  // Pull TMDB community scores from the local cache for every movie/tv
+  // row we surfaced, then enrich the top 12 per group with IMDb + RT
+  // via OMDb. The local lookup is a single indexed SELECT; the OMDb
+  // calls are bounded (≤12 per group, cached 7d) so we stay well under
+  // the 1000/day quota even with aggressive searching.
+  await Promise.all(
+    groups
+      .filter((g): g is Group & { mediaType: "movie" | "tv" } => g.mediaType === "movie" || g.mediaType === "tv")
+      .map(async (g) => {
+        try {
+          const ids = g.items
+            .map((it) => Number(it.sourceId))
+            .filter((n) => Number.isFinite(n) && n > 0);
+          if (ids.length === 0) return;
+          const { prisma } = await import("@/lib/db");
+          const cached = await prisma.mediaItem.findMany({
+            where: { tmdbId: { in: ids }, mediaType: g.mediaType },
+            select: { tmdbId: true, rating: true },
+          });
+          const byTmdb = new Map(cached.map((r) => [r.tmdbId, r.rating ?? null]));
+          g.items.forEach((it) => {
+            const id = Number(it.sourceId);
+            if (Number.isFinite(id) && id > 0) {
+              it.tmdbRating = byTmdb.get(id) ?? null;
+            }
+          });
+          // OMDb IMDb + RT for the first 12 visible items only.
+          const topSlice = g.items.slice(0, 12);
+          const enrichedInput: { tmdbId: number; mediaType: "movie" | "tv" }[] = [];
+          for (const it of topSlice) {
+            const id = Number(it.sourceId);
+            if (Number.isFinite(id) && id > 0) {
+              enrichedInput.push({ tmdbId: id, mediaType: g.mediaType });
+            }
+          }
+          const enriched = (await enrichManyWithRatings(enrichedInput)) as Array<{
+            tmdbId: number;
+            mediaType: "movie" | "tv";
+            imdbRating: string | null;
+            rottenTomatoes: string | null;
+          }>;
+          enriched.forEach((row, i) => {
+            topSlice[i].imdbRating = row.imdbRating ?? null;
+            topSlice[i].rottenTomatoes = row.rottenTomatoes ?? null;
+          });
+        } catch {
+          /* best-effort enrichment; never break the search */
+        }
+      })
+  );
 
   // Prewarm: cache the surfaced media items (and their credits) so the
   // detail page renders from the local DB on the first click. Best-effort,

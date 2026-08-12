@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { getTranslations } from "next-intl/server";
 import { PosterCard } from "@/components/poster/poster-card";
 import { ArrowLeft, Globe } from "lucide-react";
+import { enrichManyWithRatings } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,33 @@ export default async function PublicListPage({
   if (!list.isPublic && list.userId !== session?.user?.id) notFound();
 
   const isOwner = session?.user?.id === list.userId;
+
+  // Same enrichment as /lists/[id] — IMDb + RT pills on movie/tv rows.
+  // Public lists are read-only and (per the user's OMDB quota note)
+  // usually small, so we enrich the whole subset.
+  const ratingsByTmdb = new Map<number, { imdbRating: string | null; rottenTomatoes: string | null }>();
+  {
+    const subset = list.entries.filter(
+      (e): e is typeof e & { mediaItem: { tmdbId: number; mediaType: "movie" | "tv" } } =>
+        e.mediaItem.tmdbId != null &&
+        (e.mediaItem.mediaType === "movie" || e.mediaItem.mediaType === "tv")
+    );
+    const enriched = await enrichManyWithRatings(
+      subset.map((e) => ({
+        tmdbId: e.mediaItem.tmdbId,
+        mediaType: e.mediaItem.mediaType,
+        rating: e.mediaItem.rating,
+        imdbRating: null,
+        rottenTomatoes: null,
+      }))
+    );
+    enriched.forEach((row, i) => {
+      ratingsByTmdb.set(subset[i].mediaItem.tmdbId, {
+        imdbRating: row.imdbRating ?? null,
+        rottenTomatoes: row.rottenTomatoes ?? null,
+      });
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -75,19 +103,25 @@ export default async function PublicListPage({
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-x-2 gap-y-5 md:grid-cols-4 lg:grid-cols-6">
-          {list.entries.map((e) => (
-            <PosterCard
-              key={e.id}
-              item={{
-                tmdbId: e.mediaItem.tmdbId,
-                mediaType: e.mediaItem.mediaType as "movie" | "tv",
-                title: e.mediaItem.title,
-                posterPath: e.mediaItem.posterPath,
-                releaseDate: e.mediaItem.releaseDate,
-                rating: e.mediaItem.rating,
-              }}
-            />
-          ))}
+          {list.entries.map((e) => {
+            const ratings =
+              e.mediaItem.tmdbId != null ? ratingsByTmdb.get(e.mediaItem.tmdbId) : undefined;
+            return (
+              <PosterCard
+                key={e.id}
+                item={{
+                  tmdbId: e.mediaItem.tmdbId ?? 0,
+                  mediaType: e.mediaItem.mediaType as "movie" | "tv",
+                  title: e.mediaItem.title,
+                  posterPath: e.mediaItem.posterPath,
+                  releaseDate: e.mediaItem.releaseDate,
+                  rating: e.mediaItem.rating,
+                  imdbRating: ratings?.imdbRating ?? null,
+                  rottenTomatoes: ratings?.rottenTomatoes ?? null,
+                }}
+              />
+            );
+          })}
         </div>
       )}
     </div>

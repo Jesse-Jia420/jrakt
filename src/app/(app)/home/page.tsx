@@ -18,8 +18,7 @@ import { tmdbImage } from "@/lib/utils";
 import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 import { excludeInProgressStatus } from "@/lib/status";
-import { tmdb } from "@/lib/tmdb";
-import { getOmdbRatingsByImdbId, omdbConfigured } from "@/lib/omdb";
+import { enrichWithRatings } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -544,26 +543,4 @@ function toPosterCardData(r: DiscoverItem): PosterCardData {
     releaseDate: r.releaseDate,
     rating: r.rating,
   };
-}
-
-/**
- * Enrich a PosterCardData with IMDb + RT via OMDb. No-op when OMDB is
- * unconfigured, the kind isn't movie/tv, or the OMDb call fails.
- * The external_ids lookup is cached (7d) by TMDB so it's cheap.
- */
-async function enrichWithRatings(item: PosterCardData): Promise<PosterCardData> {
-  if (!omdbConfigured()) return item;
-  if (item.mediaType !== "movie" && item.mediaType !== "tv") return item;
-  try {
-    const ids = await tmdb.externalIds(item.mediaType, item.tmdbId);
-    if (!ids.imdb_id) return item;
-    const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
-    return {
-      ...item,
-      imdbRating: ratings?.imdbRating ?? null,
-      rottenTomatoes: ratings?.rottenTomatoes ?? null,
-    };
-  } catch {
-    return item;
-  }
 }

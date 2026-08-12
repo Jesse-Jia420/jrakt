@@ -9,6 +9,7 @@ import { getTranslations } from "next-intl/server";
 import { deleteList } from "../actions";
 import { updateListEntryNote } from "@/app/(app)/notes/actions";
 import { getBaseUrl } from "@/lib/base-url";
+import { enrichManyWithRatings } from "@/lib/ratings";
 import {
   CopyRadarrUrlButton,
   type SyncTokenOption,
@@ -71,6 +72,35 @@ export default async function ListDetailPage({
     name: row.name,
     prefix: row.prefix,
   }));
+
+  // Enrich movie/TV cards with IMDb + Rotten Tomatoes pills. Lists are
+  // finite (typically <100 items), so we go ahead and enrich the whole
+  // movie/tv subset rather than capping. Non-tmdb rows (anime / books /
+  // games) are skipped — no OMDb coverage. Each row is best-effort:
+  // failures fall through to a TMDB-only pill set.
+  const ratingsByTmdb = new Map<number, { imdbRating: string | null; rottenTomatoes: string | null }>();
+  {
+    const subset = list.entries.filter(
+      (e): e is typeof e & { mediaItem: { tmdbId: number; mediaType: "movie" | "tv" } } =>
+        e.mediaItem.tmdbId != null &&
+        (e.mediaItem.mediaType === "movie" || e.mediaItem.mediaType === "tv")
+    );
+    const enriched = await enrichManyWithRatings(
+      subset.map((e) => ({
+        tmdbId: e.mediaItem.tmdbId,
+        mediaType: e.mediaItem.mediaType,
+        rating: e.mediaItem.rating,
+        imdbRating: null,
+        rottenTomatoes: null,
+      }))
+    );
+    enriched.forEach((row, i) => {
+      ratingsByTmdb.set(subset[i].mediaItem.tmdbId, {
+        imdbRating: row.imdbRating ?? null,
+        rottenTomatoes: row.rottenTomatoes ?? null,
+      });
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -205,18 +235,22 @@ export default async function ListDetailPage({
           {list.entries.map((e) => {
             const isMismatch =
               list.mediaType !== null && e.mediaItem.mediaType !== list.mediaType;
+            const ratings =
+              e.mediaItem.tmdbId != null ? ratingsByTmdb.get(e.mediaItem.tmdbId) : undefined;
             return (
             <div key={e.id} className="space-y-2">
               <div className="relative">
                 <PosterCard
                   item={{
-                    tmdbId: e.mediaItem.tmdbId,
+                    tmdbId: e.mediaItem.tmdbId ?? 0,
                     mediaType: e.mediaItem.mediaType as "movie" | "tv",
                     title: e.mediaItem.title,
                     posterPath: e.mediaItem.posterPath,
                     localPosterPath: e.mediaItem.localPosterPath,
                     releaseDate: e.mediaItem.releaseDate,
                     rating: e.mediaItem.rating,
+                    imdbRating: ratings?.imdbRating ?? null,
+                    rottenTomatoes: ratings?.rottenTomatoes ?? null,
                   }}
                 />
                 {isMismatch && (

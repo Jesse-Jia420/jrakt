@@ -13,6 +13,11 @@ import {
 import { enUS, zhCN } from "date-fns/locale";
 import type { FeedItem, MediaKind } from "@/lib/feed";
 import { formatRelativeLocalDay, tmdbImage } from "@/lib/utils";
+import {
+  ImdbBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 const TYPE_ICON: Record<MediaKind, LucideIcon> = {
   movie: Film,
@@ -68,6 +73,7 @@ export function FeedRow({
   tKind,
   tType,
   actions,
+  ratings,
 }: {
   item: FeedItem;
   locale: keyof typeof DATE_FNS_LOCALES;
@@ -78,12 +84,31 @@ export function FeedRow({
    * Used by `/history` to expose row-level actions like delete.
    */
   actions?: React.ReactNode;
+  /**
+   * Optional external-rating pills rendered before the action column.
+   * Today this is wired up by `/history` for movie/tv rows so the
+   * timeline shows TMDB + IMDb + Rotten Tomatoes alongside each title.
+   */
+  ratings?: {
+    tmdbRating?: number | null;
+    imdbRating?: string | null;
+    rottenTomatoes?: string | null;
+  };
 }) {
   const Icon = TYPE_ICON[item.mediaType];
   const posterUrl =
     item.mediaType === "movie" || item.mediaType === "tv"
       ? tmdbImage(item.posterPath, "w185")
       : item.posterPath;
+  // Only surface ratings for movie/tv — OMDb has no coverage for anime,
+  // manga, books, or games. Hide the pill column entirely when there's
+  // nothing meaningful to show.
+  const showRatingPills =
+    !!ratings &&
+    (item.mediaType === "movie" || item.mediaType === "tv") &&
+    (ratings.tmdbRating != null ||
+      (ratings.imdbRating != null && ratings.imdbRating !== "N/A") ||
+      (ratings.rottenTomatoes != null && ratings.rottenTomatoes !== "N/A"));
   return (
     <li className="flex items-center gap-4 rounded-lg border border-border bg-card p-3">
       <Link href={detailHref(item)} className="flex items-center gap-4 flex-1 min-w-0">
@@ -110,6 +135,19 @@ export function FeedRow({
           <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
         </div>
       </Link>
+      {showRatingPills && (
+        <div className="hidden flex-none flex-wrap items-center justify-end gap-1.5 sm:flex">
+          {ratings?.tmdbRating != null && ratings.tmdbRating > 0 && (
+            <TmdbBadge score={ratings.tmdbRating} />
+          )}
+          {ratings?.imdbRating && ratings.imdbRating !== "N/A" && (
+            <ImdbBadge value={ratings.imdbRating} />
+          )}
+          {ratings?.rottenTomatoes && ratings.rottenTomatoes !== "N/A" && (
+            <RottenTomatoesBadge value={ratings.rottenTomatoes} />
+          )}
+        </div>
+      )}
       <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground">
         {item.kind === "rating" && (
           <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">

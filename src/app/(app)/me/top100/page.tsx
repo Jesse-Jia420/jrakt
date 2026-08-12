@@ -4,6 +4,7 @@ import { PosterRow, type PosterCardData } from "@/components/poster/poster-card"
 import { getTranslations } from "next-intl/server";
 import { Sparkles } from "lucide-react";
 import { tmdbImage } from "@/lib/utils";
+import { enrichManyWithRatings } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ function formatHours(min: number, unit: string): string {
 export default async function Top100Page() {
   const session = await auth();
   const t = await getTranslations("meTop100");
+  const tCommon = await getTranslations("common");
 
   if (!session?.user?.id) {
     return (
@@ -131,15 +133,44 @@ export default async function Top100Page() {
   const lovedCount = movieRatings.filter((r) => r.score >= 8).length;
   const lovedPct = Math.round((lovedCount / total) * 100);
 
-  const posterItems: PosterCardData[] = movieRatings.map((r) => ({
-    tmdbId: r.mediaItem.tmdbId,
-    mediaType: "movie",
-    title: r.mediaItem.title,
-    posterPath: r.mediaItem.posterPath,
-    localPosterPath: r.mediaItem.localPosterPath ?? null,
-    releaseDate: r.mediaItem.releaseDate,
-    rating: r.score,
-  }));
+  // Each Top-100 row is a movie/tv the user has personally rated. The
+  // Home Top-100 wall already does `enrichManyWithRatings`; we mirror that
+  // here so the user's own Top-100 page shows IMDb + RT alongside the
+  // personal Star. List is bounded at 100 → safe to enrich everything.
+  const enrichedTop100 = await enrichManyWithRatings(
+    movieRatings
+      .filter((r) => r.mediaItem.tmdbId != null)
+      .map((r) => ({
+        tmdbId: r.mediaItem.tmdbId!,
+        mediaType: r.mediaItem.mediaType === "tv" ? ("tv" as const) : ("movie" as const),
+        rating: r.score,
+        imdbRating: null,
+        rottenTomatoes: null,
+      }))
+  );
+  const ratingsByTmdb = new Map<number, { imdbRating: string | null; rottenTomatoes: string | null }>();
+  enrichedTop100.forEach((row) => {
+    ratingsByTmdb.set(row.tmdbId, {
+      imdbRating: row.imdbRating ?? null,
+      rottenTomatoes: row.rottenTomatoes ?? null,
+    });
+  });
+
+  const posterItems: PosterCardData[] = movieRatings.map((r) => {
+    const ratings = r.mediaItem.tmdbId != null ? ratingsByTmdb.get(r.mediaItem.tmdbId) : undefined;
+    return {
+      tmdbId: r.mediaItem.tmdbId,
+      mediaType: r.mediaItem.mediaType === "tv" ? "tv" : "movie",
+      title: r.mediaItem.title,
+      posterPath: r.mediaItem.posterPath,
+      localPosterPath: r.mediaItem.localPosterPath ?? null,
+      releaseDate: r.mediaItem.releaseDate,
+      rating: r.score,
+      isPersonalRating: true,
+      imdbRating: ratings?.imdbRating ?? null,
+      rottenTomatoes: ratings?.rottenTomatoes ?? null,
+    };
+  });
 
   // Poster SVG.
   const [bgA, bgB] = hashColor(userId);
@@ -148,7 +179,8 @@ export default async function Top100Page() {
       ? `/api/image/${r.mediaItem.localPosterPath}`
       : tmdbImage(r.mediaItem.posterPath, "w342")
   );
-  const displayName = user?.name?.trim() || user?.username || "jrakt";
+  const siteName = tCommon("siteName");
+  const displayName = user?.name?.trim() || user?.username || siteName;
   const posterAlt = t("posterAlt", { name: displayName });
 
   const poster = (
@@ -203,7 +235,7 @@ export default async function Top100Page() {
           fill="white"
           letterSpacing="0.05em"
         >
-          jrakt
+          {siteName}
         </text>
       </g>
 

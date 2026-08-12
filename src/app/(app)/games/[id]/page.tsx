@@ -61,9 +61,13 @@ export default async function GameDetailPage({ params }: { params: { id: string 
     .map((c) => c.company.name);
 
   return (
-    <article className="space-y-10">
-      <div className="grid gap-6 md:grid-cols-[220px_1fr] md:gap-10">
-        <div className="poster-aspect overflow-hidden rounded-lg bg-ink-800 ring-1 ring-white/10 poster-shadow">
+    <article className="space-y-8">
+      {/* Hero — same chrome as /movies/[id] and /shows/[id]: grid with a
+          200px poster column on md+, full-width stacked on mobile. The
+          previous 220px / rounded-lg variant was visually heavier than
+          the other two media-type pages and stuck out of the row. */}
+      <div className="grid gap-6 md:grid-cols-[200px_1fr] md:gap-8">
+        <div className="poster-aspect relative mx-auto w-40 overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/10 poster-shadow sm:mx-0 sm:w-48 md:w-full">
           <GameCover url={local.posterPath} alt={local.title} />
         </div>
         <div>

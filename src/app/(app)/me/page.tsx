@@ -1,29 +1,16 @@
 import Link from "next/link";
 import {
-  ListChecks,
-  Play,
-  BarChart3,
-  Image as ImageIcon,
   Code2,
   Settings,
-  Sparkles,
   CalendarDays,
-  ListPlus,
   ChevronRight,
-  Bug,
+  ShieldAlert,
   Smartphone,
-  History as HistoryIcon,
-  Gamepad2,
-  BookOpen,
-  Clock,
   type LucideIcon,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
-import { getUnifiedUpNext } from "@/lib/feed";
 import { getMyShowsCalendar, getMoviesCalendar } from "@/lib/calendar";
 import { getTranslations } from "next-intl/server";
-import { excludeInProgressStatus } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
@@ -49,26 +36,8 @@ export default async function MePage() {
 
   const userId = session.user.id;
 
-  // Pull counts in parallel — match the queries each section uses elsewhere,
-  // don't refactor them.
-  const [
-    watchlistCount,
-    upNextItems,
-    historyCount,
-    ratingsCount,
-    listsCount,
-    dynamicListsCount,
-    myShowsCal,
-    moviesCal,
-  ] = await Promise.all([
-    prisma.listEntry.count({ where: { customList: { userId, isDefault: true } } }),
-    getUnifiedUpNext(userId, 200),
-    prisma.watchHistory.count({
-      where: { userId, status: excludeInProgressStatus() },
-    }),
-    prisma.rating.count({ where: { userId } }),
-    prisma.customList.count({ where: { userId } }),
-    prisma.dynamicList.count({ where: { userId } }),
+  // Calendar is the only count-bearing card on this page now.
+  const [myShowsCal, moviesCal] = await Promise.all([
     getMyShowsCalendar(userId, 14),
     getMoviesCalendar(60),
   ]);
@@ -78,71 +47,9 @@ export default async function MePage() {
   const upcomingShowCount =
     myShowsCal?.days.reduce((sum, d) => sum + d.shows.reduce((s, sh) => s + sh.episodes.length, 0), 0) ?? 0;
   const upcomingMovieCount = moviesCal.days.reduce((sum, d) => sum + d.movies.length, 0);
-
-  const totalLists = listsCount + dynamicListsCount;
   const upcomingCount = upcomingShowCount + upcomingMovieCount;
 
   const cards: CardSpec[] = [
-    {
-      href: "/watchlist",
-      icon: ListChecks,
-      label: t("sections.watchlist"),
-      body: t("watchlistBody"),
-    },
-    {
-      href: "/anticipated",
-      icon: Clock,
-      label: t("sections.anticipated"),
-      body: t("anticipatedBody"),
-    },
-    {
-      href: "/up-next",
-      icon: Play,
-      label: t("sections.upNext"),
-      body: t("upNextBody"),
-    },
-    {
-      href: "/history?type=movie",
-      icon: HistoryIcon,
-      label: t("sections.watchHistory"),
-      body: t("watchHistoryBody"),
-    },
-    {
-      href: "/history?type=game",
-      icon: Gamepad2,
-      label: t("sections.gameHistory"),
-      body: t("gameHistoryBody"),
-    },
-    {
-      href: "/history?type=book",
-      icon: BookOpen,
-      label: t("sections.readHistory"),
-      body: t("readHistoryBody"),
-    },
-    {
-      href: "/stats",
-      icon: BarChart3,
-      label: t("sections.stats"),
-      body: t("statsBody"),
-    },
-    {
-      href: "/me/top100",
-      icon: ImageIcon,
-      label: t("sections.posterWall"),
-      body: t("posterWallBody"),
-    },
-    {
-      href: "/lists",
-      icon: ListPlus,
-      label: t("sections.lists"),
-      body: t("listsBody"),
-    },
-    {
-      href: "/discover",
-      icon: Sparkles,
-      label: t("sections.discover"),
-      body: t("discoverBody"),
-    },
     {
       href: "/calendar",
       icon: CalendarDays,
@@ -162,6 +69,12 @@ export default async function MePage() {
       body: t("settingsBody"),
     },
     {
+      href: "/settings/account",
+      icon: ShieldAlert,
+      label: t("sections.account"),
+      body: t("accountBody"),
+    },
+    {
       href: "/settings/widget",
       icon: Smartphone,
       label: t("sections.widget"),
@@ -169,20 +82,7 @@ export default async function MePage() {
     },
   ];
 
-  // Debug tile — visually distinct (yellow/amber) so it's obviously a dev
-  // tool, not a regular personal-section link.
-  const debugCard = {
-    href: "/debug/jellyfin",
-    label: t("sections.jellyfinDebug"),
-    body: t("jellyfinDebugBody"),
-  };
-
   const counts: Record<string, number | string> = {
-    "/watchlist": t("countItems", { count: watchlistCount }),
-    "/up-next": t("countItems", { count: upNextItems.length }),
-    "/stats": t("countItems", { count: historyCount }),
-    "/me/top100": t("countItems", { count: ratingsCount }),
-    "/lists": t("countItems", { count: totalLists }),
     "/calendar": t("countItems", { count: upcomingCount }),
   };
 
@@ -215,19 +115,6 @@ export default async function MePage() {
             <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-foreground" />
           </Link>
         ))}
-        <Link
-          href={debugCard.href}
-          className="group flex min-w-0 items-center gap-4 rounded-lg border border-yellow-500/40 bg-yellow-500/5 p-5 transition-colors hover:bg-yellow-500/10"
-        >
-          <div className="flex h-11 w-11 flex-none items-center justify-center rounded-md bg-yellow-500/15 text-yellow-300">
-            <Bug className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate font-serif text-xl">{debugCard.label}</h2>
-            <p className="truncate text-xs text-muted-foreground">{debugCard.body}</p>
-          </div>
-          <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-yellow-300" />
-        </Link>
       </section>
     </div>
   );

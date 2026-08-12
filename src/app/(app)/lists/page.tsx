@@ -256,7 +256,6 @@ export default async function ListsIndexPage({
                         title: e.mediaItem.title,
                       }))}
                       t={t}
-                      tc={tc}
                     />
                   </li>
                 ))}
@@ -307,7 +306,6 @@ function DefaultListCard({
   count,
   previews,
   t,
-  tc,
 }: {
   id: string;
   name: string;
@@ -315,7 +313,6 @@ function DefaultListCard({
   count: number;
   previews: Array<{ posterPath: string | null; title: string }>;
   t: Awaited<ReturnType<typeof getTranslations>>;
-  tc: Awaited<ReturnType<typeof getTranslations>>;
 }) {
   return (
     <Link
@@ -341,8 +338,7 @@ function DefaultListCard({
       )}
       <PosterPreviewStack previews={previews} t={t} />
       <p className="mt-2 text-xs text-muted-foreground">
-        {t(count === 1 ? "itemCount" : "itemCountPlural", { count })} ·{" "}
-        <span className="text-primary group-hover:underline">{tc("view")}</span>
+        {t(count === 1 ? "itemCount" : "itemCountPlural", { count })}
       </p>
     </Link>
   );
@@ -410,8 +406,7 @@ function ListCard({
         </p>
       )}
       <p className="mt-2 text-xs text-muted-foreground">
-        {t(itemCount === 1 ? "itemCount" : "itemCountPlural", { count: itemCount })} ·{" "}
-        <span className="text-primary group-hover:underline">{tc("view")}</span>
+        {t(itemCount === 1 ? "itemCount" : "itemCountPlural", { count: itemCount })}
       </p>
     </Link>
   );

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/toaster";
 import { RegisterServiceWorker } from "@/components/pwa/register-sw";
 import { NextIntlClientProvider } from "next-intl";
-import { getLocale, getMessages } from "next-intl/server";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 const fraunces = Fraunces({
@@ -14,18 +14,26 @@ const fraunces = Fraunces({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "jrakt — track what you watch",
-  description:
-    "A modern Letterboxd-flavored tracker for movies and TV. Watchlists, ratings, reviews, stats, and a poster wall.",
-  applicationName: "jrakt",
-  manifest: "/manifest.json",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "jrakt",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // Per-locale metadata: brand name + tagline both shift based on the
+  // active locale so EN visitors see "jrakt — For all you love" while
+  // ZH visitors see "jrakt 追 — 追你全部所爱".
+  const t = await getTranslations("common");
+  const siteName = t("siteName");
+  const tagline = t("tagline");
+  return {
+    title: `${siteName} — ${tagline}`,
+    description:
+      "A modern Letterboxd-flavored tracker for movies and TV. Watchlists, ratings, reviews, stats, and a poster wall.",
+    applicationName: siteName,
+    manifest: "/manifest.json",
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "black-translucent",
+      title: siteName,
+    },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#0f0f0e",

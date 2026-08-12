@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Home, Sparkles, Star, User } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { Providers } from "../providers";
@@ -17,10 +18,45 @@ const navItems = [
   { href: "/me", label: "my", icon: User },
 ] as const;
 
+const VALID_TYPES = new Set([
+  "all",
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+]);
+
+/**
+ * Read `?type=` from the current URL. Server-side equivalent of
+ * `useSearchParams()` — used here to forward the active media type on
+ * the desktop nav links so the choice survives cross-hub navigation.
+ */
+async function readTypeFromReferer(): Promise<string> {
+  // The desktop nav lives in the (app) layout; we don't get the per-page
+  // pathname here directly. We can read the referer header from the
+  // current request to find the source page's query string. If absent
+  // or malformed, we just omit `?type=` — the server-side cookie
+  // fallback in `resolveActiveType` will still apply, so the URL isn't
+  // the only source of truth.
+  try {
+    const ref = headers().get("referer");
+    if (!ref) return "";
+    const url = new URL(ref);
+    const t = url.searchParams.get("type") ?? "";
+    return VALID_TYPES.has(t) && t !== "all" ? t : "";
+  } catch {
+    return "";
+  }
+}
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const tNav = await getTranslations("nav");
   const tCommon = await getTranslations("common");
+  const currentType = await readTypeFromReferer();
+  const typeQuery = currentType ? `?type=${currentType}` : "";
   return (
     <Providers>
       <div className="min-h-screen bg-background text-foreground">
@@ -28,13 +64,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="sticky top-0 z-40 hidden border-b border-border bg-background/85 backdrop-blur md:block">
           <div className="container flex h-14 items-center gap-4 lg:gap-6">
             <Link href="/" className="font-serif text-xl font-semibold tracking-tight">
-              jrakt<span className="text-primary">.</span>
+              {tCommon("siteName")}
+              <span className="text-primary">.</span>
             </Link>
             <nav className="flex items-center gap-1 overflow-x-auto scrollbar-thin">
               {navItems.map(({ href, label, icon: Icon }) => (
                 <Link
                   key={href}
-                  href={href}
+                  href={`${href}${typeQuery}`}
                   className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -76,7 +113,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
           <Link href="/" className="font-serif text-xl font-semibold tracking-tight">
-            jrakt<span className="text-primary">.</span>
+            {tCommon("siteName")}
+            <span className="text-primary">.</span>
           </Link>
           <div className="flex-1" />
           <JellyfinStatusPill />

@@ -10,7 +10,6 @@ import { AnimeActions } from "@/components/anime/anime-actions";
 import { AnimeProgressPanel } from "@/components/anime/anime-progress-panel";
 import { AuthorRow } from "@/components/media/author-row";
 import { isInDefaultList } from "@/lib/default-lists";
-import { BackButton } from "@/components/nav/back-button";
 
 export const dynamic = "force-dynamic";
 
@@ -69,9 +68,6 @@ export default async function AnimeDetailPage({ params }: { params: { id: string
 
   return (
     <article className="space-y-8">
-      <div className="sticky top-2 z-10 -mx-1">
-        <BackButton fallbackHref="/library?type=anime" />
-      </div>
       <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg">
         {local.backdropPath && (
           <div className="absolute inset-0">

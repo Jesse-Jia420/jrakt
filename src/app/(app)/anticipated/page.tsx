@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { tmdbImage } from "@/lib/utils";
 import { getUnifiedAnticipated, type AnticipatedEntry } from "@/lib/feed";
 import {
@@ -10,6 +11,12 @@ import { getTranslations } from "next-intl/server";
 import { TypeTabs } from "@/components/nav/type-tabs";
 import { resolveActiveType } from "@/lib/active-type";
 import { CalendarClock, Tv, Gamepad2, BookOpen, BookText, Film, Sparkles, Check } from "lucide-react";
+import { enrichManyWithRatings } from "@/lib/ratings";
+import {
+  ImdbBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +68,52 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
     filtered
   );
 
+  // Enrich movie/tv rows with TMDB (already in DB) + IMDb + Rotten
+  // Tomatoes pills so users can make a "is this actually any good"
+  // decision before committing a release date to their calendar.
+  // Anticipated lists are bounded (~200) and the OMDB enrichment is
+  // cached, so we go ahead and enrich the whole movie/tv subset.
+  const tmdbRatingsByMediaItem = new Map<string, number | null>();
+  {
+    const movieTvMediaIds = filtered
+      .filter((e) => e.mediaType === "movie" || e.mediaType === "tv")
+      .map((e) => e.mediaItemId);
+    if (movieTvMediaIds.length > 0) {
+      const rows = await prisma.mediaItem.findMany({
+        where: { id: { in: movieTvMediaIds } },
+        select: { id: true, rating: true },
+      });
+      for (const row of rows) tmdbRatingsByMediaItem.set(row.id, row.rating ?? null);
+    }
+  }
+  const ratingsByMediaItem = new Map<
+    string,
+    { tmdbRating: number | null; imdbRating: string | null; rottenTomatoes: string | null }
+  >();
+  const movieTvSubset = filtered.filter(
+    (e): e is AnticipatedEntry & { tmdbId: number } =>
+      (e.mediaType === "movie" || e.mediaType === "tv") &&
+      typeof e.tmdbId === "number" &&
+      e.tmdbId > 0
+  );
+  if (movieTvSubset.length > 0) {
+    const enriched = await enrichManyWithRatings(
+      movieTvSubset.map((e) => ({
+        tmdbId: e.tmdbId,
+        mediaType: e.mediaType as "movie" | "tv",
+        imdbRating: null,
+        rottenTomatoes: null,
+      }))
+    );
+    enriched.forEach((row, i) => {
+      ratingsByMediaItem.set(movieTvSubset[i].mediaItemId, {
+        tmdbRating: tmdbRatingsByMediaItem.get(movieTvSubset[i].mediaItemId) ?? null,
+        imdbRating: row.imdbRating ?? null,
+        rottenTomatoes: row.rottenTomatoes ?? null,
+      });
+    });
+  }
+
   // Group by release status: upcoming-this-year, upcoming-future, released.
   const now = new Date();
   const grouped = {
@@ -98,18 +151,21 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
         emptyHint={t("groups.emptyHint")}
         rows={grouped.upcomingSoon}
         availability={availabilityMap}
+        ratings={ratingsByMediaItem}
       />
       <Group
         title={t("groups.upcomingLater")}
         emptyHint={t("groups.emptyHint")}
         rows={grouped.upcomingLater}
         availability={availabilityMap}
+        ratings={ratingsByMediaItem}
       />
       <Group
         title={t("groups.releasedNoDate")}
         emptyHint={t("groups.emptyHint")}
         rows={grouped.releasedNoDate}
         availability={availabilityMap}
+        ratings={ratingsByMediaItem}
       />
     </div>
   );
@@ -120,11 +176,16 @@ function Group({
   emptyHint,
   rows,
   availability,
+  ratings,
 }: {
   title: string;
   emptyHint: string;
   rows: AnticipatedEntry[];
   availability: Map<string, AnticipatedAvailability>;
+  ratings: Map<
+    string,
+    { tmdbRating: number | null; imdbRating: string | null; rottenTomatoes: string | null }
+  >;
 }) {
   if (rows.length === 0) return null;
   return (
@@ -132,7 +193,12 @@ function Group({
       <h2 className="font-serif text-2xl">{title}</h2>
       <ul className="space-y-2">
         {rows.map((e) => (
-          <Row key={e.mediaItemId} entry={e} availability={availability.get(e.mediaItemId)} />
+          <Row
+            key={e.mediaItemId}
+            entry={e}
+            availability={availability.get(e.mediaItemId)}
+            ratings={ratings.get(e.mediaItemId)}
+          />
         ))}
       </ul>
     </section>
@@ -142,12 +208,26 @@ function Group({
 function Row({
   entry,
   availability,
+  ratings,
 }: {
   entry: AnticipatedEntry;
   availability: AnticipatedAvailability | undefined;
+  ratings:
+    | {
+        tmdbRating: number | null;
+        imdbRating: string | null;
+        rottenTomatoes: string | null;
+      }
+    | undefined;
 }) {
   const Icon = TYPE_ICONS[entry.mediaType as keyof typeof TYPE_ICONS] ?? Sparkles;
   const href = buildHref(entry);
+  const showRatingPills =
+    !!ratings &&
+    (entry.mediaType === "movie" || entry.mediaType === "tv") &&
+    ((ratings.tmdbRating ?? 0) > 0 ||
+      (ratings.imdbRating != null && ratings.imdbRating !== "N/A") ||
+      (ratings.rottenTomatoes != null && ratings.rottenTomatoes !== "N/A"));
   return (
     <li>
       <Link
@@ -179,6 +259,19 @@ function Row({
             <AvailabilityFlags availability={availability} />
           )}
         </div>
+        {showRatingPills && ratings && (
+          <div className="hidden flex-none flex-wrap items-center justify-end gap-1.5 sm:flex">
+            {ratings.tmdbRating != null && ratings.tmdbRating > 0 && (
+              <TmdbBadge score={ratings.tmdbRating} />
+            )}
+            {ratings.imdbRating && ratings.imdbRating !== "N/A" && (
+              <ImdbBadge value={ratings.imdbRating} />
+            )}
+            {ratings.rottenTomatoes && ratings.rottenTomatoes !== "N/A" && (
+              <RottenTomatoesBadge value={ratings.rottenTomatoes} />
+            )}
+          </div>
+        )}
       </Link>
     </li>
   );

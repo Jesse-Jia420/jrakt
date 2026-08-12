@@ -1,4 +1,3 @@
-import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -10,15 +9,23 @@ import {
   deleteBookProgress,
   deleteGameProgress,
 } from "../actions";
-import { FeedRow } from "@/components/feed/feed-row";
 import { getUnifiedFeed, type FeedItem } from "@/lib/feed";
 import type { MediaKind } from "@/lib/media";
 import { getLocale, getTranslations } from "next-intl/server";
-import { dateLocale, type Locale } from "@/i18n/config";
+import { type Locale } from "@/i18n/config";
 import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { Button } from "@/components/ui/button";
+import { Trash2 } from "lucide-react";
 import { resolveActiveType } from "@/lib/active-type";
-import { localDateKey, parseLocalDateKey } from "@/lib/utils";
+import { enrichManyWithRatings } from "@/lib/ratings";
+import {
+  HistoryLayout,
+  type HistoryLabels,
+} from "@/components/history/history-layout";
+import {
+  type HistoryMonthGroup,
+  type HistoryYearGroup,
+} from "@/components/history/history-groups";
 
 export const dynamic = "force-dynamic";
 
@@ -94,25 +101,134 @@ export default async function HistoryPage({
     }),
   ]);
 
-// Game history is "玩过" not "想过" — only show completed games. Adding
+  // Game history is "玩过" not "想过" — only show completed games. Adding
   // a game to your backlog / want list isn't history yet. Other types don't
   // need this: movies/tv use watchHistory.status (already excluded via
   // markScrobbleWatched's filtering), books use `finished` semantics in
   // /history by virtue of how book_progress rows are written, manga uses
-  // chapter reads.
-  const feedItems = filterType === "game"
+  // chapter reads. Want / reading / dropped books stay out of the
+  // Reading shelf — only `finished` qualifies (matching the in-feed
+  // convention used elsewhere).
+  const feedItems = filterType === "book"
+    ? feedRaw.filter((it) => it.kind !== "book_progress" || it.bookStatus === "finished")
+    : filterType === "game"
     ? feedRaw.filter((it) => it.kind !== "game_progress" || it.gameStatus === "completed")
     : feedRaw;
 
-  // Group feed by local calendar date (YYYY-MM-DD). Using UTC ISO slice
-  // shifts evening/midnight local watches onto the previous day.
-  const grouped: Record<string, typeof feedItems> = {};
+  // Look up the per-mediaItem TMDB rating so we can render the TMDB pill
+  // inline. Cheap: 1 SELECT keyed on the set of mediaItem ids we already
+  // have in `feedItems`. IMDb + RT are enriched separately below for
+  // movie/tv rows only (per the OMDB-quota-aware guidance).
+  const mediaItemIds = Array.from(new Set(feedItems.map((it) => it.mediaItemId)));
+  const mediaItemMap = mediaItemIds.length
+    ? new Map(
+        (
+          await prisma.mediaItem.findMany({
+            where: { id: { in: mediaItemIds } },
+            select: {
+              id: true,
+              tmdbId: true,
+              mediaType: true,
+              rating: true,
+            },
+          })
+        ).map((row) => [row.id, row])
+      )
+    : new Map<string, { id: string; tmdbId: number | null; mediaType: string; rating: number | null }>();
+
+  // Enrich the most-recent movie/tv rows for IMDb + Rotten Tomatoes.
+  // Cap at 20 to stay well within OMDB's 1000/day quota even when a
+  // power-user refreshes the page repeatedly. The TMDB pill itself is
+  // pulled from the DB above and costs nothing.
+  const MOVIE_TV_ENRICH_CAP = 20;
+  const recentMovieTv = feedItems
+    .filter((it) => {
+      const mi = mediaItemMap.get(it.mediaItemId);
+      return (
+        mi != null &&
+        (mi.mediaType === "movie" || mi.mediaType === "tv") &&
+        mi.tmdbId != null
+      );
+    })
+    .slice(0, MOVIE_TV_ENRICH_CAP);
+  const ratingsByMediaItem = new Map<
+    string,
+    { tmdbRating: number | null; imdbRating: string | null; rottenTomatoes: string | null }
+  >();
   for (const item of feedItems) {
-    const key = localDateKey(item.at);
-    grouped[key] ??= [];
-    grouped[key].push(item);
+    const mi = mediaItemMap.get(item.mediaItemId);
+    if (
+      mi != null &&
+      (mi.mediaType === "movie" || mi.mediaType === "tv")
+    ) {
+      ratingsByMediaItem.set(item.mediaItemId, {
+        tmdbRating: mi.rating ?? null,
+        imdbRating: null,
+        rottenTomatoes: null,
+      });
+    }
   }
-  const dateKeys = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+  if (recentMovieTv.length > 0) {
+    const enriched = await enrichManyWithRatings(
+      recentMovieTv.map((it) => {
+        const mi = mediaItemMap.get(it.mediaItemId)!;
+        return {
+          tmdbId: mi.tmdbId!,
+          mediaType: mi.mediaType as "movie" | "tv",
+          rating: mi.rating ?? null,
+          imdbRating: null,
+          rottenTomatoes: null,
+        };
+      })
+    );
+    enriched.forEach((row, i) => {
+      const it = recentMovieTv[i];
+      ratingsByMediaItem.set(it.mediaItemId, {
+        tmdbRating: mediaItemMap.get(it.mediaItemId)?.rating ?? null,
+        imdbRating: row.imdbRating ?? null,
+        rottenTomatoes: row.rottenTomatoes ?? null,
+      });
+    });
+  }
+
+  // Build the year → month → items two-level tree used by the sidebar
+  // and the right-side floating scrollnav. Years and months are sorted
+  // descending (newest first) so the most recent activity is on top.
+  const yearMap = new Map<number, Map<number, FeedItem[]>>();
+  for (const item of feedItems) {
+    const y = item.at.getFullYear();
+    const m = item.at.getMonth();
+    let monthMap = yearMap.get(y);
+    if (!monthMap) {
+      monthMap = new Map();
+      yearMap.set(y, monthMap);
+    }
+    let bucket = monthMap.get(m);
+    if (!bucket) {
+      bucket = [];
+      monthMap.set(m, bucket);
+    }
+    bucket.push(item);
+  }
+  const yearGroups: HistoryYearGroup[] = Array.from(yearMap.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(([year, monthMap]) => {
+      const months: HistoryMonthGroup[] = Array.from(monthMap.entries())
+        .sort((a, b) => b[0] - a[0])
+        .map(([month, items]) => ({
+          month,
+          anchor: `y${year}-m${String(month).padStart(2, "0")}`,
+          items,
+          count: items.length,
+        }));
+      const count = months.reduce((sum, m) => sum + m.count, 0);
+      return {
+        year,
+        anchor: `y${year}`,
+        months,
+        count,
+      };
+    });
 
   const tType = (key: string) => tc(`kind.${key}`);
 
@@ -124,188 +240,27 @@ export default async function HistoryPage({
   // `episodeProgress`, and `manga-`/`book-`/`game-` each have their own
   // progress table).
   //
-  // The strip logic is intentionally a module-level helper, not a local
-  // arrow inside this component: any function captured (directly OR
-  // transitively) by an inline `"use server"` closure is treated as a
-  // client function by Next.js's RSC serializer, which throws
-  // "Functions cannot be passed directly to Client Components" at the
-  // first render of the page. By keeping `stripPrefix` at module scope
-  // the inline action only sees the pre-resolved string (`rawId`) and
-  // the error message template (`failedMsgTemplate`), neither of which
-  // require serialization of a function reference.
+  // We render the forms up-front (one per item) and stash the resulting
+  // ReactNode in a map keyed by the unified feed id. The client island
+  // receives that map so it can splice the matching node next to each
+  // row without ever importing a server action itself.
+  const deleteLabel = t("deleteEntry");
+  const actionsByItemId: Record<string, React.ReactNode> = {};
+  for (const item of feedItems) {
+    actionsByItemId[item.id] = renderDeleteAction(item, deleteLabel);
+  }
 
-  const renderDeleteAction = (item: FeedItem): React.ReactNode => {
-    const label = t("deleteEntry");
-    switch (item.kind) {
-      case "movie_watched": {
-        const rawId = stripPrefix("movie-", item.id);
-        return (
-          <form
-            action={async () => {
-              "use server";
-              try {
-                await deleteHistoryEntry({ id: rawId });
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : "unknown";
-                throw err;
-              }
-            }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              type="submit"
-              aria-label={label}
-              title={label}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </form>
-        );
-      }
-      case "tv_episode": {
-        const rawId = stripPrefix("tv-", item.id);
-        return (
-          <form
-            action={async () => {
-              "use server";
-              try {
-                await deleteEpisodeProgress({ id: rawId });
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : "unknown";
-                throw err;
-              }
-            }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              type="submit"
-              aria-label={label}
-              title={label}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </form>
-        );
-      }
-      case "anime_episode": {
-        const rawId = stripPrefix("anime-", item.id);
-        return (
-          <form
-            action={async () => {
-              "use server";
-              try {
-                await deleteEpisodeProgress({ id: rawId });
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : "unknown";
-                throw err;
-              }
-            }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              type="submit"
-              aria-label={label}
-              title={label}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </form>
-        );
-      }
-      case "manga_chapter": {
-        const rawId = stripPrefix("manga-", item.id);
-        return (
-          <form
-            action={async () => {
-              "use server";
-              try {
-                await deleteMangaProgress({ id: rawId });
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : "unknown";
-                throw err;
-              }
-            }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              type="submit"
-              aria-label={label}
-              title={label}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </form>
-        );
-      }
-      case "book_progress": {
-        const rawId = stripPrefix("book-", item.id);
-        return (
-          <form
-            action={async () => {
-              "use server";
-              try {
-                await deleteBookProgress({ id: rawId });
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : "unknown";
-                throw err;
-              }
-            }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              type="submit"
-              aria-label={label}
-              title={label}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </form>
-        );
-      }
-      case "game_progress": {
-        const rawId = stripPrefix("game-", item.id);
-        return (
-          <form
-            action={async () => {
-              "use server";
-              try {
-                await deleteGameProgress({ id: rawId });
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : "unknown";
-                throw err;
-              }
-            }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              type="submit"
-              aria-label={label}
-              title={label}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </form>
-        );
-      }
-      case "rating":
-        // Ratings live on the `Rating` table and aren't part of the
-        // "delete this progress row" surface. Surfacing a delete here
-        // would conflict with `deleteRating` (a separate flow).
-        return null;
-    }
+  const labels: HistoryLabels = {
+    sidebarTitle: t("sidebarTitle"),
+    collapseYear: (year) => t("collapseYear", { year }),
+    expandYear: (year) => t("expandYear", { year }),
+    collapseMonth: (year, month) => t("collapseMonth", { year, month }),
+    expandMonth: (year, month) => t("expandMonth", { year, month }),
+    jumpTo: t("jumpTo"),
   };
+
+  const emptyText =
+    filterType === "all" ? tFeed("empty") : t(`emptyByKind.${filterType}`);
 
   return (
     <div className="min-w-0 space-y-6 overflow-x-clip">
@@ -330,41 +285,17 @@ export default async function HistoryPage({
         </p>
       )}
 
-      {/* Timeline */}
-      <section className="space-y-8">
-        {dateKeys.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center text-sm text-muted-foreground">
-            {filterType === "all"
-              ? tFeed("empty")
-              : t(`emptyByKind.${filterType}`)}
-          </div>
-        ) : (
-          dateKeys.map((date) => (
-            <div key={date}>
-              <h2 className="mb-3 font-serif text-xl">
-                {parseLocalDateKey(date).toLocaleDateString(dateLocale(locale), {
-                  weekday: "long",
-                  month: "long",
-                  day: "numeric",
-                  year: "numeric",
-                })}
-              </h2>
-              <ul className="space-y-2">
-                {grouped[date].map((item) => (
-                  <FeedRow
-                    key={item.id}
-                    item={item}
-                    locale={locale === "zh" ? "zh" : "en"}
-                    tKind={(k) => tFeedKind(k)}
-                    tType={tType}
-                    actions={renderDeleteAction(item)}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))
-        )}
-      </section>
+      {/* Timeline with left sidebar (year/month tree) and right scrollnav. */}
+      <HistoryLayout
+        groups={yearGroups}
+        locale={locale}
+        labels={labels}
+        ratingsByMediaItem={Object.fromEntries(ratingsByMediaItem)}
+        actionsByItemId={actionsByItemId}
+        tKind={(k) => tFeedKind(k)}
+        tType={tType}
+        emptyText={emptyText}
+      />
 
       {/* Reviews */}
       <section className="space-y-4">
@@ -419,6 +350,174 @@ export default async function HistoryPage({
       </section>
     </div>
   );
+}
+
+function renderDeleteAction(item: FeedItem, label: string): React.ReactNode {
+  // The strip logic is intentionally a module-level helper, not a local
+  // arrow inside this component: any function captured (directly OR
+  // transitively) by an inline `"use server"` closure is treated as a
+  // client function by Next.js's RSC serializer, which throws
+  // "Functions cannot be passed directly to Client Components" at the
+  // first render of the page. By keeping `stripPrefix` at module scope
+  // the inline action only sees the pre-resolved string (`rawId`),
+  // which doesn't require serialization of a function reference.
+  switch (item.kind) {
+    case "movie_watched": {
+      const rawId = stripPrefix("movie-", item.id);
+      return (
+        <form
+          action={async () => {
+            "use server";
+            try {
+              await deleteHistoryEntry({ id: rawId });
+            } catch (err) {
+              throw err;
+            }
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            aria-label={label}
+            title={label}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </form>
+      );
+    }
+    case "tv_episode": {
+      const rawId = stripPrefix("tv-", item.id);
+      return (
+        <form
+          action={async () => {
+            "use server";
+            try {
+              await deleteEpisodeProgress({ id: rawId });
+            } catch (err) {
+              throw err;
+            }
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            aria-label={label}
+            title={label}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </form>
+      );
+    }
+    case "anime_episode": {
+      const rawId = stripPrefix("anime-", item.id);
+      return (
+        <form
+          action={async () => {
+            "use server";
+            try {
+              await deleteEpisodeProgress({ id: rawId });
+            } catch (err) {
+              throw err;
+            }
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            aria-label={label}
+            title={label}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </form>
+      );
+    }
+    case "manga_chapter": {
+      const rawId = stripPrefix("manga-", item.id);
+      return (
+        <form
+          action={async () => {
+            "use server";
+            try {
+              await deleteMangaProgress({ id: rawId });
+            } catch (err) {
+              throw err;
+            }
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            aria-label={label}
+            title={label}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </form>
+      );
+    }
+    case "book_progress": {
+      const rawId = stripPrefix("book-", item.id);
+      return (
+        <form
+          action={async () => {
+            "use server";
+            try {
+              await deleteBookProgress({ id: rawId });
+            } catch (err) {
+              throw err;
+            }
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            aria-label={label}
+            title={label}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </form>
+      );
+    }
+    case "game_progress": {
+      const rawId = stripPrefix("game-", item.id);
+      return (
+        <form
+          action={async () => {
+            "use server";
+            try {
+              await deleteGameProgress({ id: rawId });
+            } catch (err) {
+              throw err;
+            }
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            aria-label={label}
+            title={label}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </form>
+      );
+    }
+    case "rating":
+      // Ratings live on the `Rating` table and aren't part of the
+      // "delete this progress row" surface. Surfacing a delete here
+      // would conflict with `deleteRating` (a separate flow).
+      return null;
+  }
 }
 
 /** Start of the current calendar month, local time. */
