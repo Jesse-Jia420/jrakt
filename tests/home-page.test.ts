@@ -60,5 +60,8 @@ describe("/home page", () => {
     // silently vanish from Recently.
     expect(src).toMatch(/kind === "game_progress"/);
     expect(src).toMatch(/kind === "book_progress"/);
+    // Recently is the "done" shelf — want/playing must not appear.
+    expect(src).toMatch(/status !== "completed"/);
+    expect(src).toMatch(/status !== "finished"/);
   });
 });

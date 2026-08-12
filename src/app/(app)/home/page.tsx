@@ -482,8 +482,10 @@ function feedItemToMedia(f: any): {
       posterPath: f.posterPath ?? null,
     };
   }
-  // getUnifiedFeed emits `book_progress` / `game_progress`; the Feed UI
-  // further suffixes by status for i18n labels. Accept both shapes.
+  // getUnifiedFeed emits `book_progress` / `game_progress` with a status
+  // field. Recently is the "done" shelf — only finished books / completed
+  // games belong here. want / reading / playing stay out (Continue covers
+  // in-progress; want-to-play is not recent activity).
   if (
     kind === "book_progress" ||
     kind === "book_progress_reading" ||
@@ -491,6 +493,10 @@ function feedItemToMedia(f: any): {
     kind === "book_progress_dnf" ||
     kind === "book_progress_want"
   ) {
+    const status =
+      (f.bookStatus as string | undefined) ??
+      (kind === "book_progress" ? undefined : kind.replace("book_progress_", ""));
+    if (status !== "finished" && kind !== "book_progress_finished") return null;
     return {
       mediaType: "book",
       tmdbId: undefined,
@@ -507,6 +513,10 @@ function feedItemToMedia(f: any): {
     kind === "game_progress_backlog" ||
     kind === "game_progress_dropped"
   ) {
+    const status =
+      (f.gameStatus as string | undefined) ??
+      (kind === "game_progress" ? undefined : kind.replace("game_progress_", ""));
+    if (status !== "completed" && kind !== "game_progress_completed") return null;
     return {
       mediaType: "game",
       tmdbId: undefined,
