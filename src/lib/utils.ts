@@ -28,6 +28,12 @@ export function tmdbImage(
   size: TmdbImageSize = "w500"
 ): string | null {
   if (!path) return null;
+  // OpenLibrary / AniList / IGDB (and already-resolved absolute URLs) must
+  // pass through unchanged — prepending the TMDB CDN base produces broken
+  // srcs like `https://image.tmdb.org/t/p/w342https://covers.openlibrary.org/...`.
+  if (/^https?:\/\//i.test(path) || path.startsWith("/api/image/")) {
+    return path;
+  }
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { PosterRow, type PosterCardData } from "@/components/poster/poster-card";
 import { getTranslations } from "next-intl/server";
 import { Sparkles } from "lucide-react";
+import { tmdbImage } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -145,9 +146,7 @@ export default async function Top100Page() {
   const top4Urls = top4.map((r) =>
     r.mediaItem.localPosterPath
       ? `/api/image/${r.mediaItem.localPosterPath}`
-      : r.mediaItem.posterPath
-        ? `https://image.tmdb.org/t/p/w342${r.mediaItem.posterPath}`
-        : null
+      : tmdbImage(r.mediaItem.posterPath, "w342")
   );
   const displayName = user?.name?.trim() || user?.username || "jrakt";
   const posterAlt = t("posterAlt", { name: displayName });
