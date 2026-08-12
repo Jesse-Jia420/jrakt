@@ -155,7 +155,7 @@ export default async function ListsIndexPage({
         );
 
   return (
-    <div className="space-y-8 overflow-x-hidden">
+    <div className="space-y-8 overflow-x-clip">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>

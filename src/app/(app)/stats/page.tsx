@@ -39,7 +39,7 @@ export default async function StatsPage() {
     .sort((a, b) => b - a);
 
   return (
-    <div className="min-w-0 w-full max-w-full space-y-8 overflow-x-hidden">
+    <div className="min-w-0 w-full max-w-full space-y-8 overflow-x-clip">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>

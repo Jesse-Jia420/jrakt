@@ -159,7 +159,7 @@ export default async function MePage() {
   };
 
   return (
-    <div className="min-w-0 space-y-8 overflow-x-hidden">
+    <div className="min-w-0 space-y-8 overflow-x-clip">
       <header className="min-w-0">
         <h1 className="font-serif text-4xl">{t("title")}</h1>
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
