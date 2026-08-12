@@ -73,7 +73,8 @@ DEPLOYMENT_TARGET=self-hosted
 JELLYFIN_SYNC_INTERVAL_MS=300000   # 5 minutes (default)
 
 # Start the worker alongside the rest of the stack
-docker compose --profile jellyfin-sync up -d
+docker compose --profile jellyfin up -d
+# alias: --profile jellyfin-sync
 ```
 
 `JELLYFIN_SYNC_INTERVAL_MS` controls how often each connection is polled.

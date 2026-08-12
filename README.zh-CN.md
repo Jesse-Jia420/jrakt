@@ -1,0 +1,117 @@
+# jrakt
+
+**English** · [中文](./README.zh-CN.md)
+
+**个人媒体追踪 —— Letterboxd 风格界面，Trakt 级记录，没有社交压力。**
+
+jrakt 是面向「自己记账」的人的可自托管 Progressive Web App。把电影、剧集、动画、漫画、图书、游戏放在同一处：观看历史、评分、评论、列表、日历、完成度，以及给 scrobbler 用的 Sync API。
+
+**状态：v1.0**
+
+> 本文为中文版。英文版见 [README.md](./README.md)。部署细节见 [DEPLOY.md](./DEPLOY.md) / [DEPLOY.zh-CN.md](./DEPLOY.zh-CN.md)。
+
+## 为什么选 jrakt
+
+- **默认私密** — 没有好友关系、没有动态广场、没有广告
+- **跨类型** — 电影 · 剧集 · 动画 · 漫画 · 图书 · 游戏
+- **双语界面** — English / 中文
+- **自托管优先** — Docker Compose + Postgres；可选 Jellyfin / Netflix / cron 工作进程
+- **集成** — 个人访问令牌（`jkt_*`）、Webhook（Plex / Jellyfin / Emby）、Radarr 列表 URL、iOS Scriptable 小组件、面向 Agent 的 MCP 工具
+
+## 功能（v1.0）
+
+| 模块 | 内容 |
+| --- | --- |
+| 片库 | TMDB / AniList / Open Library / IGDB 浏览与搜索 |
+| 追踪 | 已看 / 在读 / 在玩、自定义观看日期、评分（1–10）、Markdown 评论 |
+| 首页 | 继续 · 最近 · 想看/想读/想玩 · 完成度 · 推荐 |
+| 列表 | 手动列表、按类型默认列表、动态筛选列表 |
+| 日历 | 我的剧集 / 正在播出 / 电影上映 |
+| 完成度 | 按人物进度（导演 / 演员 / 编剧 / …） |
+| 统计 | 热力图、类型、年代、年度回顾、Top 100 海报墙 |
+| Sync API | 历史、评分、待看、scrobble start/pause/stop |
+| 自托管扩展 | Jellyfin 拉取同步、Netflix 导入、Apprise 通知 |
+
+更长的产品说明在 [`docs/`](./docs/)。
+
+## 技术栈
+
+- **Next.js 14**（App Router）+ TypeScript + Tailwind
+- **Prisma** — 本地/开发用 SQLite，Docker / 生产用 **PostgreSQL**
+- **Auth.js v5** — 邮箱密码（可选 GitHub OAuth、SMTP 验证）
+- 上游数据：TMDB、AniList、Open Library、IGDB
+
+## 快速开始（开发）
+
+```bash
+git clone <your-gitea-url>/jessejia/jrakt.git
+cd jrakt
+npm ci
+cp .env.example .env
+# 必填：
+#   TMDB_API_KEY   — https://www.themoviedb.org/settings/api
+#   AUTH_SECRET    — openssl rand -base64 32
+# 游戏可选：IGDB_CLIENT_ID / IGDB_CLIENT_SECRET
+
+npx prisma migrate dev
+npm run dev
+```
+
+打开 [http://localhost:3000](http://localhost:3000)。
+
+## 用 Docker 部署（v1.0 推荐）
+
+生产路径是 **Compose = Postgres + 应用（+ 可选 worker）**。完整步骤见 **[DEPLOY.zh-CN.md](./DEPLOY.zh-CN.md)**（英文：[DEPLOY.md](./DEPLOY.md)）。
+
+```bash
+cp .env.example .env
+# 至少设置：
+#   AUTH_SECRET=$(openssl rand -base64 32)
+#   AUTH_URL=https://jrakt.example.com   # 或 http://localhost:3000
+#   TMDB_API_KEY=...
+#   CRON_SECRET=$(openssl rand -base64 32)   # 启用 cron profile 时必填
+#   DEPLOYMENT_TARGET=self-hosted            # 启用 Jellyfin / Netflix 界面与 worker
+
+# 核心栈 + 夜间 cron（完成度 / 播出缓存 / 提醒）
+docker compose --profile cron up --build -d
+```
+
+应用监听 **http://localhost:3000**（按需用反向代理映射/发布）。
+
+常用 profile（详见 DEPLOY）：
+
+| Profile | Worker | 用途 |
+| --- | --- | --- |
+| `cron` | `worker/cron-runner.ts` | 夜间完成度与日历任务 |
+| `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | 轮询 Jellyfin 会话 / 继续观看 |
+| `netflix` | `worker/netflix-sync.ts` | 无头浏览器导入 Netflix 历史 |
+| `periodic-sync` | `worker/periodic-sync.ts` | Trakt / Simkl / MAL 定期重导 |
+
+## 配置
+
+最小可用实例：
+
+| 变量 | 开发（SQLite） | Docker |
+| --- | --- | --- |
+| `DATABASE_URL` | `file:./prisma/dev.db` | 由 Compose 指向 Postgres |
+| `AUTH_SECRET` | 必填 | 必填（不要保留 Compose 默认值） |
+| `AUTH_URL` | `http://localhost:3000` | 应用的公网 URL |
+| `TMDB_API_KEY` | 必填 | 必填 |
+
+完整列表见 [`.env.example`](./.env.example)。功能说明：
+
+- [Auth](./docs/auth.md) · [Jellyfin](./docs/jellyfin-sync.md) · [Netflix](./docs/netflix-sync.md)
+- [Webhooks](./docs/webhooks.md) · [Radarr](./docs/radarr-sync.md) · [Widget](./docs/widget.md)
+- [MCP server](./docs/mcp-server.md) · [Notifications](./docs/notifications.md)
+
+## 质量检查
+
+```bash
+npm run typecheck
+npm test
+npm run test:e2e   # 需要 TMDB_API_KEY + `npm run build`
+```
+
+## 许可证
+
+MIT

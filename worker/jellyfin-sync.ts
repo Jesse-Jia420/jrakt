@@ -5,7 +5,8 @@
  * `syncJellyfinForConnection`. Runs in its own Docker container with a
  * profile, NOT inside the Next.js process.
  *
- *   docker compose --profile jellyfin-sync up -d
+ *   docker compose --profile jellyfin up -d
+ *   # alias: --profile jellyfin-sync
  *
  * Prereqs:
  *  - DEPLOYMENT_TARGET=self-hosted in the environment.

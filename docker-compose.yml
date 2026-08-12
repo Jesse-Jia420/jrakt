@@ -34,6 +34,24 @@ services:
       NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-${SENTRY_DSN:-}}
       DEPLOYMENT_TARGET: ${DEPLOYMENT_TARGET:-}
 
+  # Self-hosted-only: polls Jellyfin sessions / Continue Watching.
+  # Opt-in via `docker compose --profile jellyfin up -d`
+  # (alias: --profile jellyfin-sync). See docs/jellyfin-sync.md.
+  jellyfin-sync:
+    build: .
+    command: ["npx", "tsx", "worker/jellyfin-sync.ts"]
+    environment:
+      DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
+      DEPLOYMENT_TARGET: self-hosted
+      JELLYFIN_SYNC_INTERVAL_MS: ${JELLYFIN_SYNC_INTERVAL_MS:-300000}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["jellyfin", "jellyfin-sync"]
+
   # Self-hosted-only: pulls Netflix viewing activity via headless Playwright.
   # Opt-in via `docker compose --profile netflix up -d`. Requires Playwright
   # browsers; see docs/netflix-sync.md for setup.

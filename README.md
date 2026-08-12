@@ -1,70 +1,114 @@
 # jrakt
 
-> A Letterboxd-flavored, Trakt-compatible web app for tracking what you watch, what you want to watch, and what you've already seen — built as a PWA.
+**English** · [中文](./README.zh-CN.md)
 
-## Highlights
+**Personal media tracker — Letterboxd-flavored UI, Trakt-grade logging, no social pressure.**
 
-- **Massive library** — classics through upcoming releases via TMDB.
-- **Watchlist** — curated lists with drag-to-reorder.
-- **History / Ratings / Reviews** — timeline view, 1-10 scoring, Markdown reviews with spoiler tags.
-- **Sync API** — REST endpoints with personal access tokens (`jkt_*`) for scrobblers / Plex / Kodi integrations.
-- **Stats** — annual heatmap, genre & decade breakdowns, taste-based recommendations.
-- **Poster wall** — virtualized full-screen grid of everything you've seen.
+jrakt is a self-hostable Progressive Web App for people who keep a list. Track movies, TV, anime, manga, books, and games in one place: watch history, ratings, reviews, lists, calendar, completion, and a Sync API for scrobblers.
+
+**Status: v1.0**
+
+## Why jrakt
+
+- **Private by default** — no friends graph, no activity shout walls, no ads
+- **Cross-type** — movies · TV · anime · manga · books · games
+- **Bilingual** — English / 中文 UI
+- **Self-hosted first** — Docker Compose + Postgres; optional Jellyfin / Netflix / cron workers
+- **Integrations** — personal access tokens (`jkt_*`), webhooks (Plex / Jellyfin / Emby), Radarr list URL, iOS Scriptable widget, MCP tools for agents
+
+## Features (v1.0)
+
+| Area | What you get |
+| --- | --- |
+| Library | TMDB / AniList / Open Library / IGDB browse + search |
+| Tracking | Watched / reading / playing status, custom watched dates, ratings (1–10), Markdown reviews |
+| Home | Continue · Recently · Anticipated · Completion · Recommendations |
+| Lists | Manual lists, per-type defaults, dynamic saved filters |
+| Calendar | My shows / on the air / movie releases |
+| Completion | Per-person progress (director / actor / writer / …) |
+| Stats | Heatmap, genres, decades, year-in-review, Top 100 poster wall |
+| Sync API | History, ratings, watchlist, scrobble start/pause/stop |
+| Self-hosted extras | Jellyfin pull sync, Netflix import, Apprise notifications |
+
+Longer product notes live under [`docs/`](./docs/).
 
 ## Stack
 
-- Next.js 15 (App Router, RSC) + TypeScript
-- Tailwind CSS + shadcn/ui (Radix)
-- Prisma + SQLite (dev) / PostgreSQL (prod)
-- Auth.js v5
-- TMDB API v3
-- `@tanstack/react-virtual`, Recharts
+- **Next.js 14** (App Router) + TypeScript + Tailwind
+- **Prisma** — SQLite for local/dev, **PostgreSQL** in Docker / production
+- **Auth.js v5** — email/password (+ optional GitHub OAuth, SMTP verification)
+- Upstream: TMDB, AniList, Open Library, IGDB
 
-## Quick start
+## Quick start (development)
 
 ```bash
-# 1. Install
-npm install
-
-# 2. Configure
+git clone <your-gitea-url>/jessejia/jrakt.git
+cd jrakt
+npm ci
 cp .env.example .env
-# fill in TMDB_API_KEY (https://www.themoviedb.org/settings/api)
-# generate AUTH_SECRET: openssl rand -base64 32
+# Required:
+#   TMDB_API_KEY   — https://www.themoviedb.org/settings/api
+#   AUTH_SECRET    — openssl rand -base64 32
+# Optional for games: IGDB_CLIENT_ID / IGDB_CLIENT_SECRET
 
-# 3. Database
-npx prisma migrate dev --name init
-
-# 4. Run
+npx prisma migrate dev
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Deploy
+## Deploy with Docker (recommended for v1.0)
 
-See [DEPLOY.md](./DEPLOY.md) for Docker Compose (Postgres) and Vercel + managed Postgres.
+Production path is **Compose = Postgres + app (+ optional workers)**. Full walkthrough: **[DEPLOY.md](./DEPLOY.md)** ([中文](./DEPLOY.zh-CN.md)).
 
 ```bash
-# Self-hosted
-export TMDB_API_KEY=...
-export AUTH_SECRET=$(openssl rand -base64 32)
-docker compose up --build -d
+cp .env.example .env
+# Set at least:
+#   AUTH_SECRET=$(openssl rand -base64 32)
+#   AUTH_URL=https://jrakt.example.com   # or http://localhost:3000
+#   TMDB_API_KEY=...
+#   CRON_SECRET=$(openssl rand -base64 32)   # required if you enable the cron profile
+#   DEPLOYMENT_TARGET=self-hosted            # enables Jellyfin / Netflix UI + workers
+
+# Core stack + nightly cron (completion / airing / reminders)
+docker compose --profile cron up --build -d
 ```
+
+App listens on **http://localhost:3000** (map/publish as needed behind a reverse proxy).
+
+Useful profiles (see DEPLOY.md):
+
+| Profile | Worker | Purpose |
+| --- | --- | --- |
+| `cron` | `worker/cron-runner.ts` | Nightly completion + calendar jobs |
+| `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | Poll Jellyfin sessions / resume |
+| `netflix` | `worker/netflix-sync.ts` | Headless Netflix history import |
+| `periodic-sync` | `worker/periodic-sync.ts` | Trakt / Simkl / MAL re-import |
+
+## Configuration
+
+Minimum for a working instance:
+
+| Variable | Dev (SQLite) | Docker |
+| --- | --- | --- |
+| `DATABASE_URL` | `file:./prisma/dev.db` | set by Compose to Postgres |
+| `AUTH_SECRET` | required | required (do not keep the Compose default) |
+| `AUTH_URL` | `http://localhost:3000` | public URL of the app |
+| `TMDB_API_KEY` | required | required |
+
+Full list: [`.env.example`](./.env.example). Feature deep-dives:
+
+- [Auth](./docs/auth.md) · [Jellyfin](./docs/jellyfin-sync.md) · [Netflix](./docs/netflix-sync.md)
+- [Webhooks](./docs/webhooks.md) · [Radarr](./docs/radarr-sync.md) · [Widget](./docs/widget.md)
+- [MCP server](./docs/mcp-server.md) · [Notifications](./docs/notifications.md)
 
 ## Quality
 
 ```bash
 npm run typecheck
 npm test
-npm run test:e2e   # needs TMDB_API_KEY + a prior `npm run build`
+npm run test:e2e   # needs TMDB_API_KEY + `npm run build`
 ```
-
-## Milestones
-
-- **M1–M4** — Library, lists, sync/scrobble API, stats, calendar, Watch Now
-- **M5** — Privacy export/import, Docker/Postgres deploy, CI + Playwright smoke
-
-See `docs/roadmap.md` for the full product roadmap.
 
 ## License
 
