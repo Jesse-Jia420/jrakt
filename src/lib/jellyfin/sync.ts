@@ -9,11 +9,13 @@
  * For each connection we:
  *   1. Resolve the Jellyfin user id (from `connection.username` if set,
  *      otherwise fall back to whichever user owns the most sessions).
- *   2. Fetch `/Sessions` and process actively-playing ones.
- *   3. Fetch `/Users/{userId}/Items/Resume` and process paused/stopped ones.
- *   4. For each item, ensure a jrakt `MediaItem` row exists (TMDB lookup),
+ *   2. Fetch `/Sessions` and process actively-playing ones → watching.
+ *   3. Fetch `/Users/{userId}/Items/Resume` (paused / mid-watch stops).
+ *   4. Fetch recent `DatePlayed` items so finished titles (Played=true,
+ *      dropped from Resume) still become jrakt `completed` / 「最近」.
+ *   5. For each item, ensure a jrakt `MediaItem` row exists (TMDB lookup),
  *      then write `EpisodeProgress` (TV) or `WatchHistory` (movie).
- *   5. Persist lastSyncedAt / status / counts on the connection row.
+ *   6. Persist lastSyncedAt / status / counts on the connection row.
  *
  * Dedup: `EpisodeProgress` has a unique (userId, mediaItemId, season, episode)
  * so TV rows are naturally upsert-safe. For movies we key on
@@ -26,6 +28,7 @@ import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import {
   getActiveSessions,
   getResumeItems,
+  getRecentlyPlayedItems,
   findUserIdByName,
   isSessionPlaying,
   jellyfinTypeToMediaType,
@@ -34,14 +37,24 @@ import {
   type JellyfinResumeItem,
   type JellyfinSession,
 } from "./client";
+import { triageJellyfinPlayback } from "./playback-triage";
 
-/** Same state machine as webhook-handler / e55ba51:
- *   < 5%  → discard (do not write; clear any prior in-progress row)
- *   5–90% → watching
- *   ≥ 90% → completed / watched
+export {
+  triageJellyfinPlayback,
+  MIN_PROGRESS_TO_RECORD,
+  MIN_PROGRESS_TO_MARK_WATCHED,
+} from "./playback-triage";
+export type { JellyfinPlaybackBucket } from "./playback-triage";
+
+/**
+ * Pull-sync uses the shared e55ba51 triage in `playback-triage.ts`:
+ *
+ *   while actively playing → watching (≥5%), never completed mid-play
+ *   after stop / resume / DatePlayed → discard / watching / completed
  */
-const MIN_PROGRESS_TO_RECORD = 5;
-const MIN_PROGRESS_TO_MARK_WATCHED = 90;
+
+/** How far back DatePlayed rows are considered on each tick. */
+const RECENT_PLAYED_LOOKBACK_MS = 48 * 60 * 60 * 1000;
 
 export type JellyfinSyncStatus =
   | "ok"
@@ -59,6 +72,8 @@ export interface JellyfinSyncResult {
   status: JellyfinSyncStatus;
   sessions: number;
   resumes: number;
+  /** Completed rows imported from DatePlayed / Played=true. */
+  played: number;
   errors: string[];
   message?: string;
   startedAt: Date;
@@ -250,7 +265,9 @@ function sessionProgressPct(s: JellyfinSession): number | null {
 
 function resumeProgressPct(item: JellyfinResumeItem): number | null {
   const explicit = item.UserData?.PlayedPercentage;
-  if (typeof explicit === "number" && explicit > 0) return Math.min(100, Math.round(explicit));
+  if (typeof explicit === "number" && explicit > 0) {
+    return Math.min(100, Math.round(explicit));
+  }
   const pos = item.UserData?.PlaybackPositionTicks;
   const runtime = item.RunTimeTicks;
   if (!pos || !runtime || runtime <= 0) return null;
@@ -302,12 +319,20 @@ async function clearInProgress(opts: {
   }
 }
 
-function triageProgressPct(
-  pct: number | null
-): "discarded" | "watching" | "completed" {
-  if (pct == null || pct < MIN_PROGRESS_TO_RECORD) return "discarded";
-  if (pct < MIN_PROGRESS_TO_MARK_WATCHED) return "watching";
-  return "completed";
+function itemKey(opts: {
+  tmdbId: number;
+  mediaType: "movie" | "tv";
+  seasonNumber?: number | null;
+  episodeNumber?: number | null;
+}): string {
+  if (
+    opts.mediaType === "tv" &&
+    opts.seasonNumber != null &&
+    opts.episodeNumber != null
+  ) {
+    return `tv:${opts.tmdbId}:S${opts.seasonNumber}E${opts.episodeNumber}`;
+  }
+  return `${opts.mediaType}:${opts.tmdbId}`;
 }
 
 /** Process a single Jellyfin session. Returns true on a successful write. */
@@ -323,7 +348,10 @@ async function processSession(
   const seasonNumber = session.NowPlayingItem.ParentIndexNumber ?? null;
   const episodeNumber = session.NowPlayingItem.IndexNumber ?? null;
   const pct = sessionProgressPct(session);
-  const bucket = triageProgressPct(pct);
+  const bucket = triageJellyfinPlayback({
+    progressPct: pct,
+    activelyPlaying: true,
+  });
   if (bucket === "discarded") {
     // Actively playing under 5%: do not create a watching card yet.
     return false;
@@ -334,15 +362,15 @@ async function processSession(
     tmdbId,
     mediaType,
     watchedAt,
-    status: bucket,
+    status: "watching",
     seasonNumber,
     episodeNumber,
     progressPct: pct,
   });
 }
 
-/** Process a single resume item. Returns true on a successful write. */
-async function processResumeItem(
+/** Process a resume / recent-played item with the stop-side state machine. */
+async function processStoppedItem(
   conn: { userId: string },
   item: JellyfinResumeItem
 ): Promise<boolean> {
@@ -352,7 +380,8 @@ async function processResumeItem(
   const seasonNumber = item.ParentIndexNumber ?? null;
   const episodeNumber = item.IndexNumber ?? null;
   const pct = resumeProgressPct(item);
-  const bucket = triageProgressPct(pct);
+  const played = item.UserData?.Played === true;
+  const bucket = triageJellyfinPlayback({ progressPct: pct, played });
   const lastPlayed = item.UserData?.LastPlayedDate
     ? new Date(item.UserData.LastPlayedDate)
     : new Date();
@@ -385,6 +414,7 @@ export async function syncJellyfinForConnection(
   const errors: string[] = [];
   let sessionCount = 0;
   let resumeCount = 0;
+  let playedCount = 0;
 
   try {
     assertSelfHosted();
@@ -394,6 +424,7 @@ export async function syncJellyfinForConnection(
       status: "not_deployed",
       sessions: 0,
       resumes: 0,
+      played: 0,
       errors: [err instanceof Error ? err.message : String(err)],
       startedAt,
       finishedAt: new Date(),
@@ -409,6 +440,7 @@ export async function syncJellyfinForConnection(
       status: "no_connection",
       sessions: 0,
       resumes: 0,
+      played: 0,
       errors: [`No JellyfinConnection with id ${connectionId}`],
       startedAt,
       finishedAt: new Date(),
@@ -416,6 +448,8 @@ export async function syncJellyfinForConnection(
   }
 
   let fallbackUserId: string | null = null;
+  /** Keys already handled this tick (session / resume) — skip duplicate recent. */
+  const seenKeys = new Set<string>();
 
   try {
     const sessions = await getActiveSessions(conn.serverUrl, conn.apiKey);
@@ -426,7 +460,18 @@ export async function syncJellyfinForConnection(
       if (!isSessionPlaying(s)) continue;
       if (!s.NowPlayingItem) continue;
       if (!fallbackUserId) fallbackUserId = s.UserId;
-      if (tmdbIdFromItem(s.NowPlayingItem) == null) continue;
+      const tmdbId = tmdbIdFromItem(s.NowPlayingItem);
+      if (tmdbId == null) continue;
+      const mediaType =
+        jellyfinTypeToMediaType(s.NowPlayingItem.Type) ?? "movie";
+      seenKeys.add(
+        itemKey({
+          tmdbId,
+          mediaType,
+          seasonNumber: s.NowPlayingItem.ParentIndexNumber ?? null,
+          episodeNumber: s.NowPlayingItem.IndexNumber ?? null,
+        })
+      );
       const ok = await processSession(conn, s);
       if (ok) sessionCount += 1;
     }
@@ -448,13 +493,14 @@ export async function syncJellyfinForConnection(
       status,
       sessions: 0,
       resumes: 0,
+      played: 0,
       errors: [msg],
       startedAt,
       finishedAt: new Date(),
     };
   }
 
-  // Resolve the Jellyfin user for resume data.
+  // Resolve the Jellyfin user for resume + recent-played data.
   const userResolution = await resolveJellyfinUserId(
     conn.serverUrl,
     conn.apiKey,
@@ -487,6 +533,7 @@ export async function syncJellyfinForConnection(
       status,
       sessions: sessionCount,
       resumes: 0,
+      played: 0,
       errors,
       message,
       startedAt,
@@ -502,8 +549,17 @@ export async function syncJellyfinForConnection(
       50
     );
     for (const r of resumes) {
-      if (tmdbIdFromItem(r) == null) continue;
-      const ok = await processResumeItem(conn, r);
+      const tmdbId = tmdbIdFromItem(r);
+      if (tmdbId == null) continue;
+      const mediaType = jellyfinTypeToMediaType(r.Type) ?? "movie";
+      const key = itemKey({
+        tmdbId,
+        mediaType,
+        seasonNumber: r.ParentIndexNumber ?? null,
+        episodeNumber: r.IndexNumber ?? null,
+      });
+      seenKeys.add(key);
+      const ok = await processStoppedItem(conn, r);
       if (ok) resumeCount += 1;
     }
   } catch (err) {
@@ -512,18 +568,71 @@ export async function syncJellyfinForConnection(
     );
   }
 
+  // Finished titles leave Resume (Played=true, position 0). Import them from
+  // DatePlayed so 「最近」 / completed history stays in sync with Emby.
+  const lookbackStart = new Date(
+    Math.min(
+      Date.now() - RECENT_PLAYED_LOOKBACK_MS,
+      (conn.lastSyncedAt?.getTime() ?? Date.now()) - 60 * 60 * 1000
+    )
+  );
+
+  try {
+    const recent = await getRecentlyPlayedItems(
+      conn.serverUrl,
+      conn.apiKey,
+      userResolution.userId,
+      50
+    );
+    for (const r of recent) {
+      const tmdbId = tmdbIdFromItem(r);
+      if (tmdbId == null) continue;
+      const mediaType = jellyfinTypeToMediaType(r.Type) ?? "movie";
+      const key = itemKey({
+        tmdbId,
+        mediaType,
+        seasonNumber: r.ParentIndexNumber ?? null,
+        episodeNumber: r.IndexNumber ?? null,
+      });
+      if (seenKeys.has(key)) continue;
+
+      const lastPlayedRaw = r.UserData?.LastPlayedDate;
+      if (!lastPlayedRaw) continue;
+      const lastPlayed = new Date(lastPlayedRaw);
+      if (Number.isNaN(lastPlayed.getTime()) || lastPlayed < lookbackStart) {
+        continue;
+      }
+
+      const played = r.UserData?.Played === true;
+      const pct = resumeProgressPct(r);
+      const bucket = triageJellyfinPlayback({ progressPct: pct, played });
+      // Recent-played pass is for completions (and clearing discarded). Mid
+      // progress without Resume is unusual; Resume pass already covers those.
+      if (bucket === "watching") continue;
+
+      const ok = await processStoppedItem(conn, r);
+      if (ok) playedCount += 1;
+      seenKeys.add(key);
+    }
+  } catch (err) {
+    errors.push(
+      `recentPlayed: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
   // Decide final status.
   let status: JellyfinSyncStatus;
   let message: string;
-  if (sessionCount === 0 && resumeCount === 0) {
+  if (sessionCount === 0 && resumeCount === 0 && playedCount === 0) {
     status = "no_sessions";
-    message = "No active sessions and no resume items for this user.";
+    message =
+      "No active sessions, resume items, or recent completions for this user.";
   } else if (errors.length > 0) {
     status = "partial";
-    message = `Imported ${sessionCount} active + ${resumeCount} resume items, but ${errors.length} error(s) occurred.`;
+    message = `Imported ${sessionCount} active + ${resumeCount} resume + ${playedCount} completed, but ${errors.length} error(s) occurred.`;
   } else {
     status = "ok";
-    message = `Imported ${sessionCount} active + ${resumeCount} resume items.`;
+    message = `Imported ${sessionCount} active + ${resumeCount} resume + ${playedCount} completed.`;
   }
 
   await prisma.jellyfinConnection.update({
@@ -542,6 +651,7 @@ export async function syncJellyfinForConnection(
     status,
     sessions: sessionCount,
     resumes: resumeCount,
+    played: playedCount,
     errors,
     message,
     startedAt,

@@ -14,7 +14,7 @@ This is the **complement** to the Jellyfin webhook receiver at
 | Channel | Latency | Reliability | Scope | Cost |
 | --- | --- | --- | --- | --- |
 | **Webhook** (`/api/webhooks/jellyfin`) | Sub-second | Drops on network blip, server restart, or rate-limit. Requires the Webhook plugin on the Jellyfin server. | Only the events Jellyfin emits. Paused and stopped events are easy to miss. | One HTTP POST per playback transition. |
-| **Pull sync** (`worker/jellyfin-sync.ts`) | Up to one `JELLYFIN_SYNC_INTERVAL_MS` (default 5 min) | Idempotent, retries every tick. Self-heals after jrakt restarts because it re-reads `/Sessions` and `/Items/Resume` from scratch. | Sees **every** active session and every "Continue Watching" row, even sessions the webhook never fired for. | One HTTP GET per user per interval — negligible. |
+| **Pull sync** (`worker/jellyfin-sync.ts`) | Up to one `JELLYFIN_SYNC_INTERVAL_MS` (default 5 min) | Idempotent, retries every tick. Self-heals after jrakt restarts because it re-reads `/Sessions`, `/Items/Resume`, and recent `DatePlayed` rows. | Sees **every** active session, every "Continue Watching" row, and recently **finished** titles (`Played=true` — these leave Resume). | A few HTTP GETs per user per interval — negligible. |
 
 **Recommendation**: turn on both. The webhook is your realtime signal; pull
 sync is your safety net.
@@ -113,15 +113,22 @@ it, and only when Jellyfin successfully POSTs. Common failure modes:
   failed.
 
 Pull sync doesn't care about any of that. On every tick it asks Jellyfin
-"What's playing right now?" and "What has the user paused on?" — i.e.
-ground truth. Anything it discovers is imported; anything the webhook
-already wrote is upserted (or simply duplicated, which is harmless for the
-"still playing" path).
+"What's playing right now?", "What's on Continue Watching?", and "What was
+recently finished?" — i.e. ground truth. Anything it discovers is imported;
+anything the webhook already wrote is upserted (or simply refreshed).
 
-In practice the two paths converge quickly: the webhook fires within
-seconds of `PlaybackStart`, the pull worker confirms the session within
-5 minutes, and a `PlaybackStop` from either channel marks the item watched
-at ≥80% progress.
+Playback triage matches the webhook / e55ba51 state machine:
+
+| Signal | jrakt result |
+| --- | --- |
+| Actively playing, progress &lt; 5% | ignore (no watching card yet) |
+| Actively playing, progress ≥ 5% | `watching` (even if ≥ 90% — completed only after stop) |
+| Stopped / resume, progress &lt; 5% | clear any prior `watching` row |
+| Stopped / resume, 5–90% | `watching` |
+| Stopped with progress ≥ 90%, **or** `UserData.Played=true` | `completed` → 「最近」 |
+
+Finished titles usually leave Resume (position cleared). Pull sync therefore
+also reads recent `DatePlayed` rows so completions are not lost between ticks.
 
 ---
 
@@ -129,8 +136,9 @@ at ≥80% progress.
 
 | Source | Path | jrakt target | Status |
 | --- | --- | --- | --- |
-| Active session (not paused) | `GET /Sessions` → `NowPlayingItem` | `EpisodeProgress` (TV) or `WatchHistory` (movie) | `watching`, auto-promoted to `completed` at ≥80% progress |
-| Paused / stopped entry | `GET /Users/{userId}/Items/Resume` | `EpisodeProgress` (TV) or `WatchHistory` (movie) | `paused`; promoted to `completed` only at >95% (essentially done) |
+| Active session (not paused) | `GET /Sessions` → `NowPlayingItem` | `EpisodeProgress` (TV) or `WatchHistory` (movie) | `watching` when ≥5% |
+| Paused / mid-watch stop | `GET /Users/{userId}/Items/Resume` | same | `watching` (5–90%) or `completed` (≥90% / Played) |
+| Recently finished | `GET /Users/{userId}/Items?SortBy=DatePlayed` | same | `completed` when `Played=true` (or ≥90%) |
 
 TMDB ids are read from `ProviderIds.Tmdb` on the Jellyfin item. If a
 library item doesn't have a TMDB id (very common — Jellyfin doesn't fetch

@@ -14,7 +14,7 @@
  *  - TMDB_API_KEY so the worker can resolve Jellyfin items to TMDB.
  *
  * Logs:
- *   [jellyfin-sync] user=jessejia server=http://... sessions=3 resumes=12 errors=0
+ *   [jellyfin-sync] user=jessejia server=http://... sessions=3 resumes=12 played=2 errors=0
  */
 import { prisma } from "../src/lib/db";
 import { syncJellyfinForConnection } from "../src/lib/jellyfin/sync";
@@ -46,7 +46,7 @@ async function tick(): Promise<void> {
     try {
       const r = await syncJellyfinForConnection(c.id);
       console.log(
-        `[jellyfin-sync] user=${label} server=${c.serverUrl} status=${r.status} sessions=${r.sessions} resumes=${r.resumes} errors=${r.errors.length}`
+        `[jellyfin-sync] user=${label} server=${c.serverUrl} status=${r.status} sessions=${r.sessions} resumes=${r.resumes} played=${r.played} errors=${r.errors.length}`
       );
       if (r.errors.length > 0) {
         for (const e of r.errors.slice(0, 3)) {

@@ -284,7 +284,14 @@ export async function testJellyfin(
  */
 export async function syncJellyfinNow(
   connectionId: string
-): Promise<{ ok: boolean; error?: string; sessions?: number; resumes?: number; status?: string }> {
+): Promise<{
+  ok: boolean;
+  error?: string;
+  sessions?: number;
+  resumes?: number;
+  played?: number;
+  status?: string;
+}> {
   let userId: string;
   try {
     userId = await requireUserId();
@@ -306,6 +313,7 @@ export async function syncJellyfinNow(
       ok: result.ok,
       sessions: result.sessions,
       resumes: result.resumes,
+      played: result.played,
       status: result.status,
       error: result.errors[0],
     };

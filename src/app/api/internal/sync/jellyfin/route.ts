@@ -52,6 +52,7 @@ export async function POST(req: Request) {
       status: result.status,
       sessions: result.sessions,
       resumes: result.resumes,
+      played: result.played,
       message: result.message,
       errors: result.errors,
     });

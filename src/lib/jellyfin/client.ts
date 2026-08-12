@@ -1,8 +1,10 @@
 /**
  * Minimal Jellyfin HTTP client used by the pull-sync worker and the "Test
- * connection" UI button. We intentionally only implement the three endpoints
- * we need: `/Sessions`, `/Users/{userId}/Items/Resume`, and a generic
- * `/Users` list (used to auto-discover the Jellyfin user id from a username).
+ * connection" UI button. Endpoints we use:
+ *   - `/Sessions`
+ *   - `/Users/{userId}/Items/Resume`
+ *   - `/Users/{userId}/Items` (recently played — DatePlayed)
+ *   - `/Users` (username → id)
  *
  * Auth: the user's personal API key is sent via the legacy `X-Emby-Token`
  * header — Jellyfin kept Emby's header name for backwards compatibility.
@@ -227,12 +229,43 @@ export async function getResumeItems(
 ): Promise<JellyfinResumeItem[]> {
   const qs = new URLSearchParams({
     Limit: String(limit),
-    Fields: "ProviderIds",
+    Fields: "ProviderIds,UserData",
   });
   const res = await jfFetch<JellyfinResumeItem[] | { Items?: JellyfinResumeItem[] }>(
     serverUrl,
     apiKey,
     `/Users/${encodeURIComponent(userId)}/Items/Resume?${qs.toString()}`
+  );
+  if (Array.isArray(res)) return res;
+  return res?.Items ?? [];
+}
+
+/**
+ * Recently touched playback rows (`SortBy=DatePlayed`).
+ *
+ * Resume alone is not enough for the e55ba51 state machine: once a title is
+ * finished Emby/Jellyfin typically sets `UserData.Played=true`, clears the
+ * position, and **drops it from Resume**. Pull-sync must also read this list
+ * or completed watches never become jrakt `WatchHistory` / 「最近」.
+ */
+export async function getRecentlyPlayedItems(
+  serverUrl: string,
+  apiKey: string,
+  userId: string,
+  limit = 50
+): Promise<JellyfinResumeItem[]> {
+  const qs = new URLSearchParams({
+    SortBy: "DatePlayed",
+    SortOrder: "Descending",
+    Recursive: "true",
+    IncludeItemTypes: "Movie,Episode",
+    Fields: "ProviderIds,UserData",
+    Limit: String(limit),
+  });
+  const res = await jfFetch<JellyfinResumeItem[] | { Items?: JellyfinResumeItem[] }>(
+    serverUrl,
+    apiKey,
+    `/Users/${encodeURIComponent(userId)}/Items?${qs.toString()}`
   );
   if (Array.isArray(res)) return res;
   return res?.Items ?? [];
