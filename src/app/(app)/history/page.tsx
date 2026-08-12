@@ -15,7 +15,7 @@ import { getUnifiedFeed, type FeedItem } from "@/lib/feed";
 import type { MediaKind } from "@/lib/media";
 import { getLocale, getTranslations } from "next-intl/server";
 import { dateLocale, type Locale } from "@/i18n/config";
-import { TypeTabs } from "@/components/nav/type-tabs";
+import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { Button } from "@/components/ui/button";
 import { resolveActiveType } from "@/lib/active-type";
 
@@ -296,7 +296,9 @@ export default async function HistoryPage({
   };
 
   return (
-    <div className="space-y-12">
+    <div className="min-w-0 space-y-6 overflow-x-clip">
+      <TypeTabsBar basePath="/history" active={filterType} />
+
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
@@ -305,10 +307,6 @@ export default async function HistoryPage({
           </p>
         </div>
       </header>
-
-      <div className="min-w-0 py-0">
-        <TypeTabs basePath="/history" active={filterType} />
-      </div>
 
       {range === "month" && (
         <p className="rounded-md border border-border bg-card/50 px-3 py-2 text-xs text-muted-foreground">
