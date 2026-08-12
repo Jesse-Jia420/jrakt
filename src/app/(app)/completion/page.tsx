@@ -70,7 +70,9 @@ export default async function CompletionPage({
   const rowsAll = await getPersonCompletions(session.user.id, {
     mediaType: filterMediaType,
     minWatched: 1,
-    limit: 1000,
+    // High enough that incomplete rows aren't truncated away by the
+    // flood of thin/false-100% actor stubs before page filters run.
+    limit: 10000,
   });
 
   // Completion-status filter (URL param: ?filter=all|progress|complete).
