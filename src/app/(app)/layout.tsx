@@ -9,6 +9,7 @@ import { GlobalBackButton } from "@/components/nav/global-back-button";
 import { MainShell } from "@/components/layout/main-shell";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { JellyfinStatusPill } from "@/components/jellyfin/jellyfin-status-pill";
+import { StickySubnavHost } from "@/components/nav/sticky-subnav";
 import { getTranslations } from "next-intl/server";
 
 const navItems = [
@@ -60,25 +61,69 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <Providers>
       <div className="min-h-screen bg-background text-foreground">
-        {/* Desktop / tablet top bar — hidden on mobile */}
-        <header className="sticky top-0 z-40 hidden border-b border-border bg-background/85 backdrop-blur md:block">
-          <div className="container flex h-14 items-center gap-4 lg:gap-6">
+        {/*
+          One sticky chrome for header + optional TypeTabs. TypeTabs portal
+          into StickySubnavHost so they are not a second sticky element
+          (that dual-sticky setup caused vertical jitter on scroll).
+          Glass tokens match across the stack.
+        */}
+        <div className="sticky top-0 z-40 bg-background/90 backdrop-blur md:bg-background/85">
+          {/* Desktop / tablet top bar — hidden on mobile */}
+          <header className="hidden border-b border-border md:block">
+            <div className="container flex h-14 items-center gap-4 lg:gap-6">
+              <Link href="/" className="font-serif text-xl font-semibold tracking-tight">
+                {tCommon("siteName")}
+                <span className="text-primary">.</span>
+              </Link>
+              <nav className="flex items-center gap-1 overflow-x-auto scrollbar-thin">
+                {navItems.map(({ href, label, icon: Icon }) => (
+                  <Link
+                    key={href}
+                    href={`${href}${typeQuery}`}
+                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {tNav(label)}
+                  </Link>
+                ))}
+              </nav>
+              <div className="flex-1" />
+              <JellyfinStatusPill />
+              <LanguageSwitcher />
+              {session?.user ? (
+                <form
+                  action={async () => {
+                    "use server";
+                    await signOut({ redirectTo: "/" });
+                  }}
+                >
+                  <button
+                    type="submit"
+                    className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    {tCommon("signOut")}
+                  </button>
+                </form>
+              ) : (
+                <Link
+                  href="/sign-in"
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:bg-primary/90"
+                >
+                  {tCommon("signIn")}
+                </Link>
+              )}
+            </div>
+          </header>
+
+          {/* Mobile top bar — logo + search icon only */}
+          <header
+            className="flex h-14 items-center gap-2 border-b border-border px-4 md:hidden"
+            style={{ paddingTop: "env(safe-area-inset-top)" }}
+          >
             <Link href="/" className="font-serif text-xl font-semibold tracking-tight">
               {tCommon("siteName")}
               <span className="text-primary">.</span>
             </Link>
-            <nav className="flex items-center gap-1 overflow-x-auto scrollbar-thin">
-              {navItems.map(({ href, label, icon: Icon }) => (
-                <Link
-                  key={href}
-                  href={`${href}${typeQuery}`}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tNav(label)}
-                </Link>
-              ))}
-            </nav>
             <div className="flex-1" />
             <JellyfinStatusPill />
             <LanguageSwitcher />
@@ -91,7 +136,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               >
                 <button
                   type="submit"
-                  className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={tCommon("signOut")}
+                  className="min-h-[44px] min-w-[44px] rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   {tCommon("signOut")}
                 </button>
@@ -99,50 +145,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             ) : (
               <Link
                 href="/sign-in"
-                className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:bg-primary/90"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
               >
                 {tCommon("signIn")}
               </Link>
             )}
-          </div>
-        </header>
+          </header>
 
-        {/* Mobile top bar — logo + search icon only */}
-        <header
-          className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-4 backdrop-blur md:hidden"
-          style={{ paddingTop: "env(safe-area-inset-top)" }}
-        >
-          <Link href="/" className="font-serif text-xl font-semibold tracking-tight">
-            {tCommon("siteName")}
-            <span className="text-primary">.</span>
-          </Link>
-          <div className="flex-1" />
-          <JellyfinStatusPill />
-          <LanguageSwitcher />
-          {session?.user ? (
-            <form
-              action={async () => {
-                "use server";
-                await signOut({ redirectTo: "/" });
-              }}
-            >
-              <button
-                type="submit"
-                aria-label={tCommon("signOut")}
-                className="min-h-[44px] min-w-[44px] rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                {tCommon("signOut")}
-              </button>
-            </form>
-          ) : (
-            <Link
-              href="/sign-in"
-              className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-            >
-              {tCommon("signIn")}
-            </Link>
-          )}
-        </header>
+          <StickySubnavHost />
+        </div>
 
         {/* Page content; dynamic pb to clear bottom tabs + floating search bar */}
         <MainShell>{children}</MainShell>

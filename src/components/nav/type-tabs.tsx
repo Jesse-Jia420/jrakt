@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 import { persistActiveTypeClient } from "@/lib/active-type-client";
+import { StickySubnavPortal } from "@/components/nav/sticky-subnav";
 
 export type TypeTabsActive = MediaKind | "all";
 
@@ -125,34 +126,24 @@ export function TypeTabs({ basePath, active, className, extraParams, onChange }:
 
 /**
  * Sticky strip used on hub pages (Home, Library, Lists, History,
- * Completion, Search). Keeps TypeTabs flush under the h-14 app header
- * with the same chrome everywhere — do not reimplement this wrapper
- * inline on individual pages.
- *
- * Implementation notes (the bar had a 1-px vertical jitter on scroll):
- *
- *   - `backdrop-blur` was the primary culprit. backdrop-filter forces a
- *     new compositor layer per scroll tick in some browsers (Safari /
- *     older Chrome), and that re-rasterization produces sub-pixel
- *     rounding errors that look like vertical shake. We drop it; the
- *     opaque `bg-background` + `border-b` reads as "card-like" anyway.
- *   - `bg-background/95` had an alpha channel that, combined with the
- *     parent's `overflow-x-clip`, was being rounded differently per
- *     frame. Solid `bg-background` removes the variable.
- *   - `transform: translateZ(0)` (rendered as the Tailwind `transform-gpu`
- *     utility) promotes the sticky element to its own compositor layer
- *     so the browser doesn't repaint it on every scroll frame.
- *   - `willChange: transform` is the explicit hint to keep that layer
- *     alive while the user is on a hub page. It's cheap; the bar is
- *     the only thing in the page that animates.
+ * Completion, Search). Portaled into the app sticky chrome (same layer
+ * as the header) so it no longer uses a second `position: sticky` —
+ * dual-sticky was the 1px vertical jitter. Glass tokens match the
+ * mobile header: `bg-background/90 backdrop-blur`.
  */
 export function TypeTabsBar(props: TypeTabsProps) {
   return (
-    <div
-      className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background px-4 py-1.5 will-change-transform transform-gpu"
-      style={{ transform: "translateZ(0)" }}
-    >
-      <TypeTabs {...props} />
-    </div>
+    <StickySubnavPortal>
+      {/*
+        No extra backdrop here — the sticky chrome in layout already
+        applies bg-background/90 + backdrop-blur. A second frosted layer
+        would reintroduce compositor jitter.
+      */}
+      <div className="border-b border-border px-4 py-1.5">
+        <div className="md:container md:px-0">
+          <TypeTabs {...props} />
+        </div>
+      </div>
+    </StickySubnavPortal>
   );
 }

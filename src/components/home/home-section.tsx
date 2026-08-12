@@ -2,27 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
  * Collapsible section wrapper used by the Home hub.
  *
- * Two design rules from the T2 ask:
- *   1. The section title itself is a link. For sections that have a
- *      canonical "view all" page (History, Anticipated, Completion,
- *      Top 100, Stats) the link goes there; for the others (Continue,
- *      Recommended) the title still renders as a link, but it points
- *      at a placeholder ("#") — the click does nothing useful but
- *      the affordance stays consistent.
- *   2. The right-hand button used to say "View all →"; it now toggles
- *      the section's collapsed/expanded state via a ChevronDown icon
- *      that flips 180° when collapsed.
- *
- * Collapsing uses `max-height` + `overflow-hidden` so the cards slide
- * up cleanly without breaking layout in adjacent sections. Default
- * state is expanded. We don't transition the card hover/transform
- * animations themselves — those are preserved.
+ * Title links to a "view all" page when `href` is set. Clickable titles
+ * show a right chevron in the same circular chip style as the collapse
+ * toggle (direction differs only). Collapse uses grid-rows so expanded
+ * horizontal scroll rows are not clipped.
  */
 export interface HomeSectionProps {
   title: string;
@@ -42,6 +31,9 @@ export interface HomeSectionProps {
   className?: string;
   children: React.ReactNode;
 }
+
+const CHEVRON_CHIP =
+  "inline-flex h-8 w-8 flex-none items-center justify-center rounded-full text-muted-foreground ring-1 ring-inset ring-border transition hover:bg-card hover:text-foreground";
 
 export function HomeSection({
   title,
@@ -67,14 +59,19 @@ export function HomeSection({
               if (isPlaceholder) e.preventDefault();
             }}
             className={cn(
-              "font-serif text-2xl transition-colors",
+              "inline-flex max-w-full items-center gap-2 font-serif text-2xl transition-colors",
               isPlaceholder
                 ? "cursor-default text-foreground"
                 : "text-foreground hover:text-primary"
             )}
             title={isPlaceholder ? undefined : `Open ${title}`}
           >
-            {title}
+            <span className="truncate">{title}</span>
+            {!isPlaceholder && (
+              <span className={CHEVRON_CHIP} aria-hidden>
+                <ChevronRight className="h-4 w-4" />
+              </span>
+            )}
           </Link>
           {subtitle && (
             <p className="text-sm text-muted-foreground">{subtitle}</p>
@@ -87,7 +84,10 @@ export function HomeSection({
             collapseLabel ?? (expanded ? `Collapse ${title}` : `Expand ${title}`)
           }
           onClick={() => setExpanded((v) => !v)}
-          className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full text-muted-foreground ring-1 ring-inset ring-border transition hover:bg-card hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className={cn(
+            CHEVRON_CHIP,
+            "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          )}
         >
           <ChevronDown
             className={cn(
@@ -101,9 +101,6 @@ export function HomeSection({
         className={cn(
           "grid transition-all duration-200 ease-out",
           expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-          // Only clip when collapsed. A permanent overflow:hidden here
-          // was blocking nested overflow-x-auto rows (History / Completion)
-          // from receiving horizontal touch/wheel scroll.
           expanded ? "overflow-visible" : "overflow-hidden"
         )}
         aria-hidden={!expanded}

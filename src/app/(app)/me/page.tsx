@@ -17,9 +17,13 @@ export const dynamic = "force-dynamic";
 interface CardSpec {
   href: string;
   icon: LucideIcon;
-  label: string;       // i18n key
-  body: string;        // i18n key
-  countLabel?: string; // i18n key for "how many X"
+  label: string;
+  body: string;
+}
+
+interface CardGroup {
+  title: string;
+  cards: CardSpec[];
 }
 
 export default async function MePage() {
@@ -36,49 +40,63 @@ export default async function MePage() {
 
   const userId = session.user.id;
 
-  // Calendar is the only count-bearing card on this page now.
   const [myShowsCal, moviesCal] = await Promise.all([
     getMyShowsCalendar(userId, 14),
     getMoviesCalendar(60),
   ]);
 
-  // calendar upcoming counts = sum of episode rows + movie releases inside
-  // the cached window.
   const upcomingShowCount =
     myShowsCal?.days.reduce((sum, d) => sum + d.shows.reduce((s, sh) => s + sh.episodes.length, 0), 0) ?? 0;
   const upcomingMovieCount = moviesCal.days.reduce((sum, d) => sum + d.movies.length, 0);
   const upcomingCount = upcomingShowCount + upcomingMovieCount;
 
-  const cards: CardSpec[] = [
+  // Same five destinations as before — regrouped by affinity:
+  // account security → daily use → system / developer.
+  const groups: CardGroup[] = [
     {
-      href: "/settings/account",
-      icon: ShieldAlert,
-      label: t("sections.account"),
-      body: t("accountBody"),
+      title: t("groups.account"),
+      cards: [
+        {
+          href: "/settings/account",
+          icon: ShieldAlert,
+          label: t("sections.account"),
+          body: t("accountBody"),
+        },
+      ],
     },
     {
-      href: "/calendar",
-      icon: CalendarDays,
-      label: t("sections.calendar"),
-      body: t("calendarBody"),
+      title: t("groups.daily"),
+      cards: [
+        {
+          href: "/calendar",
+          icon: CalendarDays,
+          label: t("sections.calendar"),
+          body: t("calendarBody"),
+        },
+        {
+          href: "/settings/widget",
+          icon: Smartphone,
+          label: t("sections.widget"),
+          body: t("widgetBody"),
+        },
+      ],
     },
     {
-      href: "/docs/api",
-      icon: Code2,
-      label: t("sections.api"),
-      body: t("apiBody"),
-    },
-    {
-      href: "/settings",
-      icon: Settings,
-      label: t("sections.settings"),
-      body: t("settingsBody"),
-    },
-    {
-      href: "/settings/widget",
-      icon: Smartphone,
-      label: t("sections.widget"),
-      body: t("widgetBody"),
+      title: t("groups.system"),
+      cards: [
+        {
+          href: "/settings",
+          icon: Settings,
+          label: t("sections.settings"),
+          body: t("settingsBody"),
+        },
+        {
+          href: "/docs/api",
+          icon: Code2,
+          label: t("sections.api"),
+          body: t("apiBody"),
+        },
+      ],
     },
   ];
 
@@ -93,29 +111,33 @@ export default async function MePage() {
         <p className="mt-1 text-muted-foreground">{t("subtitle")}</p>
       </header>
 
-      {/* minmax(0,1fr) via min-w-0 on items: default grid min-width:auto
-          was sizing the column to the flex card's max-content (~445px) and
-          blowing out the viewport on narrow phones. */}
-      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map(({ href, icon: Icon, label, body }) => (
-          <Link
-            key={href}
-            href={href}
-            className="group flex min-w-0 items-center gap-4 rounded-lg border border-border bg-card p-5 transition-colors hover:bg-card/70"
-          >
-            <div className="flex h-11 w-11 flex-none items-center justify-center rounded-md bg-primary/10 text-primary">
-              <Icon className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate font-serif text-xl">{label}</h2>
-              <p className="truncate text-xs text-muted-foreground">
-                {counts[href] ?? body}
-              </p>
-            </div>
-            <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-foreground" />
-          </Link>
-        ))}
-      </section>
+      {groups.map((group) => (
+        <section key={group.title} className="min-w-0 space-y-3">
+          <h2 className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+            {group.title}
+          </h2>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {group.cards.map(({ href, icon: Icon, label, body }) => (
+              <Link
+                key={href}
+                href={href}
+                className="group flex min-w-0 items-center gap-4 rounded-lg border border-border bg-card p-5 transition-colors hover:bg-card/70"
+              >
+                <div className="flex h-11 w-11 flex-none items-center justify-center rounded-md bg-primary/10 text-primary">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate font-serif text-xl">{label}</h3>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {counts[href] ?? body}
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 flex-none text-muted-foreground group-hover:text-foreground" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

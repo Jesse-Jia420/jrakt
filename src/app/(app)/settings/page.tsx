@@ -68,6 +68,84 @@ export default async function SettingsPage() {
     oidcName: process.env.OIDC_DISPLAY_NAME ?? "SSO",
   };
 
+  const tWh = await getTranslations("webhooks");
+  const tConn = await getTranslations("connections");
+  const tNotif = await getTranslations("notifications");
+
+  const hubGroups: Array<{
+    title: string;
+    cards: Array<{
+      href: string;
+      icon: typeof Database;
+      label: string;
+      body: string;
+    }>;
+  }> = [
+    {
+      title: t("groups.data"),
+      cards: [
+        {
+          href: "/settings/data",
+          icon: Database,
+          label: t("dataLink"),
+          body: t("dataLinkBody"),
+        },
+      ],
+    },
+    {
+      title: t("groups.sync"),
+      cards: [
+        {
+          href: "/settings/jellyfin",
+          icon: Radio,
+          label: t("jellyfin"),
+          body: t("jellyfinDescription"),
+        },
+        {
+          href: "/settings/netflix",
+          icon: Tv,
+          label: t("netflix"),
+          body: t("netflixDescription"),
+        },
+        {
+          href: "/settings/connections",
+          icon: Plug,
+          label: tConn("title"),
+          body: tConn("description"),
+        },
+        {
+          href: "/settings/webhooks",
+          icon: Webhook,
+          label: tWh("title"),
+          body: tWh("description"),
+        },
+        {
+          href: "/settings/radarr",
+          icon: Film,
+          label: t("radarr"),
+          body: t("radarrBody"),
+        },
+      ],
+    },
+    {
+      title: t("groups.extras"),
+      cards: [
+        {
+          href: "/settings/notifications",
+          icon: Bell,
+          label: tNotif("title"),
+          body: tNotif("description"),
+        },
+        {
+          href: "/settings/widget",
+          icon: Smartphone,
+          label: tW("title"),
+          body: tW("description"),
+        },
+      ],
+    },
+  ];
+
   return (
     <div className="space-y-8">
       <header>
@@ -75,88 +153,28 @@ export default async function SettingsPage() {
         <p className="mt-1 text-muted-foreground">{t("description")}</p>
       </header>
 
-      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-        <Link
-          href="/settings/data"
-          className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Database className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">{t("dataLink")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t("dataLinkBody")}</p>
+      {hubGroups.map((group) => (
+        <section key={group.title} className="space-y-3">
+          <h2 className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+            {group.title}
+          </h2>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            {group.cards.map(({ href, icon: Icon, label, body }) => (
+              <Link
+                key={href}
+                href={href}
+                className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
+              >
+                <Icon className="mt-0.5 h-4 w-4 flex-none text-muted-foreground" />
+                <div className="min-w-0">
+                  <h3 className="font-medium">{label}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+                </div>
+              </Link>
+            ))}
           </div>
-        </Link>
-        <Link
-          href="/settings/netflix"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Tv className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">{t("netflix")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t("netflixDescription")}</p>
-          </div>
-        </Link>
-        <Link
-          href="/settings/webhooks"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Webhook className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">Webhooks</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Plex / Jellyfin / Emby auto-scrobble.</p>
-          </div>
-        </Link>
-        <Link
-          href="/settings/jellyfin"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Radio className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">{t("jellyfin")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t("jellyfinDescription")}</p>
-          </div>
-        </Link>
-        <Link
-          href="/settings/connections"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Plug className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">Connections</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Trakt / Simkl / MAL periodic sync.</p>
-          </div>
-        </Link>
-        <Link
-          href="/settings/notifications"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Bell className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">Notifications</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Apprise-powered push to Discord, Slack, email…</p>
-          </div>
-        </Link>
-        <Link
-          href="/settings/radarr"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Film className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">{t("radarr")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t("radarrBody")}</p>
-          </div>
-        </Link>
-        <Link
-          href="/settings/widget"
-          className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/40"
-        >
-          <Smartphone className="mt-0.5 h-4 w-4 text-muted-foreground" />
-          <div>
-            <h2 className="font-medium">{tW("title")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{tW("description")}</p>
-          </div>
-        </Link>
-      </section>
+        </section>
+      ))}
 
       {!isVerified && (
         <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
