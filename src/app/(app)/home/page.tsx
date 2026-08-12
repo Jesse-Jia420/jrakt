@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
-import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
+import { TypeTabsBar, type TypeTabsActive } from "@/components/nav/type-tabs";
 import {
   PosterCard,
   type PosterCardData,
@@ -175,9 +175,7 @@ export default async function HomePage({
     <div className="min-w-0 space-y-6 overflow-x-clip">
       {/* Stick under the h-14 app header. Do not wrap in overflow-x-hidden —
           that forces overflow-y:auto and offsets sticky top-14 even at rest. */}
-      <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <TypeTabs basePath="/home" active={active} />
-      </div>
+      <TypeTabsBar basePath="/home" active={active} />
 
       <section className="min-w-0">
         <header className="mb-3 flex items-end justify-between">

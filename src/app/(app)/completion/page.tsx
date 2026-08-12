@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { getTranslations } from "next-intl/server";
-import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
+import { TypeTabsBar, type TypeTabsActive } from "@/components/nav/type-tabs";
 import {
   backfillUserMovieCredits,
   getPersonCompletions,
@@ -47,7 +47,15 @@ export default async function CompletionPage({
 
   if (!session?.user?.id) {
     return (
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6 overflow-x-clip">
+        <TypeTabsBar
+          basePath="/completion"
+          active={active}
+          extraParams={{
+            filter: filter === "all" ? undefined : filter,
+            role: role === roleFallback ? undefined : role,
+          }}
+        />
         <header>
           <h1 className="font-serif text-3xl">{t("title")}</h1>
         </header>
@@ -113,12 +121,8 @@ export default async function CompletionPage({
   });
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-1">
-        <h1 className="font-serif text-3xl">{t("title")}</h1>
-      </header>
-
-      <TypeTabs
+    <div className="min-w-0 space-y-6 overflow-x-clip">
+      <TypeTabsBar
         basePath="/completion"
         active={active}
         extraParams={{
@@ -130,6 +134,10 @@ export default async function CompletionPage({
           role: role === roleFallback ? undefined : role,
         }}
       />
+
+      <header className="space-y-1">
+        <h1 className="font-serif text-3xl">{t("title")}</h1>
+      </header>
 
       {filterRow}
 

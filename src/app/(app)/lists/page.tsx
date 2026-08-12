@@ -6,7 +6,7 @@ import { tmdbImage } from "@/lib/utils";
 import { Plus, Lock, Globe, ListChecks, Filter, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DYNAMIC_LIST_LIMIT, evaluateDynamicList, parseQuery } from "@/lib/dynamic-lists";
-import { TypeTabs } from "@/components/nav/type-tabs";
+import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 
@@ -156,9 +156,7 @@ export default async function ListsIndexPage({
 
   return (
     <div className="min-w-0 space-y-6 overflow-x-clip">
-      <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <TypeTabs basePath="/lists" active={filterType} />
-      </div>
+      <TypeTabsBar basePath="/lists" active={filterType} />
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>

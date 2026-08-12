@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { TypeTabs, type TypeTabsActive } from "@/components/nav/type-tabs";
+import { TypeTabsBar, type TypeTabsActive } from "@/components/nav/type-tabs";
 import { cn } from "@/lib/utils";
 import type { MediaKind } from "@/lib/media";
 import { searchModeStore } from "@/lib/stores/search-mode";
@@ -257,9 +257,8 @@ export function SearchPageClient({ initialQ, initialType }: SearchPageClientProp
   const totalItems = data?.groups.reduce((acc, g) => acc + g.items.length, 0) ?? 0;
 
   return (
-    <div className="space-y-6 pb-32">
-      {/* Type tabs */}
-      <TypeTabs basePath="/search" active={activeType} onChange={onTypeChange} />
+    <div className="min-w-0 space-y-6 overflow-x-clip pb-32">
+      <TypeTabsBar basePath="/search" active={activeType} onChange={onTypeChange} />
 
       {/* Results */}
       <div className="space-y-8">

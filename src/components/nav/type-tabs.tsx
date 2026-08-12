@@ -122,3 +122,17 @@ export function TypeTabs({ basePath, active, className, extraParams, onChange }:
     </nav>
   );
 }
+
+/**
+ * Sticky strip used on hub pages (Home, Library, Lists, History,
+ * Completion, Search). Keeps TypeTabs flush under the h-14 app header
+ * with the same chrome everywhere — do not reimplement this wrapper
+ * inline on individual pages.
+ */
+export function TypeTabsBar(props: TypeTabsProps) {
+  return (
+    <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <TypeTabs {...props} />
+    </div>
+  );
+}
