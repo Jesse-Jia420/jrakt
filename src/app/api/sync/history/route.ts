@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/sync";
 import { prisma } from "@/lib/db";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { upsertMediaItem } from "@/lib/media";
+import { excludeInProgressStatus } from "@/lib/status";
 
 // v2 media-type enum. `game` is included in the schema for forward
 // compatibility, but the REST endpoint currently has no game-history path
@@ -141,10 +142,11 @@ export async function GET(req: Request) {
     return NextResponse.json({ items, count: items.length });
   }
 
-  // movie / tv (or no mediaType) — original WatchHistory path.
+  // movie / tv (or no mediaType) — finished watches only (exclude watching/paused).
   const rows = await prisma.watchHistory.findMany({
     where: {
       userId: ctx.user.id,
+      status: excludeInProgressStatus(),
       ...(since || until
         ? {
             watchedAt: {

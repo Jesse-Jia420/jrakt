@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { MediaKind, MediaSource } from "@/lib/media";
 import { tmdbImage } from "@/lib/utils";
+import { excludeInProgressStatus } from "@/lib/status";
 
 /**
  * Widget helpers — back the iOS Scriptable widget that surfaces the user's
@@ -57,7 +58,11 @@ interface CandidateRow {
 async function pickLatest(userId: string): Promise<CandidateRow | null> {
   // Movie watch history — sorted by watchedAt desc.
   const m = await prisma.watchHistory.findFirst({
-    where: { userId, mediaItem: { mediaType: "movie" } },
+    where: {
+      userId,
+      status: excludeInProgressStatus(),
+      mediaItem: { mediaType: "movie" },
+    },
     orderBy: { watchedAt: "desc" },
     select: {
       watchedAt: true,
@@ -77,7 +82,12 @@ async function pickLatest(userId: string): Promise<CandidateRow | null> {
   });
   // TV episode progress.
   const t = await prisma.episodeProgress.findFirst({
-    where: { userId, mediaItem: { mediaType: "tv" }, seasonNumber: { gt: 0 } },
+    where: {
+      userId,
+      status: excludeInProgressStatus(),
+      mediaItem: { mediaType: "tv" },
+      seasonNumber: { gt: 0 },
+    },
     orderBy: { watchedAt: "desc" },
     select: {
       watchedAt: true,
@@ -97,7 +107,12 @@ async function pickLatest(userId: string): Promise<CandidateRow | null> {
   });
   // Anime episode progress.
   const a = await prisma.episodeProgress.findFirst({
-    where: { userId, mediaItem: { mediaType: "anime" }, seasonNumber: 0 },
+    where: {
+      userId,
+      status: excludeInProgressStatus(),
+      mediaItem: { mediaType: "anime" },
+      seasonNumber: 0,
+    },
     orderBy: { watchedAt: "desc" },
     select: {
       watchedAt: true,

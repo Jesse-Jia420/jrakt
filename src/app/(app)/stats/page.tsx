@@ -6,6 +6,7 @@ import { getUnifiedStats } from "@/lib/feed";
 import { getTranslations } from "next-intl/server";
 import { StatsCharts } from "@/components/stats/stats-charts";
 import { TypeBreakdown } from "@/components/stats/type-breakdown";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export default async function StatsPage() {
   const session = await auth();
@@ -21,7 +22,7 @@ export default async function StatsPage() {
 
   const [history, ratings, unified] = await Promise.all([
     prisma.watchHistory.findMany({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, status: excludeInProgressStatus() },
       include: { mediaItem: true },
     }),
     prisma.rating.findMany({

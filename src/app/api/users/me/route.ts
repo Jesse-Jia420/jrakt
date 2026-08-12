@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { authenticateSyncRequest } from "@/lib/sync-auth";
 import { prisma } from "@/lib/db";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export async function GET() {
   const ctx = await authenticateSyncRequest();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const counts = await prisma.$transaction([
-    prisma.watchHistory.count({ where: { userId: ctx.user.id } }),
+    prisma.watchHistory.count({
+      where: { userId: ctx.user.id, status: excludeInProgressStatus() },
+    }),
     // Watchlist count = entries in the user's default CustomLists (one per
     // media kind). The v2 schema no longer has a WatchlistItem table.
     prisma.listEntry.count({

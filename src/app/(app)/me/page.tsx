@@ -19,6 +19,7 @@ import { prisma } from "@/lib/db";
 import { getUnifiedUpNext } from "@/lib/feed";
 import { getMyShowsCalendar, getMoviesCalendar } from "@/lib/calendar";
 import { getTranslations } from "next-intl/server";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,9 @@ export default async function MePage() {
   ] = await Promise.all([
     prisma.listEntry.count({ where: { customList: { userId, isDefault: true } } }),
     getUnifiedUpNext(userId, 200),
-    prisma.watchHistory.count({ where: { userId } }),
+    prisma.watchHistory.count({
+      where: { userId, status: excludeInProgressStatus() },
+    }),
     prisma.rating.count({ where: { userId } }),
     prisma.customList.count({ where: { userId } }),
     prisma.dynamicList.count({ where: { userId } }),

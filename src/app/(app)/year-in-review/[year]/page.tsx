@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { computeYearInReview } from "@/lib/year-in-review";
 import { tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function YearInReviewPage({
     prisma.watchHistory.findMany({
       where: {
         userId: session.user.id,
+        status: excludeInProgressStatus(),
         watchedAt: {
           gte: new Date(Date.UTC(year, 0, 1)),
           lt: new Date(Date.UTC(year + 1, 0, 1)),

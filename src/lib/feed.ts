@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { MediaKind, MediaSource } from "@/lib/media";
 import { computeStats, type Stats } from "@/lib/stats";
+import { excludeInProgressStatus } from "@/lib/status";
 
 // Re-export the v2 type aliases so callers can `import { ... } from "@/lib/feed"`.
 export type { MediaKind, MediaSource };
@@ -129,6 +130,7 @@ export async function getUnifiedFeed(
       ? prisma.watchHistory.findMany({
           where: {
             userId,
+            status: excludeInProgressStatus(),
             ...(rangeFilter(range) ? { watchedAt: rangeFilter(range) } : {}),
             mediaItem: { mediaType: "movie" },
           },
@@ -154,6 +156,7 @@ export async function getUnifiedFeed(
           where: {
             userId,
             seasonNumber: { gt: 0 },
+            status: excludeInProgressStatus(),
             ...(rangeFilter(range) ? { watchedAt: rangeFilter(range) } : {}),
             mediaItem: { mediaType: "tv" },
           },
@@ -179,6 +182,7 @@ export async function getUnifiedFeed(
           where: {
             userId,
             seasonNumber: 0,
+            status: excludeInProgressStatus(),
             ...(rangeFilter(range) ? { watchedAt: rangeFilter(range) } : {}),
             mediaItem: { mediaType: "anime" },
           },
@@ -572,10 +576,12 @@ export async function getUnifiedStats(
     monthBuckets.set(key, existing);
   };
 
-  // movie/tv
+  // movie/tv — skip in-progress (watching/paused) rows; those live under
+  // continue watching, not history/stats.
   const movieTvRows = await prisma.watchHistory.findMany({
     where: {
       userId,
+      status: excludeInProgressStatus(),
       ...(range.since || range.until
         ? {
             watchedAt: {
@@ -608,6 +614,7 @@ export async function getUnifiedStats(
     where: {
       userId,
       seasonNumber: 0,
+      status: excludeInProgressStatus(),
       ...(range.since || range.until
         ? {
             watchedAt: {

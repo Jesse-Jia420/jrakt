@@ -9,6 +9,7 @@ import { FilterPill } from "@/components/library/filter-pill";
 import { TrendingRow } from "@/components/library/trending-row";
 import Link from "next/link";
 import { schedulePrewarm } from "@/lib/prewarm";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export const revalidate = 3600;
 
@@ -25,7 +26,11 @@ async function loadPersonalStatus(userId: string | undefined, items: { tmdbId: n
   const [wlIds, hist] = await Promise.all([
     defaultListMembershipSet({ userId, kind: "movie", mediaItemIds: localIds }),
     prisma.watchHistory.findMany({
-      where: { userId, mediaItemId: { in: localIds } },
+      where: {
+        userId,
+        mediaItemId: { in: localIds },
+        status: excludeInProgressStatus(),
+      },
       select: { mediaItemId: true },
     }),
   ]);

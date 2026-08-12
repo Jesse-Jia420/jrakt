@@ -17,6 +17,7 @@ import { computeStats } from "@/lib/stats";
 import { tmdbImage } from "@/lib/utils";
 import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
@@ -105,7 +106,7 @@ export default async function HomePage({
       },
     }),
     prisma.watchHistory.findMany({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, status: excludeInProgressStatus() },
       include: {
         mediaItem: { select: { title: true, genres: true, year: true, releaseDate: true } },
       },

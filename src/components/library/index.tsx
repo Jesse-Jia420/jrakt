@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { getTranslations } from "next-intl/server";
+import { excludeInProgressStatus } from "@/lib/status";
 
 export interface LibraryTypeSummary {
   movie: number;
@@ -57,12 +58,20 @@ export default async function LibraryOverview() {
   if (userId) {
     const [tvShows, epAnime, manga, book, game] = await Promise.all([
       prisma.watchHistory.findMany({
-        where: { userId, mediaItem: { mediaType: "tv" } },
+        where: {
+          userId,
+          status: excludeInProgressStatus(),
+          mediaItem: { mediaType: "tv" },
+        },
         select: { mediaItemId: true },
         distinct: ["mediaItemId"],
       }),
       prisma.episodeProgress.findMany({
-        where: { userId, seasonNumber: 0 },
+        where: {
+          userId,
+          seasonNumber: 0,
+          status: excludeInProgressStatus(),
+        },
         select: { mediaItemId: true },
         distinct: ["mediaItemId"],
       }),
@@ -82,7 +91,11 @@ export default async function LibraryOverview() {
     ]);
     // movie count is the most useful signal — total movies watched
     const movieRows = await prisma.watchHistory.count({
-      where: { userId, mediaItem: { mediaType: "movie" } },
+      where: {
+        userId,
+        status: excludeInProgressStatus(),
+        mediaItem: { mediaType: "movie" },
+      },
     });
     summary.movie = movieRows;
     summary.tv = tvShows.length;
