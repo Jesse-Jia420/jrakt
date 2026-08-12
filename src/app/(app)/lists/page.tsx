@@ -155,7 +155,11 @@ export default async function ListsIndexPage({
         );
 
   return (
-    <div className="space-y-8 overflow-x-clip">
+    <div className="min-w-0 space-y-6 overflow-x-clip">
+      <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <TypeTabs basePath="/lists" active={filterType} />
+      </div>
+
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-4xl">{t("title")}</h1>
@@ -181,10 +185,6 @@ export default async function ListsIndexPage({
           </Button>
         </div>
       </header>
-
-      <div className="min-w-0 py-0">
-        <TypeTabs basePath="/lists" active={filterType} />
-      </div>
 
       {filteredDynamic.length > 0 && (
         <section className="space-y-3">
