@@ -73,10 +73,11 @@ export function mediaImage(
 /**
  * Local-first image URL resolver for Person avatars. Mirrors
  * `mediaImage()` — prefers `localProfilePath` over the upstream
- * `profilePath`.
+ * `profilePath` when a relative cache path is present.
  *
- * Accepts a partial Person row: callers only need to read
- * `localProfilePath` + `profilePath`.
+ * Callers that already know the local WebP is missing should pass
+ * `localProfilePath: null` so this falls through to the TMDB CDN URL
+ * instead of a permanent /api/image 404.
  */
 export function personImage(
   person: {

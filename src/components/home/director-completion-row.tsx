@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { mediaImage, personImage } from "@/lib/utils";
 import { afterCachePersonProfile } from "@/lib/cache/after-image-cache";
+import { PersonAvatarImg } from "@/components/media/person-avatar-img";
 import type { DirectorCompletionRow } from "@/lib/director-completion";
 
 interface DirectorCompletionRowProps {
@@ -38,13 +39,15 @@ export function DirectorCompletionRowView({ row }: DirectorCompletionRowProps) {
             className="block h-10 w-10 flex-none overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/10 transition-transform hover:scale-105"
             title={row.name}
           >
-            {profileSrc ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={profileSrc}
+            {profileSrc || row.profilePath ? (
+              <PersonAvatarImg
+                localSrc={
+                  row.localProfilePath
+                    ? `/api/image/${row.localProfilePath}`
+                    : null
+                }
+                profilePath={row.profilePath}
                 alt={row.name}
-                loading="lazy"
-                className="h-full w-full object-cover"
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 text-xs font-medium text-muted-foreground">

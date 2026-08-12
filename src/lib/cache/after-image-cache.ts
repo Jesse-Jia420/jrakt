@@ -14,7 +14,11 @@
  * the unified `mediaImage()` resolver.
  */
 import { prisma } from "@/lib/db";
-import { downloadAndCacheImage, type ImageVariant } from "@/lib/cache/image-store";
+import {
+  downloadAndCacheImage,
+  localImageFileExists,
+  type ImageVariant,
+} from "@/lib/cache/image-store";
 
 /**
  * Minimum payload we need from a MediaItem row to drive the image cache.
@@ -74,7 +78,10 @@ async function cacheVariantIfMissing(
   const remote = variant === "poster" ? local.posterPath : local.backdropPath;
   const alreadyLocal =
     variant === "poster" ? local.localPosterPath : local.localBackdropPath;
-  if (!remote || alreadyLocal) return;
+  if (!remote) return;
+  // Stale DB pointer (path set, file gone) must not skip re-download —
+  // otherwise /api/image/... 404s forever and the UI shows broken imgs.
+  if (alreadyLocal && (await localImageFileExists(alreadyLocal))) return;
 
   // TMDB serves both posters and backdrops from the same CDN with the
   // `/original` size giving us the source image; `downloadAndCacheImage`
@@ -139,7 +146,7 @@ export interface CacheablePerson {
  *
  * No-op when:
  *   - the runtime doesn't expose `globalThis.unstable_after`
- *   - the item already has `localProfilePath`
+ *   - the local WebP already exists on disk for `localProfilePath`
  *   - the upstream `profilePath` is null
  *   - the source is not TMDB (other sources don't expose a profile CDN we
  *     currently know how to fetch — fall through to the upstream URL via
@@ -156,7 +163,15 @@ export function afterCachePersonProfile(
   if (local.source !== "tmdb") return;
 
   after(async () => {
-    if (!local.profilePath || local.localProfilePath) return;
+    if (!local.profilePath) return;
+    // Stale DB pointer (path set, file gone under the current image root)
+    // must re-download — otherwise Home Completion avatars stay broken.
+    if (
+      local.localProfilePath &&
+      (await localImageFileExists(local.localProfilePath))
+    ) {
+      return;
+    }
 
     const url = `https://image.tmdb.org/t/p/original${local.profilePath}`;
     const relative = await downloadAndCacheImage(
