@@ -75,9 +75,10 @@ export function TypeTabs({ basePath, active, className, extraParams, onChange }:
     <nav
       aria-label={t("all")}
       className={cn(
-        // Compact strip flush under the header — avoid extra py that
-        // stacks with sticky wrappers and MainShell padding.
-        "flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain scrollbar-thin",
+        // Compact strip flush under the header. Hide the native scrollbar —
+        // overflow still scrolls via touch/trackpad; a always-on thin bar
+        // added ~8px of dead height under the pills.
+        "flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
         className
       )}
     >

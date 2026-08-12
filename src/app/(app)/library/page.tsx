@@ -55,8 +55,8 @@ export default async function LibraryPage({
   }
 
   return (
-    <div className="min-w-0 space-y-6 overflow-x-hidden">
-      <div className="sticky top-14 z-30 -mx-4 min-w-0 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur">
+    <div className="min-w-0 space-y-6 overflow-x-clip">
+      <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <TypeTabs basePath="/library" active={active} />
       </div>
       {body}

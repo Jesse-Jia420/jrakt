@@ -29,12 +29,15 @@
 }
 
 @layer base {
-  html { color-scheme: dark light; overflow-x: hidden; }
+  html { color-scheme: dark light; overflow-x: clip; }
   html.dark { color-scheme: dark; }
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "ss01", "cv11";
-    overflow-x: hidden;
+    /* clip (not hidden): hidden forces overflow-y:auto which breaks
+       position:sticky on the app header + TypeTabs and leaves a ~56px
+       blank band under the header (sticky top-14 applied at rest). */
+    overflow-x: clip;
   }
   ::selection { background: hsl(var(--primary) / 0.35); }
 

@@ -33,11 +33,11 @@ export function MainShell({ children }: { children: React.ReactNode }) {
   return (
     <main
       className={cn(
-        // min-w-0 + overflow-x-hidden: keep wide children (poster rows,
-        // auto-sized grid cards) from expanding the page past the viewport.
-        // pt-0: TypeTabs / page titles sit flush under the sticky header —
-        // py-6 left a large empty band above every hub page.
-        "container min-w-0 max-w-full overflow-x-hidden pt-0",
+        // min-w-0 + overflow-x-clip: keep wide children from expanding the
+        // page past the viewport without creating a scroll container
+        // (overflow-x-hidden → overflow-y:auto breaks sticky header/tabs).
+        // pt-0: TypeTabs / page titles sit flush under the sticky header.
+        "container min-w-0 max-w-full overflow-x-clip pt-0",
         // Mobile: clear the bottom tab bar (≈82px) + the floating search
         // bar (≈44px stacked). pb-[150px] covers iPhone with safe-area.
         "pb-[150px]",

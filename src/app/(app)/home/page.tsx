@@ -158,9 +158,10 @@ export default async function HomePage({
   const directorRows = directorRowsRaw.filter((row) => row.percent < 100);
 
   return (
-    <div className="min-w-0 space-y-6 overflow-x-hidden">
-      {/* Stick flush under the h-14 app header; no extra vertical chrome. */}
-      <div className="sticky top-14 z-30 -mx-4 min-w-0 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur md:-mx-4">
+    <div className="min-w-0 space-y-6 overflow-x-clip">
+      {/* Stick under the h-14 app header. Do not wrap in overflow-x-hidden —
+          that forces overflow-y:auto and offsets sticky top-14 even at rest. */}
+      <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <TypeTabs basePath="/home" active={active} />
       </div>
 
