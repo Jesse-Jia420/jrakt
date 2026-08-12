@@ -311,9 +311,10 @@ export function personProfileImage(path: string | null): string | null {
 
 /**
  * Iterate every user who has any WatchHistory rows and run
- * `backfillUserMovieCredits` for each. Used by the scheduled cron (see
- * `/api/cron/completion`) so the home page / completion dashboard can
- * trust its Credit cache to be hot without paying TMDB on first visit.
+ * `backfillUserMovieCredits` + director filmography refresh for each.
+ * Used by the scheduled cron (see `/api/cron/completion`) so the home
+ * page / completion dashboard can trust its Credit cache to be hot
+ * without paying TMDB on first visit.
  *
  * Best-effort: a single failing user does not abort the sweep.
  */
@@ -321,6 +322,7 @@ export async function refreshAllCompletions(): Promise<{
   usersProcessed: number;
   usersSkipped: number;
   errors: number;
+  filmographiesRefreshed: number;
 }> {
   const userIds = await prisma.watchHistory.findMany({
     select: { userId: true },
@@ -328,9 +330,11 @@ export async function refreshAllCompletions(): Promise<{
   });
   let errors = 0;
   let usersProcessed = 0;
+  let filmographiesRefreshed = 0;
   for (const { userId } of userIds) {
     try {
       await backfillUserMovieCredits(userId);
+      filmographiesRefreshed += await backfillUserDirectorFilmographies(userId);
       usersProcessed++;
     } catch (err) {
       errors++;
@@ -340,5 +344,79 @@ export async function refreshAllCompletions(): Promise<{
       );
     }
   }
-  return { usersProcessed, usersSkipped: 0, errors };
+  return { usersProcessed, usersSkipped: 0, errors, filmographiesRefreshed };
+}
+
+/**
+ * Pull full TMDB filmographies for directors the user has watched at
+ * least twice. Always force-refetches (bypasses the 30-day throttle) so
+ * a thin/false-100% Credit cache cannot stick after a failed TMDB call.
+ */
+export async function backfillUserDirectorFilmographies(
+  userId: string,
+  opts: { limit?: number } = {}
+): Promise<number> {
+  const { ensureDirectorFilmography } = await import("@/lib/person-filmography");
+  const limit = opts.limit ?? 40;
+
+  const watchedRows = await prisma.watchHistory.findMany({
+    where: { userId, mediaItem: { mediaType: "movie" } },
+    select: { mediaItemId: true },
+  });
+  const watchedIds = Array.from(new Set(watchedRows.map((w) => w.mediaItemId)));
+  if (watchedIds.length === 0) return 0;
+
+  const watchedDirectorCredits = await prisma.credit.findMany({
+    where: {
+      role: "director",
+      mediaItem: { mediaType: "movie" },
+      mediaItemId: { in: watchedIds },
+    },
+    select: { personId: true, mediaItemId: true },
+  });
+
+  const watchedByPerson = new Map<string, Set<string>>();
+  for (const c of watchedDirectorCredits) {
+    let set = watchedByPerson.get(c.personId);
+    if (!set) {
+      set = new Set();
+      watchedByPerson.set(c.personId, set);
+    }
+    set.add(c.mediaItemId);
+  }
+
+  const candidates = Array.from(watchedByPerson.entries())
+    .filter(([, films]) => films.size >= 2)
+    .sort((a, b) => b[1].size - a[1].size)
+    .slice(0, limit);
+
+  if (candidates.length === 0) return 0;
+
+  const people = await prisma.person.findMany({
+    where: {
+      id: { in: candidates.map(([id]) => id) },
+      source: "tmdb",
+    },
+    select: { id: true, sourceId: true },
+  });
+  const byId = new Map(people.map((p) => [p.id, p]));
+
+  let refreshed = 0;
+  for (const [personId] of candidates) {
+    const person = byId.get(personId);
+    if (!person) continue;
+    const tmdbId = Number(person.sourceId);
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) continue;
+
+    // Always force on the cron path — request-time scheduleDirectorFilmography
+    // still respects the 30-day throttle. Daily force keeps Home Completion
+    // from getting stuck on a thin/false-100% Credit cache.
+    try {
+      await ensureDirectorFilmography(personId, tmdbId, { force: true });
+      refreshed++;
+    } catch {
+      /* best-effort */
+    }
+  }
+  return refreshed;
 }

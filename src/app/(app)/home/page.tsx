@@ -87,7 +87,7 @@ export default async function HomePage({
     getUnifiedAnticipated(session.user.id, 30),
     getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
     directorCompletionEnabled
-      ? getDirectorCompletions(session.user.id, 20).catch(() => [])
+      ? getDirectorCompletions(session.user.id, 80).catch(() => [])
       : Promise.resolve([]),
     prisma.rating.findMany({
       where: { userId: session.user.id },
@@ -161,7 +161,13 @@ export default async function HomePage({
   // Hide directors the user has fully completed (100%) from the home
   // surface — those rows aren't actionable and the section is a glance
   // view, not a leaderboard. The /completion page still shows them.
-  const directorRows = directorRowsRaw.filter((row) => row.percent < 100);
+  // Fetch a wide pool first: getDirectorCompletions sorts incomplete
+  // rows first, but a thin filmography cache can still produce many
+  // false-100% rows that would otherwise crowd out the incompletes
+  // before this filter runs.
+  const directorRows = directorRowsRaw
+    .filter((row) => row.percent < 100)
+    .slice(0, 5);
 
   return (
     <div className="min-w-0 space-y-6 overflow-x-clip">
