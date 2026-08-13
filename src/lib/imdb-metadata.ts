@@ -244,8 +244,12 @@ export function scheduleEnsureImdbIdFromItem(item: {
  * Nightly / on-demand batch: find TMDB movie/TV rows whose metadata is
  * missing `imdb_id` and fill up to `limit` of them.
  *
- * Candidates are ordered by most recently cached first so user-touched
- * rows heal before long-tail stubs.
+ * Priority:
+ *   1. Rows referenced by WatchHistory / Rating / ListItem (user-touched)
+ *   2. Remaining cache rows by popularity desc, then recent cachedAt
+ *
+ * Obscure filmography stubs often have no TMDB imdb_id; deprioritizing
+ * them keeps the nightly quota on titles users actually open.
  */
 export async function backfillMissingImdbIds(opts?: {
   limit?: number;
@@ -254,31 +258,59 @@ export async function backfillMissingImdbIds(opts?: {
   const limit = Math.max(1, Math.min(opts?.limit ?? 200, 1000));
   const concurrency = Math.max(1, Math.min(opts?.concurrency ?? 4, 8));
 
-  // Over-fetch then filter in JS — metadata may be malformed JSON, and
-  // Prisma can't express "JSON key missing" portably across DBs.
-  const batchSize = Math.min(limit * 4, 2000);
-  const rows = await prisma.mediaItem.findMany({
+  const select = {
+    id: true,
+    tmdbId: true,
+    mediaType: true,
+    metadata: true,
+  } as const;
+
+  // Phase 1 — user-touched rows (history / ratings / lists).
+  const touched = await prisma.mediaItem.findMany({
     where: {
       source: "tmdb",
       mediaType: { in: ["movie", "tv"] },
       tmdbId: { gt: 0 },
+      OR: [
+        { watchHistory: { some: {} } },
+        { ratings: { some: {} } },
+        { listEntries: { some: {} } },
+      ],
     },
-    select: {
-      id: true,
-      tmdbId: true,
-      mediaType: true,
-      metadata: true,
-    },
-    orderBy: { cachedAt: "desc" },
-    take: batchSize,
+    select,
+    orderBy: [{ popularity: "desc" }, { cachedAt: "desc" }],
+    take: Math.min(limit * 3, 1500),
   });
 
-  const missing = rows.filter(
+  const touchedMissing = touched.filter(
     (r) =>
       (r.mediaType === "movie" || r.mediaType === "tv") &&
       metadataMissingImdbId(r.metadata)
   );
+
+  // Phase 2 — general cache, if we still have budget.
+  const remainingBudget = Math.max(limit * 3 - touchedMissing.length, limit);
+  const general = await prisma.mediaItem.findMany({
+    where: {
+      source: "tmdb",
+      mediaType: { in: ["movie", "tv"] },
+      tmdbId: { gt: 0 },
+      id: { notIn: touchedMissing.map((r) => r.id) },
+    },
+    select,
+    orderBy: [{ popularity: "desc" }, { cachedAt: "desc" }],
+    take: Math.min(remainingBudget, 2000),
+  });
+
+  const generalMissing = general.filter(
+    (r) =>
+      (r.mediaType === "movie" || r.mediaType === "tv") &&
+      metadataMissingImdbId(r.metadata)
+  );
+
+  const missing = [...touchedMissing, ...generalMissing];
   const work = missing.slice(0, limit);
+  const scanned = touched.length + general.length;
 
   let filled = 0;
   let failed = 0;
@@ -296,7 +328,7 @@ export async function backfillMissingImdbIds(opts?: {
             metadata: row.metadata,
           });
           if (id) return "filled" as const;
-          return "skipped" as const; // TMDB has no imdb_id (rare)
+          return "skipped" as const; // TMDB has no imdb_id (rare / stub)
         } catch {
           return "failed" as const;
         }
@@ -310,7 +342,7 @@ export async function backfillMissingImdbIds(opts?: {
   }
 
   return {
-    scanned: rows.length,
+    scanned,
     missing: missing.length,
     filled,
     failed,
