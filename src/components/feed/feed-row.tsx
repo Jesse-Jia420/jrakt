@@ -82,9 +82,9 @@ export function FeedRow({
   tType: (k: string) => string;
   actions?: React.ReactNode;
   /**
-   * Network ratings left-aligned with the title; personal score on the
-   * same one-line strip, flush right within the title column. The strip
-   * sits at the bottom of the text column so it lines up with the poster.
+   * Network scores sit under the title (left-aligned with the name).
+   * Personal score shares that one-line strip but flush-right so its
+   * right edge lines up with the delete button.
    */
   ratings?: {
     tmdbRating?: number | null;
@@ -109,24 +109,32 @@ export function FeedRow({
       ? ratings.personalScore
       : null;
   const showRatingsRow = showNetwork || personalScore != null;
+  const href = detailHref(item);
 
   return (
     <li className="flex items-stretch gap-4 rounded-lg border border-border bg-card p-3">
-      <Link href={detailHref(item)} className="flex min-w-0 flex-1 items-stretch gap-4">
-        <div className="relative h-20 w-14 flex-none self-start overflow-hidden rounded bg-ink-800">
-          {posterUrl && (
-            <Image
-              src={posterUrl}
-              alt={item.title}
-              fill
-              sizes="56px"
-              className="object-cover"
-              unoptimized={item.source !== "tmdb"}
-            />
-          )}
-        </div>
-        <div className="flex min-h-20 min-w-0 flex-1 flex-col">
-          <div className="min-w-0">
+      <Link
+        href={href}
+        className="relative h-20 w-14 flex-none overflow-hidden rounded bg-ink-800"
+      >
+        {posterUrl && (
+          <Image
+            src={posterUrl}
+            alt={item.title}
+            fill
+            sizes="56px"
+            className="object-cover"
+            unoptimized={item.source !== "tmdb"}
+          />
+        )}
+      </Link>
+
+      {/* Title column + timestamp + delete share one vertical stack so the
+          ratings strip is as wide as (title…delete) — personal score's
+          right edge then matches the delete button. */}
+      <div className="flex min-h-20 min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-start gap-4">
+          <Link href={href} className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <Icon className="h-3.5 w-3.5 flex-none text-muted-foreground" />
               <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -135,40 +143,41 @@ export function FeedRow({
             </div>
             <h3 className="truncate font-medium">{item.title}</h3>
             <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
+          </Link>
+          <div className="flex flex-none flex-col items-end gap-1 text-xs text-muted-foreground">
+            {item.kind === "rating" && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">
+                <Star className="h-3 w-3 fill-current" />
+                {item.rating}/10
+              </span>
+            )}
+            <span>
+              {formatRelativeLocalDay(item.at, {
+                locale,
+                dateFnsLocale: DATE_FNS_LOCALES[locale] ?? enUS,
+              })}
+            </span>
           </div>
-          {showRatingsRow ? (
-            <div className="mt-auto flex w-full min-w-0 flex-nowrap items-center justify-between gap-1.5 pt-1">
-              <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
-                {showNetwork && ratings ? (
-                  <>
-                    <TmdbBadge score={ratings.tmdbRating} size="sm" />
-                    <ImdbBadge value={ratings.imdbRating} size="sm" />
-                    <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
-                  </>
-                ) : null}
-              </div>
-              {personalScore != null ? (
-                <PersonalRatingBadge score={personalScore} size="sm" className="shrink-0" />
+          {actions && <div className="flex-none">{actions}</div>}
+        </div>
+
+        {showRatingsRow ? (
+          <div className="mt-auto flex w-full min-w-0 flex-nowrap items-center justify-between gap-2 pt-1">
+            <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
+              {showNetwork && ratings ? (
+                <>
+                  <TmdbBadge score={ratings.tmdbRating} size="sm" />
+                  <ImdbBadge value={ratings.imdbRating} size="sm" />
+                  <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+                </>
               ) : null}
             </div>
-          ) : null}
-        </div>
-      </Link>
-      <div className="flex flex-none flex-col items-end justify-center gap-1 text-xs text-muted-foreground">
-        {item.kind === "rating" && (
-          <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">
-            <Star className="h-3 w-3 fill-current" />
-            {item.rating}/10
-          </span>
-        )}
-        <span>
-          {formatRelativeLocalDay(item.at, {
-            locale,
-            dateFnsLocale: DATE_FNS_LOCALES[locale] ?? enUS,
-          })}
-        </span>
+            {personalScore != null ? (
+              <PersonalRatingBadge score={personalScore} size="sm" className="shrink-0" />
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      {actions && <div className="flex flex-none items-center">{actions}</div>}
     </li>
   );
 }
