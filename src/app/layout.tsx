@@ -53,11 +53,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="apple-touch-icon" href="/icon-192.svg" />
       </head>
       <body className={cn(inter.variable, fraunces.variable, "font-sans")}>
-        <NextIntlClientProvider locale={locale} messages={messages}>
-          {children}
-        </NextIntlClientProvider>
-        <Toaster />
-        <RegisterServiceWorker />
+        <Toaster>
+          <NextIntlClientProvider locale={locale} messages={messages}>
+            {children}
+          </NextIntlClientProvider>
+          <RegisterServiceWorker />
+        </Toaster>
       </body>
     </html>
   );
