@@ -112,6 +112,15 @@ export default async function ListsIndexPage({
     filteredDefaults = defaultLists.filter((l) => pinMatches(l) || allowed.has(l.id));
   }
 
+  // Match TypeTabs left→right: movie, tv, anime, manga, book, game.
+  const kindRank = (mediaType: string | null) => {
+    const i = mediaType ? ALLOWED.indexOf(mediaType as MediaKind) : -1;
+    return i === -1 ? ALLOWED.length : i;
+  };
+  filteredDefaults = [...filteredDefaults].sort(
+    (a, b) => kindRank(a.mediaType) - kindRank(b.mediaType)
+  );
+
   const dynamicPreviews = await Promise.all(
     dynamicLists.map(async (dl) => {
       let count = 0;
