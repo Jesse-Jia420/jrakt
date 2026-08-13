@@ -2,35 +2,24 @@ import Link from "next/link";
 import {
   Database,
   Tv,
-  Link2,
   Webhook,
   Plug,
   Bell,
   Radio,
   Film,
-  Settings2,
   Smartphone,
   KeyRound,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
-import { Button } from "@/components/ui/button";
 import { getTranslations } from "next-intl/server";
-import { WATCH_COUNTRIES } from "@/lib/countries";
-import { updateDefaultMediaType, updateWatchCountry } from "./actions";
-import { LinkedAccountsForm } from "./linked-accounts-form";
 import { ResendVerificationButton } from "./resend-verification-button";
-import { DefaultListPerKindSection } from "./default-list-per-kind";
-import { defaultListName } from "@/lib/default-lists";
-
-const DEFAULT_MEDIA_TYPES = ["movie", "tv", "anime", "manga", "book", "game"] as const;
+import { prisma } from "@/lib/db";
 
 export default async function SettingsPage() {
   const session = await auth();
   const t = await getTranslations("settings");
   const tAuth = await getTranslations("auth");
   const tW = await getTranslations("settingsWidget");
-  const tl = await getTranslations("library");
   if (!session?.user?.id) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card/40 p-12 text-center">
@@ -39,35 +28,11 @@ export default async function SettingsPage() {
     );
   }
 
-  const [user, accounts, userLists] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { watchCountry: true, passwordHash: true, emailVerified: true, email: true, defaultMediaType: true },
-    }),
-    prisma.account.findMany({
-      where: { userId: session.user.id },
-      select: { provider: true, providerAccountId: true },
-    }),
-    prisma.customList.findMany({
-      where: { userId: session.user.id },
-      select: { id: true, name: true, isDefault: true },
-      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-    }),
-  ]);
-  const watchCountry = user?.watchCountry || "US";
-  const hasPassword = Boolean(user?.passwordHash);
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { emailVerified: true, email: true },
+  });
   const isVerified = Boolean(user?.emailVerified);
-  const defaultMediaType = (user?.defaultMediaType as (typeof DEFAULT_MEDIA_TYPES)[number]) || "movie";
-  const providers = {
-    github: Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET),
-    google: Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET),
-    oidc: Boolean(
-      process.env.OIDC_ISSUER &&
-        process.env.OIDC_CLIENT_ID &&
-        process.env.OIDC_CLIENT_SECRET
-    ),
-    oidcName: process.env.OIDC_DISPLAY_NAME ?? "SSO",
-  };
 
   const tWh = await getTranslations("webhooks");
   const tConn = await getTranslations("connections");
@@ -187,94 +152,13 @@ export default async function SettingsPage() {
         <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
           <p className="font-medium text-foreground">{tAuth("emailNotVerified")}</p>
           {user?.email && (
-            <p className="mt-1 text-muted-foreground">
-              {user.email}
-            </p>
+            <p className="mt-1 text-muted-foreground">{user.email}</p>
           )}
           <div className="mt-3">
             <ResendVerificationButton />
           </div>
         </section>
       )}
-
-      <section className="rounded-lg border border-border bg-card p-6">
-        <div className="flex items-center gap-2">
-          <Link2 className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-serif text-2xl">{tAuth("linkedAccounts")}</h2>
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {tAuth("signedInAs", { name: user?.email ?? "" })}
-        </p>
-        <LinkedAccountsForm
-          accounts={accounts}
-          hasPassword={hasPassword}
-          providers={providers}
-        />
-      </section>
-
-      <section className="rounded-lg border border-border bg-card p-6">
-        <div className="flex items-center gap-2">
-          <Settings2 className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-serif text-2xl">{t("preferencesTitle")}</h2>
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">{t("preferencesBody")}</p>
-        <form action={updateDefaultMediaType} className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted-foreground">{t("defaultMediaTypeLabel")}</span>
-            <select
-              name="defaultMediaType"
-              defaultValue={defaultMediaType}
-              className="h-10 min-w-[220px] rounded-md border border-border bg-background px-3 text-sm"
-            >
-              {DEFAULT_MEDIA_TYPES.map((mt) => (
-                <option key={mt} value={mt}>
-                  {tl(mt)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit">{t("saveDefaultMediaType")}</Button>
-        </form>
-        <p className="mt-2 text-xs text-muted-foreground">{t("defaultMediaTypeDescription")}</p>
-      </section>
-
-      <DefaultListPerKindSection
-        options={DEFAULT_MEDIA_TYPES.map((kind) => {
-          const systemDefaultName = defaultListName(kind);
-          // The "current default" for a kind is the user-owned list marked
-          // isDefault=true (either the system default that the migration
-          // created, or a manually-picked custom list).
-          const currentDefault = userLists.find((l) => l.isDefault) ?? null;
-          const candidates = userLists.map((l) => ({ id: l.id, name: l.name }));
-          return {
-            kind,
-            currentListId: currentDefault?.id ?? null,
-            candidates,
-          };
-        })}
-      />
-
-      <section className="rounded-lg border border-border bg-card p-6">
-        <h2 className="font-serif text-2xl">{t("watchCountryTitle")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t("watchCountryDescription")}</p>
-        <form action={updateWatchCountry} className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted-foreground">{t("watchCountryLabel")}</span>
-            <select
-              name="watchCountry"
-              defaultValue={watchCountry}
-              className="h-10 min-w-[220px] rounded-md border border-border bg-background px-3 text-sm"
-            >
-              {WATCH_COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit">{t("saveCountry")}</Button>
-        </form>
-      </section>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import type { MediaKind, MediaSource } from "@/lib/media";
 import { computeStats, type Stats } from "@/lib/stats";
 import { excludeInProgressStatus } from "@/lib/status";
+import { tmdb } from "@/lib/tmdb";
 import { localMonthKey } from "@/lib/utils";
 
 // Re-export the v2 type aliases so callers can `import { ... } from "@/lib/feed"`.
@@ -859,8 +860,8 @@ export interface UpNextEntry {
 /**
  * Returns a unified "up next" / continue-watching list across types:
  *   - Movies with WatchHistory status watching|paused (Jellyfin mid-watch)
- *   - TV shows with at least one watched episode
- *   - Anime (EpisodeProgress seasonNumber=0)
+ *   - TV shows that still have a next unwatched episode (or mid-watch ep)
+ *   - Anime (EpisodeProgress seasonNumber=0), unless show status is completed
  *   - Books currently `status = "reading"`
  *   - Games currently `status = "playing"`
  */
@@ -972,12 +973,15 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
     });
   }
 
-  // Group TV by show.
+  // Group TV by show. EpisodeProgress rows mean "touched"; Continue should
+  // only keep shows that still have a next unwatched episode (or a mid-watch
+  // episode). Fully caught-up shows like Pluribus S1 (all 9 completed) drop out.
   const tvByShow = new Map<
     string,
     {
       mediaItem: (typeof tvProgress)[number]["mediaItem"];
       watched: Set<string>;
+      inProgress: { seasonNumber: number; episodeNumber: number } | null;
       latest: Date;
     }
   >();
@@ -987,20 +991,108 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
       entry = {
         mediaItem: r.mediaItem,
         watched: new Set(),
+        inProgress: null,
         latest: r.watchedAt,
       };
       tvByShow.set(r.mediaItemId, entry);
     }
     entry.watched.add(`${r.seasonNumber}:${r.episodeNumber}`);
+    if (r.status === "watching" || r.status === "paused") {
+      entry.inProgress = {
+        seasonNumber: r.seasonNumber,
+        episodeNumber: r.episodeNumber,
+      };
+    }
     if (r.watchedAt > entry.latest) entry.latest = r.watchedAt;
   }
-  for (const [, group] of tvByShow) {
-    const latestEp = [...group.watched]
-      .map((s) => s.split(":"))
-      .map(([sn, en]) => [Number(sn), Number(en)] as [number, number])
-      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-      .pop();
-    if (!latestEp) continue;
+
+  const tvIds = [...tvByShow.keys()];
+  const animeIds = [
+    ...new Set(animeProgress.map((r) => r.mediaItemId)),
+  ];
+  const showStatusRows =
+    tvIds.length + animeIds.length > 0
+      ? await prisma.showStatus.findMany({
+          where: {
+            userId,
+            mediaItemId: { in: [...new Set([...tvIds, ...animeIds])] },
+          },
+          select: { mediaItemId: true, status: true },
+        })
+      : [];
+  const showStatusById = new Map(
+    showStatusRows.map((r) => [r.mediaItemId, r.status])
+  );
+
+  type TvSeasonMeta = { season_number: number; episode_count: number };
+  const tvMetaByTmdb = new Map<number, TvSeasonMeta[]>();
+  const tmdbIdsNeedingMeta = [
+    ...new Set(
+      [...tvByShow.values()]
+        .filter((g) => {
+          const st = showStatusById.get(g.mediaItem.id);
+          if (st === "completed" || st === "dropped") return false;
+          if (g.inProgress) return false;
+          return typeof g.mediaItem.tmdbId === "number";
+        })
+        .map((g) => g.mediaItem.tmdbId as number)
+    ),
+  ];
+  await Promise.all(
+    tmdbIdsNeedingMeta.map(async (tmdbId) => {
+      try {
+        const detail = await tmdb.tvDetail(tmdbId);
+        const seasons =
+          (
+            detail as unknown as {
+              seasons?: TvSeasonMeta[];
+            }
+          ).seasons ?? [];
+        tvMetaByTmdb.set(
+          tmdbId,
+          seasons.filter((s) => s.season_number > 0 && s.episode_count > 0)
+        );
+      } catch {
+        /* upstream miss — leave show out of Continue rather than guess */
+      }
+    })
+  );
+
+  for (const [mediaItemId, group] of tvByShow) {
+    const st = showStatusById.get(mediaItemId);
+    if (st === "completed" || st === "dropped") continue;
+
+    let next: { seasonNumber: number; episodeNumber: number } | null =
+      group.inProgress;
+
+    if (!next) {
+      const seasons = group.mediaItem.tmdbId
+        ? tvMetaByTmdb.get(group.mediaItem.tmdbId)
+        : undefined;
+      if (!seasons || seasons.length === 0) continue;
+      // Same rule as /shows/[id]: first season with any progress that still
+      // has an unwatched episode, else first overall unwatched episode only
+      // when the user has already started the show.
+      let started = false;
+      for (const s of seasons) {
+        let seasonWatched = 0;
+        let nextEp: number | null = null;
+        for (let n = 1; n <= s.episode_count; n++) {
+          if (group.watched.has(`${s.season_number}:${n}`)) {
+            seasonWatched++;
+            started = true;
+          } else if (nextEp == null) {
+            nextEp = n;
+          }
+        }
+        if (seasonWatched > 0 && nextEp != null) {
+          next = { seasonNumber: s.season_number, episodeNumber: nextEp };
+          break;
+        }
+      }
+      if (!next || !started) continue;
+    }
+
     entries.push({
       mediaItemId: group.mediaItem.id,
       mediaType: "tv",
@@ -1009,7 +1101,7 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
       tmdbId: group.mediaItem.tmdbId,
       title: group.mediaItem.title,
       posterPath: group.mediaItem.posterPath,
-      where: `S${latestEp[0]}E${latestEp[1]}`,
+      where: `S${next.seasonNumber}E${next.episodeNumber}`,
       lastAt: group.latest,
     });
   }
@@ -1021,6 +1113,7 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
       mediaItem: (typeof animeProgress)[number]["mediaItem"];
       latest: number;
       lastAt: Date;
+      inProgress: boolean;
     }
   >();
   for (const r of animeProgress) {
@@ -1030,13 +1123,17 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
         mediaItem: r.mediaItem,
         latest: r.episodeNumber,
         lastAt: r.watchedAt,
+        inProgress: r.status === "watching" || r.status === "paused",
       };
       animeByShow.set(r.mediaItemId, entry);
     }
     if (r.episodeNumber > entry.latest) entry.latest = r.episodeNumber;
     if (r.watchedAt > entry.lastAt) entry.lastAt = r.watchedAt;
+    if (r.status === "watching" || r.status === "paused") entry.inProgress = true;
   }
-  for (const [, group] of animeByShow) {
+  for (const [mediaItemId, group] of animeByShow) {
+    const st = showStatusById.get(mediaItemId);
+    if (st === "completed" || st === "dropped") continue;
     entries.push({
       mediaItemId: group.mediaItem.id,
       mediaType: "anime",
@@ -1045,7 +1142,7 @@ export async function getUnifiedUpNext(userId: string, limit = 30): Promise<UpNe
       tmdbId: group.mediaItem.tmdbId,
       title: group.mediaItem.title,
       posterPath: group.mediaItem.posterPath,
-      where: `Episode ${group.latest + 1}`,
+      where: `Episode ${group.latest + (group.inProgress ? 0 : 1)}`,
       lastAt: group.lastAt,
     });
   }

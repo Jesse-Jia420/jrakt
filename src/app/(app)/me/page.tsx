@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ShieldAlert,
   Smartphone,
+  Settings2,
   type LucideIcon,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -50,8 +51,7 @@ export default async function MePage() {
   const upcomingMovieCount = moviesCal.days.reduce((sum, d) => sum + d.movies.length, 0);
   const upcomingCount = upcomingShowCount + upcomingMovieCount;
 
-  // Same five destinations as before — regrouped by affinity:
-  // account security → daily use → system / developer.
+  // account → system → extras (calendar / widget) last
   const groups: CardGroup[] = [
     {
       title: t("groups.account"),
@@ -62,22 +62,11 @@ export default async function MePage() {
           label: t("sections.account"),
           body: t("accountBody"),
         },
-      ],
-    },
-    {
-      title: t("groups.daily"),
-      cards: [
         {
-          href: "/calendar",
-          icon: CalendarDays,
-          label: t("sections.calendar"),
-          body: t("calendarBody"),
-        },
-        {
-          href: "/settings/widget",
-          icon: Smartphone,
-          label: t("sections.widget"),
-          body: t("widgetBody"),
+          href: "/settings/preferences",
+          icon: Settings2,
+          label: t("sections.preferences"),
+          body: t("preferencesBody"),
         },
       ],
     },
@@ -95,6 +84,23 @@ export default async function MePage() {
           icon: Code2,
           label: t("sections.api"),
           body: t("apiBody"),
+        },
+      ],
+    },
+    {
+      title: t("groups.extras"),
+      cards: [
+        {
+          href: "/calendar",
+          icon: CalendarDays,
+          label: t("sections.calendar"),
+          body: t("calendarBody"),
+        },
+        {
+          href: "/settings/widget",
+          icon: Smartphone,
+          label: t("sections.widget"),
+          body: t("widgetBody"),
         },
       ],
     },

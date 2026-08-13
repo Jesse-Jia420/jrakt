@@ -32,8 +32,12 @@ export interface HomeSectionProps {
   children: React.ReactNode;
 }
 
+/**
+ * Icon chips next to serif text-2xl titles (~32px line box).
+ * Match title color on hover (not muted → primary jump).
+ */
 const CHEVRON_CHIP =
-  "inline-flex h-8 w-8 flex-none items-center justify-center rounded-full text-muted-foreground ring-1 ring-inset ring-border transition hover:bg-card hover:text-foreground";
+  "inline-flex h-[1.35em] w-[1.35em] flex-none items-center justify-center rounded-full text-foreground/55 ring-1 ring-inset ring-border/80 transition-colors hover:bg-foreground/5 hover:text-foreground";
 
 export function HomeSection({
   title,
@@ -50,7 +54,7 @@ export function HomeSection({
 
   return (
     <section className={cn("min-w-0", className)}>
-      <header className="mb-3 flex items-end justify-between gap-3">
+      <header className="mb-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <Link
             href={resolvedHref}
@@ -59,22 +63,26 @@ export function HomeSection({
               if (isPlaceholder) e.preventDefault();
             }}
             className={cn(
-              "inline-flex max-w-full items-center gap-2 font-serif text-2xl transition-colors",
-              isPlaceholder
-                ? "cursor-default text-foreground"
-                : "text-foreground hover:text-primary"
+              "group/title inline-flex max-w-full items-center gap-2 font-serif text-2xl leading-none text-foreground transition-colors",
+              isPlaceholder ? "cursor-default" : "hover:text-primary"
             )}
             title={isPlaceholder ? undefined : `Open ${title}`}
           >
             <span className="truncate">{title}</span>
             {!isPlaceholder && (
-              <span className={CHEVRON_CHIP} aria-hidden>
-                <ChevronRight className="h-4 w-4" />
+              <span
+                className={cn(
+                  CHEVRON_CHIP,
+                  "group-hover/title:text-primary group-hover/title:ring-primary/40"
+                )}
+                aria-hidden
+              >
+                <ChevronRight className="h-[0.7em] w-[0.7em]" />
               </span>
             )}
           </Link>
           {subtitle && (
-            <p className="text-sm text-muted-foreground">{subtitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
           )}
         </div>
         <button
@@ -91,7 +99,7 @@ export function HomeSection({
         >
           <ChevronDown
             className={cn(
-              "h-4 w-4 transition-transform duration-200",
+              "h-[0.7em] w-[0.7em] transition-transform duration-200",
               !expanded && "rotate-180"
             )}
           />

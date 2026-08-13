@@ -59,6 +59,7 @@ export async function updateWatchCountry(formData: FormData): Promise<void> {
     data: { watchCountry: country },
   });
   revalidatePath("/settings");
+  revalidatePath("/settings/preferences");
   revalidatePath("/movies");
   revalidatePath("/shows");
 }
@@ -73,5 +74,6 @@ export async function updateDefaultMediaType(formData: FormData): Promise<void> 
     data: { defaultMediaType: parsed },
   });
   revalidatePath("/settings");
+  revalidatePath("/settings/preferences");
   revalidatePath("/");
 }

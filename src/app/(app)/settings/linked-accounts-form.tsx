@@ -55,7 +55,7 @@ export function LinkedAccountsForm({
   }
 
   function onLink(provider: "github" | "google" | "oidc") {
-    void signIn(provider, { callbackUrl: "/settings" });
+    void signIn(provider, { callbackUrl: "/settings/account" });
   }
 
   const rows: Array<{ id: "github" | "google" | "oidc"; label: string; icon: React.ReactNode }> = [
