@@ -1,18 +1,19 @@
-# jrakt
+# jrakt · 追
 
 **English** · [中文](./README.zh-CN.md)
 
-**个人媒体追踪 —— Letterboxd 风格界面，Trakt 级记录，没有社交压力。**
+**个人媒体追踪 —— 干净、无干扰的界面，功能完备的记录，没有社交压力。**
 
 jrakt 是面向「自己记账」的人的可自托管 Progressive Web App。把电影、剧集、动画、漫画、图书、游戏放在同一处：观看历史、评分、评论、列表、日历、完成度，以及给 scrobbler 用的 Sync API。
 
 **状态：v1.0**
 
+> **提醒 —— v1.0 目前只针对电影和剧集做了优化。** 动画、漫画、游戏同样可全量追踪，但获得的有针对性的优化较少（卡片无 OMDB 评分、类型专属 UI 也更少）。v1.0 发布的核心打磨对象是电影和剧集。
+
 > 本文为中文版。英文版见 [README.md](./README.md)。部署细节见 [DEPLOY.md](./DEPLOY.md) / [DEPLOY.zh-CN.md](./DEPLOY.zh-CN.md)。
 
 ## 为什么选 jrakt
 
-- **默认私密** — 没有好友关系、没有动态广场、没有广告
 - **跨类型** — 电影 · 剧集 · 动画 · 漫画 · 图书 · 游戏
 - **双语界面** — English / 中文
 - **自托管优先** — Docker Compose + Postgres；可选 Jellyfin / Netflix / cron 工作进程
@@ -85,7 +86,7 @@ docker compose --profile cron up --build -d
 | `cron` | `worker/cron-runner.ts` | 夜间完成度、日历与 IMDb metadata 回填任务 |
 | `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | 轮询 Jellyfin 会话 / 继续观看 |
 | `netflix` | `worker/netflix-sync.ts` | 无头浏览器导入 Netflix 历史 |
-| `periodic-sync` | `worker/periodic-sync.ts` | Trakt / Simkl / MAL 定期重导 |
+| `periodic-sync` | `worker/periodic-sync.ts` | Simkl / MAL 定期重导 |
 
 ## 配置
 

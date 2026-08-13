@@ -1,16 +1,17 @@
-# jrakt
+# jrakt · 追
 
 **English** · [中文](./README.zh-CN.md)
 
-**Personal media tracker — Letterboxd-flavored UI, Trakt-grade logging, no social pressure.**
+**Personal media tracker — clean, distraction-free UI, full-featured logging, no social pressure.**
 
 jrakt is a self-hostable Progressive Web App for people who keep a list. Track movies, TV, anime, manga, books, and games in one place: watch history, ratings, reviews, lists, calendar, completion, and a Sync API for scrobblers.
 
 **Status: v1.0**
 
+> **Note — v1.0 is currently polished for movies and TV only.** Anime, manga, and games are fully tracked but receive less targeted optimization (no OMDb enrichment on cards, lighter type-specific UI affordances). Movies and TV are the focus of the v1.0 release.
+
 ## Why jrakt
 
-- **Private by default** — no friends graph, no activity shout walls, no ads
 - **Cross-type** — movies · TV · anime · manga · books · games
 - **Bilingual** — English / 中文 UI
 - **Self-hosted first** — Docker Compose + Postgres; optional Jellyfin / Netflix / cron workers
@@ -83,7 +84,7 @@ Useful profiles (see DEPLOY.md):
 | `cron` | `worker/cron-runner.ts` | Nightly completion + calendar + imdb-metadata jobs |
 | `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | Poll Jellyfin sessions / resume |
 | `netflix` | `worker/netflix-sync.ts` | Headless Netflix history import |
-| `periodic-sync` | `worker/periodic-sync.ts` | Trakt / Simkl / MAL re-import |
+| `periodic-sync` | `worker/periodic-sync.ts` | Simkl / MAL re-import |
 
 ## Configuration
 
