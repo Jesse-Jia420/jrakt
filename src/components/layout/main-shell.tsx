@@ -36,8 +36,9 @@ export function MainShell({ children }: { children: React.ReactNode }) {
         // min-w-0 + overflow-x-clip: keep wide children from expanding the
         // page past the viewport without creating a scroll container
         // (overflow-x-hidden → overflow-y:auto breaks sticky header/tabs).
-        // pt-0: TypeTabs / page titles sit flush under the sticky header.
-        "container min-w-0 max-w-full overflow-x-clip pt-0",
+        // pt-6: breathing room under sticky chrome (header, and TypeTabs
+        // when portaled) so titles like 「我的 jrakt」 / 「继续」 aren't flush.
+        "container min-w-0 max-w-full overflow-x-clip pt-6",
         // Mobile: clear the bottom tab bar (≈82px) + the floating search
         // bar (≈44px stacked). pb-[150px] covers iPhone with safe-area.
         "pb-[150px]",
