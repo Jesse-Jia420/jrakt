@@ -82,7 +82,7 @@ docker compose --profile cron up --build -d
 
 | Profile | Worker | 用途 |
 | --- | --- | --- |
-| `cron` | `worker/cron-runner.ts` | 夜间完成度与日历任务 |
+| `cron` | `worker/cron-runner.ts` | 夜间完成度、日历与 IMDb metadata 回填任务 |
 | `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | 轮询 Jellyfin 会话 / 继续观看 |
 | `netflix` | `worker/netflix-sync.ts` | 无头浏览器导入 Netflix 历史 |
 | `periodic-sync` | `worker/periodic-sync.ts` | Trakt / Simkl / MAL 定期重导 |

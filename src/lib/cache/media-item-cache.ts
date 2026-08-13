@@ -9,6 +9,7 @@ import { detail as anilistDetail } from "@/lib/sources/anilist";
 import { search as olSearch, work as olWork } from "@/lib/sources/openlibrary";
 import { detail as igdbDetail } from "@/lib/sources/igdb";
 import { isFresh } from "@/lib/cache/freshness";
+import { scheduleEnsureImdbIdFromItem } from "@/lib/imdb-metadata";
 import type { MediaItem as PrismaMediaItem } from "@prisma/client";
 
 /**
@@ -194,6 +195,9 @@ export async function getOrFetchMediaItem(
       // Stale — return immediately, refresh in the background.
       void refreshMediaItemInBackground(source, sourceId, kind).catch(() => {});
     }
+    // Opportunistic self-heal: browsing / detail hits fill missing
+    // metadata.imdb_id without blocking the response.
+    scheduleEnsureImdbIdFromItem(local);
     return { item: local, stale: !fresh };
   }
 
@@ -202,6 +206,7 @@ export async function getOrFetchMediaItem(
     const fetched = await singleFlight(source, sourceId, () =>
       fetchAndCache(source, sourceId, kind)
     );
+    scheduleEnsureImdbIdFromItem(fetched);
     return { item: fetched, stale: false };
   } catch {
     return { item: null, stale: false };

@@ -80,7 +80,7 @@ Useful profiles (see DEPLOY.md):
 
 | Profile | Worker | Purpose |
 | --- | --- | --- |
-| `cron` | `worker/cron-runner.ts` | Nightly completion + calendar jobs |
+| `cron` | `worker/cron-runner.ts` | Nightly completion + calendar + imdb-metadata jobs |
 | `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | Poll Jellyfin sessions / resume |
 | `netflix` | `worker/netflix-sync.ts` | Headless Netflix history import |
 | `periodic-sync` | `worker/periodic-sync.ts` | Trakt / Simkl / MAL re-import |

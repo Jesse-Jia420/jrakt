@@ -15,6 +15,11 @@ import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { loadMediaItemCredits, persistTvCredits } from "@/lib/person-cache";
 import { getOmdbRatingsByImdbId } from "@/lib/omdb";
+import {
+  normalizeImdbId,
+  parseImdbIdFromMetadata,
+  persistImdbIdToMediaItem,
+} from "@/lib/imdb-metadata";
 import { getTranslations } from "next-intl/server";
 import { Tv, ChevronRight, Play } from "lucide-react";
 
@@ -85,10 +90,10 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   if (!detail) notFound();
 
   if (!imdbId && extIds) {
-    imdbId =
-      typeof extIds.imdb_id === "string" && extIds.imdb_id.startsWith("tt")
-        ? extIds.imdb_id
-        : null;
+    imdbId = normalizeImdbId(extIds.imdb_id);
+    if (imdbId) {
+      void persistImdbIdToMediaItem(local.id, local.metadata, imdbId);
+    }
   }
   const omdbRatings =
     omdbEarly ?? (imdbId ? await getOmdbRatingsByImdbId(imdbId) : null);
@@ -346,17 +351,4 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
 
       </article>
   );
-}
-
-function parseImdbIdFromMetadata(metadata: string | null): string | null {
-  if (!metadata) return null;
-  try {
-    const parsed = JSON.parse(metadata);
-    if (parsed && typeof parsed.imdb_id === "string" && parsed.imdb_id) {
-      return parsed.imdb_id;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }

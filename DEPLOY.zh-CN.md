@@ -70,7 +70,7 @@ docker compose up --build -d
 
 | Profile | 命令形态 | 需要 | 文档 |
 | --- | --- | --- | --- |
-| `cron` | `worker/cron-runner.ts` | `CRON_SECRET`（`app` 与 `cron` 一致），`CRON_BASE_URL` 默认为 `http://app:3000` | 调用 `/api/cron/completion`、`refresh-airing`、`calendar-reminders` |
+| `cron` | `worker/cron-runner.ts` | `CRON_SECRET`（`app` 与 `cron` 一致），`CRON_BASE_URL` 默认为 `http://app:3000` | 调用 `/api/cron/completion`、`refresh-airing`、`calendar-reminders`、`backfill-imdb` |
 | `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`，在设置里配置 Jellyfin | [docs/jellyfin-sync.md](./docs/jellyfin-sync.md) |
 | `netflix` | `worker/netflix-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`，镜像含 Playwright Chromium | [docs/netflix-sync.md](./docs/netflix-sync.md) |
 | `periodic-sync` | `worker/periodic-sync.ts` | 各平台 token / client id | [docs/periodic-sync.md](./docs/periodic-sync.md) |

@@ -72,6 +72,7 @@ const upstreamImpl = {
   movieGenres: vi.fn(async () => ({ genres: [] })),
   tvSeason: vi.fn(async () => ({ episodes: [] })),
   search: vi.fn(async () => ({ results: [] })),
+  externalIds: vi.fn(async () => ({ imdb_id: null })),
 };
 
 vi.mock("@/lib/tmdb", () => ({
@@ -149,6 +150,7 @@ describe("getOrFetchMediaItem (TMDB dispatcher)", () => {
         tmdbId,
         title: "Seeded Hit-Fresh",
         freshnessUntil: new Date(Date.now() + 60_000),
+        metadata: JSON.stringify({ imdb_id: "tt0000001" }),
       },
     });
     const before = upstreamImpl.movieDetail.mock.calls.length;
@@ -170,6 +172,7 @@ describe("getOrFetchMediaItem (TMDB dispatcher)", () => {
         tmdbId,
         title: "Stale Snapshot",
         freshnessUntil: new Date(Date.now() - 60_000), // already stale
+        metadata: JSON.stringify({ imdb_id: "tt0000002" }),
       },
     });
     const { item, stale } = await getOrFetchMediaItem("tmdb", sourceId, "movie");

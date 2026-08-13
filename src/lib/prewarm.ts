@@ -1,5 +1,6 @@
 import { getOrFetchMediaItem, type MediaSource, type MediaKind } from "@/lib/cache/media-item-cache";
 import { persistMovieCredits, persistTvCredits } from "@/lib/person-cache";
+import { ensureImdbIdForMediaItem } from "@/lib/imdb-metadata";
 import { prisma } from "@/lib/db";
 
 /**
@@ -85,6 +86,15 @@ export async function prewarmMediaItem(
     if (item.source === "tmdb" && (item.kind === "movie" || item.kind === "tv")) {
       const tmdbId = Number(item.sourceId);
       if (!Number.isFinite(tmdbId) || tmdbId <= 0) return;
+      // getOrFetch already schedules imdb self-heal; await once here so
+      // browse prewarm leaves metadata.imdb_id populated for the next hit.
+      await ensureImdbIdForMediaItem({
+        id: result.item.id,
+        tmdbId,
+        mediaType: item.kind,
+        metadata: result.item.metadata,
+      }).catch(() => null);
+
       const have = await prisma.credit.count({
         where: { mediaItemId: result.item.id },
       });

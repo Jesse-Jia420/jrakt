@@ -67,6 +67,7 @@ const upstreamImpl = {
   movieGenres: vi.fn(async () => ({ genres: [] })),
   tvSeason: vi.fn(async () => ({ episodes: [] })),
   search: vi.fn(async () => ({ results: [] })),
+  externalIds: vi.fn(async () => ({ imdb_id: null })),
 };
 
 vi.mock("@/lib/tmdb", () => ({
@@ -164,6 +165,7 @@ describe("detail-page local-first read pattern", () => {
         tmdbId,
         title: "Stale Snapshot",
         freshnessUntil: new Date(Date.now() - 60_000),
+        metadata: JSON.stringify({ imdb_id: "tt0000099" }),
       },
     });
 

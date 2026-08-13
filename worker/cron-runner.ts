@@ -16,6 +16,7 @@
  *   - /api/cron/completion      — refresh completion Credit caches.
  *   - /api/cron/refresh-airing  — refresh airing calendar cache.
  *   - /api/cron/calendar-reminders — send calendar-reminder notifications.
+ *   - /api/cron/backfill-imdb   — fill missing MediaItem.metadata.imdb_id.
  */
 import { prisma } from "../src/lib/db";
 
@@ -34,6 +35,7 @@ const JOBS: CronJob[] = [
   { path: "/api/cron/completion", label: "completion" },
   { path: "/api/cron/refresh-airing", label: "refresh-airing" },
   { path: "/api/cron/calendar-reminders", label: "calendar-reminders" },
+  { path: "/api/cron/backfill-imdb", label: "backfill-imdb" },
 ];
 
 async function fire(job: CronJob): Promise<void> {

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
 import { getOmdbRatingsByImdbId, omdbConfigured } from "@/lib/omdb";
+import { persistImdbIdToMediaItem } from "@/lib/imdb-metadata";
 
 /**
  * Minimal shape consumed by the rating-enrichment helpers below. Lets
@@ -133,12 +134,17 @@ export async function enrichWithRatings<
     const imdbRating = ratings?.imdbRating ?? item.imdbRating ?? null;
     const rottenTomatoes = ratings?.rottenTomatoes ?? item.rottenTomatoes ?? null;
 
-    if (local && ratings) {
-      void persistOmdbToMediaItem(local.id, local.metadata, {
-        imdb_id: ids.imdb_id,
-        imdbRating,
-        rottenTomatoes,
-      });
+    if (local) {
+      if (ratings) {
+        void persistOmdbToMediaItem(local.id, local.metadata, {
+          imdb_id: ids.imdb_id,
+          imdbRating,
+          rottenTomatoes,
+        });
+      } else if (ids.imdb_id) {
+        // OMDb miss / quota — still stash the IMDb id for detail pages.
+        void persistImdbIdToMediaItem(local.id, local.metadata, ids.imdb_id);
+      }
     }
 
     return {

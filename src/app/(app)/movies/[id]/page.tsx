@@ -14,6 +14,12 @@ import { isInDefaultList } from "@/lib/default-lists";
 import { formatYear, tmdbImage } from "@/lib/utils";
 import { loadMediaItemCredits, persistMovieCredits } from "@/lib/person-cache";
 import { getOmdbRatingsByImdbId } from "@/lib/omdb";
+import {
+  normalizeImdbId,
+  parseImdbIdFromMetadata,
+  persistImdbIdToMediaItem,
+  scheduleEnsureImdbId,
+} from "@/lib/imdb-metadata";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Clock } from "lucide-react";
@@ -36,11 +42,13 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   // Fire-and-forget local image cache for this TMDB item.
   afterCacheTmdbImages(local, "movie");
 
-  const imdbId = parseImdbId(local.metadata);
+  let imdbId = parseImdbIdFromMetadata(local.metadata);
   const userId = session?.user?.id;
 
   // Second wave: TMDB detail, OMDb, credits, and per-user rows — all independent.
-  const [detail, omdbRatings, credits, userBundle] = await Promise.all([
+  // When metadata lacks imdb_id we still fetch OMDb after detail resolves
+  // (detail carries imdb_id); kick external_ids only as a fallback path.
+  const [detail, omdbEarly, credits, userBundle] = await Promise.all([
     tmdb.movieDetail(id).catch(() => null),
     imdbId ? getOmdbRatingsByImdbId(imdbId) : Promise.resolve(null),
     loadMediaItemCredits(local.id),
@@ -70,6 +78,22 @@ export default async function MovieDetailPage({ params }: { params: { id: string
 
   if (!detail) notFound();
 
+  if (!imdbId) {
+    imdbId = normalizeImdbId(detail.imdb_id);
+    if (imdbId) {
+      void persistImdbIdToMediaItem(local.id, local.metadata, imdbId);
+    } else {
+      // Detail omitted imdb_id — heal via external_ids in the background.
+      scheduleEnsureImdbId({
+        id: local.id,
+        tmdbId: id,
+        mediaType: "movie",
+        metadata: local.metadata,
+      });
+    }
+  }
+  const omdbRatings =
+    omdbEarly ?? (imdbId ? await getOmdbRatingsByImdbId(imdbId) : null);
   let inWatchlist = false;
   let watched = false;
   let rating: number | null = null;
@@ -223,23 +247,4 @@ export default async function MovieDetailPage({ params }: { params: { id: string
 
       </article>
   );
-}
-
-/**
- * Pull the IMDb id out of `MediaItem.metadata` JSON. TMDB's `movieDetail`
- * returns an `imdb_id` field that the cache layer stores as
- * `{ "imdb_id": "tt2278388" }` — see `cacheMediaItem` in
- * `src/lib/media.ts`. Defensive against malformed / null payloads.
- */
-function parseImdbId(metadata: string | null): string | null {
-  if (!metadata) return null;
-  try {
-    const parsed = JSON.parse(metadata);
-    if (parsed && typeof parsed.imdb_id === "string" && parsed.imdb_id) {
-      return parsed.imdb_id;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }

@@ -70,7 +70,7 @@ Open `AUTH_URL` (default http://localhost:3000). Create an account on first visi
 
 | Profile | Command shape | Needs | Docs |
 | --- | --- | --- | --- |
-| `cron` | `worker/cron-runner.ts` | `CRON_SECRET` (same on `app` + `cron`), `CRON_BASE_URL` defaults to `http://app:3000` | hits `/api/cron/completion`, `refresh-airing`, `calendar-reminders` |
+| `cron` | `worker/cron-runner.ts` | `CRON_SECRET` (same on `app` + `cron`), `CRON_BASE_URL` defaults to `http://app:3000` | hits `/api/cron/completion`, `refresh-airing`, `calendar-reminders`, `backfill-imdb` |
 | `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`, Jellyfin connection in Settings | [docs/jellyfin-sync.md](./docs/jellyfin-sync.md) |
 | `netflix` | `worker/netflix-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`, Playwright chromium in image | [docs/netflix-sync.md](./docs/netflix-sync.md) |
 | `periodic-sync` | `worker/periodic-sync.ts` | provider tokens / client ids | [docs/periodic-sync.md](./docs/periodic-sync.md) |

@@ -2,6 +2,12 @@ import { prisma } from "@/lib/db";
 import { normalizeTmdbItem, type TmdbMovieDetail } from "@/lib/tmdb";
 import type { MediaItem as PrismaMediaItem } from "@prisma/client";
 import { computeFreshness, DEFAULT_FRESHNESS_DAYS } from "@/lib/cache/freshness";
+import {
+  mergeImdbIdIntoMetadata,
+  normalizeImdbId,
+  parseImdbIdFromMetadata,
+  scheduleEnsureImdbId,
+} from "@/lib/imdb-metadata";
 
 /**
  * Source-agnostic media types.
@@ -23,6 +29,11 @@ export type { PrismaMediaItem as MediaItem };
  * movies we additionally stash the upstream `imdb_id` into `metadata` so
  * downstream consumers (Radarr export, future cross-refs) don't have to
  * re-hit TMDB to discover it.
+ *
+ * Metadata is merge-safe on update: we never wipe an existing blob to
+ * `null` just because this detail payload lacks `imdb_id` (TV detail never
+ * has it; movie detail occasionally omits it). Missing ids are healed by
+ * `scheduleEnsureImdbId` via `external_ids`.
  */
 export async function cacheMediaItem(
   item: TmdbMovieDetail,
@@ -30,25 +41,49 @@ export async function cacheMediaItem(
 ) {
   const n = normalizeTmdbItem(item, mediaType);
   const freshnessUntil = computeFreshness(DEFAULT_FRESHNESS_DAYS);
-  const metadata =
-    mediaType === "movie" && item.imdb_id
-      ? JSON.stringify({ imdb_id: item.imdb_id })
-      : null;
-  return prisma.mediaItem.upsert({
+  const imdbId = normalizeImdbId(item.imdb_id);
+
+  const existing = await prisma.mediaItem.findUnique({
+    where: { source_sourceId: { source: "tmdb", sourceId: String(n.tmdbId) } },
+    select: { metadata: true },
+  });
+
+  const createMetadata = imdbId
+    ? mergeImdbIdIntoMetadata(null, imdbId)
+    : null;
+  // On update: merge imdb_id when we have one; otherwise leave metadata alone.
+  const updateMetadata = imdbId
+    ? mergeImdbIdIntoMetadata(existing?.metadata, imdbId)
+    : undefined;
+
+  const row = await prisma.mediaItem.upsert({
     where: { source_sourceId: { source: "tmdb", sourceId: String(n.tmdbId) } },
     create: {
       ...n,
       source: "tmdb",
       sourceId: String(n.tmdbId),
-      metadata,
+      metadata: createMetadata,
       freshnessUntil,
     },
     update: {
       ...n,
-      metadata,
+      ...(updateMetadata !== undefined ? { metadata: updateMetadata } : {}),
       freshnessUntil,
     },
   });
+
+  // TV (and movies whose detail omitted imdb_id) — heal via external_ids
+  // in the background so browse/cache paths still populate metadata.
+  if (!parseImdbIdFromMetadata(row.metadata)) {
+    scheduleEnsureImdbId({
+      id: row.id,
+      tmdbId: n.tmdbId,
+      mediaType,
+      metadata: row.metadata,
+    });
+  }
+
+  return row;
 }
 
 // --- New (v2) helpers --------------------------------------------------------
