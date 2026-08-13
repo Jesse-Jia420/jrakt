@@ -13,9 +13,11 @@ import { resolveActiveType } from "@/lib/active-type";
 import { CalendarClock, Tv, Gamepad2, BookOpen, BookText, Film, Sparkles, Check } from "lucide-react";
 import { enrichManyWithRatings } from "@/lib/ratings";
 import {
-  PosterRatingOverlay,
+  TmdbBadge,
+  ImdbBadge,
+  RottenTomatoesBadge,
 } from "@/components/ratings/source-badge";
-import { JellyfinPosterBadge } from "@/components/jellyfin/jellyfin-poster-badge";
+import { JellyfinInlineMark } from "@/components/jellyfin/jellyfin-poster-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -234,7 +236,7 @@ function Row({
 }) {
   const Icon = TYPE_ICONS[entry.mediaType as keyof typeof TYPE_ICONS] ?? Sparkles;
   const href = buildHref(entry);
-  const showRatingOverlay =
+  const showRatings =
     !!ratings &&
     (entry.mediaType === "movie" || entry.mediaType === "tv") &&
     ((ratings.tmdbRating ?? 0) > 0 ||
@@ -255,15 +257,6 @@ function Row({
               className="absolute inset-0 h-full w-full object-cover"
             />
           ) : null}
-          {availability?.jellyfin ? <JellyfinPosterBadge /> : null}
-          {showRatingOverlay && ratings && (
-            <PosterRatingOverlay
-              tmdbScore={ratings.tmdbRating}
-              imdbRating={ratings.imdbRating}
-              rottenTomatoes={ratings.rottenTomatoes}
-              className="px-0.5 pb-0.5 pt-3"
-            />
-          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -276,24 +269,50 @@ function Row({
               {entry.subtitle}
             </p>
           )}
-          {availability && (
-            <AvailabilityFlags availability={availability} />
-          )}
+          {(() => {
+            const otherFlags =
+              !!availability &&
+              (availability.netflix || availability.streaming || availability.inCinemas);
+            if (!availability?.jellyfin && !showRatings && !otherFlags) return null;
+            return (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {availability?.jellyfin ? <JellyfinInlineMark showLabel /> : null}
+                {showRatings && ratings ? (
+                  <>
+                    <TmdbBadge score={ratings.tmdbRating} size="sm" />
+                    <ImdbBadge value={ratings.imdbRating} size="sm" />
+                    <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+                  </>
+                ) : null}
+                {availability ? (
+                  <AvailabilityFlags availability={availability} omitJellyfin />
+                ) : null}
+              </div>
+            );
+          })()}
         </div>
       </Link>
     </li>
   );
 }
 
-function AvailabilityFlags({ availability }: { availability: AnticipatedAvailability }) {
-  // Jellyfin is shown as a poster badge; keep text chips for the rest.
+function AvailabilityFlags({
+  availability,
+  omitJellyfin = false,
+}: {
+  availability: AnticipatedAvailability;
+  omitJellyfin?: boolean;
+}) {
   const flags: Array<{ key: string; label: string; tone: "ok" | "muted" }> = [];
+  if (!omitJellyfin && availability.jellyfin) {
+    flags.push({ key: "jf", label: "Jellyfin", tone: "ok" });
+  }
   if (availability.netflix) flags.push({ key: "nf", label: "Netflix", tone: "ok" });
   if (availability.streaming) flags.push({ key: "st", label: "Streaming", tone: "ok" });
   if (availability.inCinemas) flags.push({ key: "cin", label: "In cinemas", tone: "muted" });
   if (flags.length === 0) return null;
   return (
-    <div className="mt-1.5 flex flex-wrap gap-1">
+    <>
       {flags.map((f) => (
         <span
           key={f.key}
@@ -308,7 +327,7 @@ function AvailabilityFlags({ availability }: { availability: AnticipatedAvailabi
           {f.label}
         </span>
       ))}
-    </div>
+    </>
   );
 }
 

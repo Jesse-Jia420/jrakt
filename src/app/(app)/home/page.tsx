@@ -11,6 +11,8 @@ import {
 import { DirectorCompletionRowView } from "@/components/home/director-completion-row";
 import { HomeSection } from "@/components/home/home-section";
 import { getUnifiedFeed, getUnifiedUpNext, getUnifiedAnticipated } from "@/lib/feed";
+import { getAnticipatedAvailability } from "@/lib/feed-availability";
+import { JellyfinPosterBadge } from "@/components/jellyfin/jellyfin-poster-badge";
 import { getCachedRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { getDirectorCompletions } from "@/lib/director-completion";
 import { backfillUserMovieCredits } from "@/lib/completion";
@@ -276,6 +278,11 @@ export default async function HomePage({
     .filter((it) => filterType(it.mediaType))
     .slice(0, 12);
 
+  const anticipatedAvailability = await getAnticipatedAvailability(
+    session.user.id,
+    anticipatedItems
+  );
+
   // Home shows the 5 highest incomplete completion % rows. Fully complete
   // (100%) directors stay on /completion. Fetch a wide pool first so a
   // thin filmography cache's false-100% rows cannot crowd out real
@@ -351,7 +358,7 @@ export default async function HomePage({
                 key={`want-${it.mediaItemId}`}
                 className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
               >
-                {renderAnticipated(it)}
+                {renderAnticipated(it, !!anticipatedAvailability.get(it.mediaItemId)?.jellyfin)}
               </div>
             ))}
           </div>
@@ -511,14 +518,45 @@ function renderFeed(f: {
   );
 }
 
-function renderAnticipated(it: {
-  mediaType: MediaKind;
-  sourceId: string;
-  tmdbId?: number;
-  title: string;
-  posterPath: string | null;
-}) {
-  return renderFeed(it);
+function renderAnticipated(
+  it: {
+    mediaType: MediaKind;
+    sourceId: string;
+    tmdbId?: number;
+    title: string;
+    posterPath: string | null;
+  },
+  inJellyfin = false
+) {
+  const href = detailHref(it);
+  const cover = tmdbImage(it.posterPath, "w342");
+  return (
+    <Link
+      href={href}
+      className="group block rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <div className="poster-aspect relative overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/5 poster-shadow">
+        {cover ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={cover}
+            alt={it.title}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ink-700 to-ink-900 p-4 text-center text-xs text-muted-foreground">
+            {it.title}
+          </div>
+        )}
+        {inJellyfin ? <JellyfinPosterBadge /> : null}
+      </div>
+      <div className="mt-2 px-0.5">
+        <h3 className="truncate text-sm font-medium" title={it.title}>
+          {it.title}
+        </h3>
+      </div>
+    </Link>
+  );
 }
 
 function feedItemToMedia(f: any): {
