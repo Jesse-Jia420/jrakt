@@ -123,8 +123,9 @@ services:
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
       CRON_SECRET: ${CRON_SECRET:-}
-      # Inside the Compose network — do NOT point this at localhost / host ports.
-      CRON_BASE_URL: ${CRON_BASE_URL:-http://app:3000}
+      # Always the in-network app service — do not interpolate from host .env
+      # (a host value like http://127.0.0.1:3100 breaks the worker container).
+      CRON_BASE_URL: http://app:3000
       CRON_INTERVAL_MS: ${CRON_INTERVAL_MS:-86400000}
     depends_on:
       app:
