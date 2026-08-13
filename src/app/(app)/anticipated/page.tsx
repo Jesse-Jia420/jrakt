@@ -270,22 +270,45 @@ function Row({
             </p>
           )}
           {(() => {
-            const otherFlags =
-              !!availability &&
-              (availability.netflix || availability.streaming || availability.inCinemas);
-            if (!availability?.jellyfin && !showRatings && !otherFlags) return null;
+            const hasJellyfin = !!availability?.jellyfin;
+            const hasStreaming = !!availability?.streaming;
+            const hasNetflix = !!availability?.netflix;
+            const hasCinemas = !!availability?.inCinemas;
+            const hasRight = hasJellyfin || hasStreaming || hasNetflix || hasCinemas;
+            if (!showRatings && !hasRight) return null;
             return (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {availability?.jellyfin ? <JellyfinInlineMark showLabel /> : null}
-                {showRatings && ratings ? (
-                  <>
-                    <TmdbBadge score={ratings.tmdbRating} size="sm" />
-                    <ImdbBadge value={ratings.imdbRating} size="sm" />
-                    <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
-                  </>
-                ) : null}
-                {availability ? (
-                  <AvailabilityFlags availability={availability} omitJellyfin />
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {showRatings && ratings ? (
+                    <>
+                      <TmdbBadge score={ratings.tmdbRating} size="sm" />
+                      <ImdbBadge value={ratings.imdbRating} size="sm" />
+                      <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+                    </>
+                  ) : null}
+                </div>
+                {hasRight ? (
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {hasJellyfin ? <JellyfinInlineMark showLabel /> : null}
+                    {hasStreaming ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <Check className="h-2.5 w-2.5" />
+                        Streaming
+                      </span>
+                    ) : null}
+                    {hasNetflix ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <Check className="h-2.5 w-2.5" />
+                        Netflix
+                      </span>
+                    ) : null}
+                    {hasCinemas ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        <Check className="h-2.5 w-2.5" />
+                        In cinemas
+                      </span>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             );
@@ -293,41 +316,6 @@ function Row({
         </div>
       </Link>
     </li>
-  );
-}
-
-function AvailabilityFlags({
-  availability,
-  omitJellyfin = false,
-}: {
-  availability: AnticipatedAvailability;
-  omitJellyfin?: boolean;
-}) {
-  const flags: Array<{ key: string; label: string; tone: "ok" | "muted" }> = [];
-  if (!omitJellyfin && availability.jellyfin) {
-    flags.push({ key: "jf", label: "Jellyfin", tone: "ok" });
-  }
-  if (availability.netflix) flags.push({ key: "nf", label: "Netflix", tone: "ok" });
-  if (availability.streaming) flags.push({ key: "st", label: "Streaming", tone: "ok" });
-  if (availability.inCinemas) flags.push({ key: "cin", label: "In cinemas", tone: "muted" });
-  if (flags.length === 0) return null;
-  return (
-    <>
-      {flags.map((f) => (
-        <span
-          key={f.key}
-          className={
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium " +
-            (f.tone === "ok"
-              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-              : "bg-muted text-muted-foreground")
-          }
-        >
-          <Check className="h-2.5 w-2.5" />
-          {f.label}
-        </span>
-      ))}
-    </>
   );
 }
 
