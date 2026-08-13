@@ -19,6 +19,16 @@ This is the **complement** to the Jellyfin webhook receiver at
 **Recommendation**: turn on both. The webhook is your realtime signal; pull
 sync is your safety net.
 
+### Library index (ItemAdded → Anticipated badge)
+
+In addition to playback scrobble, the Jellyfin webhook accepts
+`ItemAdded` / `ItemDeleted`. Those events (plus a Movie/Series scan during
+pull sync) populate `JellyfinLibraryItem`. The Anticipated page reads that
+index first and paints a **JF** mark on posters that are already in your
+Jellyfin library. Enable those notification types in the Jellyfin Webhook
+plugin, and keep a Jellyfin connection configured under Settings → Jellyfin
+so jrakt can resolve TMDB ids when the webhook payload omits them.
+
 ---
 
 ## How to get a Jellyfin API key

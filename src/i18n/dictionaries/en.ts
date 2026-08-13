@@ -237,7 +237,7 @@ const en = {
   },
   webhooks: {
     title: "Webhooks",
-    description: "Receive playback events from Plex, Jellyfin, or Emby and auto-scrobble into jrakt.",
+    description: "Receive playback events from Plex, Jellyfin, or Emby and auto-scrobble into jrakt. Jellyfin ItemAdded/ItemDeleted also indexes your library for Anticipated badges.",
     backToSettings: "Back to settings",
     plex: "Plex",
     jellyfin: "Jellyfin",
@@ -255,7 +255,7 @@ const en = {
     testFailed: "Test failed",
     hmacHeader: "HMAC header",
     instructionsPlex: "In Plex: Settings → Server → Webhooks → Add webhook → paste URL above.",
-    instructionsJellyfin: "In Jellyfin: Administration → Plugins → Webhooks → add webhook URL.",
+    instructionsJellyfin: "In Jellyfin: Administration → Plugins → Webhooks → add webhook URL. Enable PlaybackStart/Pause/Stop and ItemAdded/ItemDeleted.",
     instructionsEmby: "In Emby: Preferences → Notifications → Webhook URL.",
     secretLabel: "Secret",
   },

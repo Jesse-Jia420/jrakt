@@ -38,6 +38,7 @@ import {
   type JellyfinSession,
 } from "./client";
 import { triageJellyfinPlayback } from "./playback-triage";
+import { refreshLibraryIndexForConnection } from "./library-index";
 
 export {
   triageJellyfinPlayback,
@@ -617,6 +618,25 @@ export async function syncJellyfinForConnection(
   } catch (err) {
     errors.push(
       `recentPlayed: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  // Seed / refresh the Movie+Series library index used by Anticipated badges.
+  // Failures here must not fail the playback sync.
+  try {
+    const lib = await refreshLibraryIndexForConnection({
+      userId: conn.userId,
+      connectionId: conn.id,
+      serverUrl: conn.serverUrl,
+      apiKey: conn.apiKey,
+      jellyfinUserId: userResolution.userId,
+    });
+    if (lib.errors.length > 0) {
+      errors.push(...lib.errors.slice(0, 3));
+    }
+  } catch (err) {
+    errors.push(
+      `libraryIndex: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 

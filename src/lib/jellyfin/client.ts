@@ -342,6 +342,52 @@ export async function getLatestItems(
   return res?.Items ?? [];
 }
 
+/** `GET /Items/{id}?Fields=ProviderIds` — single library item detail. */
+export async function getItemById(
+  serverUrl: string,
+  apiKey: string,
+  itemId: string
+): Promise<JellyfinBaseItem | null> {
+  if (!itemId) return null;
+  try {
+    return await jfFetch<JellyfinBaseItem>(
+      serverUrl,
+      apiKey,
+      `/Items/${encodeURIComponent(itemId)}?Fields=ProviderIds`
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Recent Movie / Series rows for a Jellyfin user, with ProviderIds so we can
+ * build the local library index used by Anticipated badges.
+ */
+export async function listLibraryItemsWithTmdb(
+  serverUrl: string,
+  apiKey: string,
+  userId: string,
+  itemType: "Movie" | "Series",
+  limit = 200
+): Promise<JellyfinBaseItem[]> {
+  const qs = new URLSearchParams({
+    Recursive: "true",
+    IncludeItemTypes: itemType,
+    Fields: "ProviderIds",
+    SortBy: "DateCreated",
+    SortOrder: "Descending",
+    Limit: String(limit),
+  });
+  const res = await jfFetch<JellyfinBaseItem[] | { Items?: JellyfinBaseItem[] }>(
+    serverUrl,
+    apiKey,
+    `/Users/${encodeURIComponent(userId)}/Items?${qs.toString()}`
+  );
+  if (Array.isArray(res)) return res;
+  return res?.Items ?? [];
+}
+
 // Same as `jfFetch` but without the `X-Emby-Token` header — used for the
 // unauthenticated /System/Info/Public endpoint.
 async function jfFetchPublic<T>(

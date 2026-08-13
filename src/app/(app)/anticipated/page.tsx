@@ -15,6 +15,7 @@ import { enrichManyWithRatings } from "@/lib/ratings";
 import {
   PosterRatingOverlay,
 } from "@/components/ratings/source-badge";
+import { JellyfinPosterBadge } from "@/components/jellyfin/jellyfin-poster-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -241,6 +242,7 @@ function Row({
               className="absolute inset-0 h-full w-full object-cover"
             />
           ) : null}
+          {availability?.jellyfin ? <JellyfinPosterBadge /> : null}
           {showRatingOverlay && ratings && (
             <PosterRatingOverlay
               tmdbScore={ratings.tmdbRating}
@@ -271,8 +273,8 @@ function Row({
 }
 
 function AvailabilityFlags({ availability }: { availability: AnticipatedAvailability }) {
+  // Jellyfin is shown as a poster badge; keep text chips for the rest.
   const flags: Array<{ key: string; label: string; tone: "ok" | "muted" }> = [];
-  if (availability.jellyfin) flags.push({ key: "jf", label: "Jellyfin", tone: "ok" });
   if (availability.netflix) flags.push({ key: "nf", label: "Netflix", tone: "ok" });
   if (availability.streaming) flags.push({ key: "st", label: "Streaming", tone: "ok" });
   if (availability.inCinemas) flags.push({ key: "cin", label: "In cinemas", tone: "muted" });

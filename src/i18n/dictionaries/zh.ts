@@ -237,7 +237,7 @@ const zh = {
   },
   webhooks: {
     title: "Webhook",
-    description: "接收 Plex / Jellyfin / Emby 的播放事件，自动同步到 jrakt。",
+    description: "接收 Plex / Jellyfin / Emby 的播放事件，自动同步到 jrakt。Jellyfin 的 ItemAdded/ItemDeleted 还会写入媒体库索引，供期待页封面角标使用。",
     backToSettings: "返回设置",
     plex: "Plex",
     jellyfin: "Jellyfin",
@@ -255,7 +255,7 @@ const zh = {
     testFailed: "测试失败",
     hmacHeader: "HMAC 请求头",
     instructionsPlex: "在 Plex：设置 → 服务器 → Webhook → 添加 webhook，粘贴上面的 URL。",
-    instructionsJellyfin: "在 Jellyfin：管理 → 插件 → Webhook，添加 webhook URL。",
+    instructionsJellyfin: "在 Jellyfin：管理 → 插件 → Webhook，添加 webhook URL。请勾选 PlaybackStart/Pause/Stop 与 ItemAdded/ItemDeleted。",
     instructionsEmby: "在 Emby：偏好 → 通知 → Webhook URL。",
     secretLabel: "密钥",
   },

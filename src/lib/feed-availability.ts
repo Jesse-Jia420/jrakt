@@ -3,7 +3,8 @@
  *
  * Currently surfaced:
  *   - "jellyfin"   — the user has a Jellyfin connection AND the item is
- *                    in their library
+ *                    in their library (local index first, live JF lookup
+ *                    as fallback when the index has no row yet)
  *   - "netflix"    — the user has a Netflix connection AND the user
  *                    has previously watched a Netflix title with this
  *                    TMDB id (proxy: "user has Netflix + this TMDB id is
@@ -57,7 +58,7 @@ export async function getAnticipatedAvailability(
   const [jellyfinConn, netflixConn, user] = await Promise.all([
     prisma.jellyfinConnection.findFirst({
       where: { userId, enabled: true },
-      select: { serverUrl: true, apiKey: true },
+      select: { id: true, serverUrl: true, apiKey: true },
     }),
     prisma.netflixConnection.findUnique({
       where: { userId },
@@ -82,6 +83,18 @@ export async function getAnticipatedAvailability(
       distinct: ["tmdbId"],
     });
     netflixAvailable = new Set(watched.map((w) => w.tmdbId!).filter((n) => n > 0));
+  }
+
+  // Bulk-load Jellyfin library index for this user (webhook + pull-sync).
+  const jellyfinIndexed = new Set<string>();
+  if (jellyfinConn) {
+    const indexed = await prisma.jellyfinLibraryItem.findMany({
+      where: { userId },
+      select: { tmdbId: true, kind: true },
+    });
+    for (const row of indexed) {
+      if (row.tmdbId > 0) jellyfinIndexed.add(`${row.kind}:${row.tmdbId}`);
+    }
   }
 
   // Run the per-row lookups in parallel with concurrency cap.
@@ -111,6 +124,9 @@ export async function getAnticipatedAvailability(
 
   async function lookupJellyfin(tmdbId: number, kind: "movie" | "tv") {
     if (!jellyfinConn) return false;
+    if (jellyfinIndexed.has(`${kind}:${tmdbId}`)) return true;
+    // Index miss: live lookup so badges still work before the first sync /
+    // ItemAdded webhook has populated the table.
     const hit = await findJellyfinItemByTmdb(
       jellyfinConn.serverUrl,
       jellyfinConn.apiKey,
