@@ -17,6 +17,9 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: "2mb",
     },
+    // Keep fire-and-forget work (credit ingest, image cache) alive past
+    // the response via `unstable_after` / `after`.
+    after: true,
   },
 };
 

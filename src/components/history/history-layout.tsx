@@ -28,21 +28,40 @@ export interface HistoryLayoutProps {
    * need to import the server actions.
    */
   actionsByItemId: Record<string, React.ReactNode>;
-  /** Server-side feed-kind translator: kind → "Watched S2E5" etc. */
-  tKind: (key: string) => string;
-  /** Server-side common-kind translator: "movie" → "Movie" / "电影". */
-  tType: (key: string) => string;
+  /** Pre-resolved feed-kind strings: kind → "Watched S2E5" etc. */
+  kindLabels: Record<string, string>;
+  /** Pre-resolved common-kind strings: "movie" → "Movie" / "电影". */
+  typeLabels: Record<string, string>;
   /** Server-side "empty" string for the no-history view. */
   emptyText: string;
 }
 
+/**
+ * i18n strings for the sidebar. Format patterns use `{year}` / `{month}`
+ * placeholders — kept as plain strings (not functions) so the server
+ * component can pass them across the RSC → client boundary without
+ * triggering a 500 (functions are not serializable props).
+ */
 export interface HistoryLabels {
   sidebarTitle: string;
-  collapseYear: (year: number) => string;
-  expandYear: (year: number) => string;
-  collapseMonth: (year: number, month: number) => string;
-  expandMonth: (year: number, month: number) => string;
+  /** e.g. "Collapse {year}" */
+  collapseYear: string;
+  /** e.g. "Expand {year}" */
+  expandYear: string;
+  /** e.g. "Collapse {year}/{month}" — month is 1–12 */
+  collapseMonth: string;
+  /** e.g. "Expand {year}/{month}" — month is 1–12 */
+  expandMonth: string;
   jumpTo: string;
+}
+
+function applyLabel(
+  template: string,
+  vars: Record<string, string | number>
+): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
+    vars[key] !== undefined ? String(vars[key]) : `{${key}}`
+  );
 }
 
 const SCROLL_OFFSET_PX = 80;
@@ -66,10 +85,18 @@ export function HistoryLayout({
   labels,
   ratingsByMediaItem,
   actionsByItemId,
-  tKind,
-  tType,
+  kindLabels,
+  typeLabels,
   emptyText,
 }: HistoryLayoutProps) {
+  const tKind = useCallback(
+    (key: string) => kindLabels[key] ?? key,
+    [kindLabels],
+  );
+  const tType = useCallback(
+    (key: string) => typeLabels[key] ?? key,
+    [typeLabels],
+  );
   // Default: everything expanded. We only store *collapsed* keys so the
   // initial render is "all visible" without us having to enumerate every
   // group on mount.
@@ -150,8 +177,12 @@ export function HistoryLayout({
                       onClick={() => toggleYear(yearGroup.year)}
                       aria-label={
                         yearCollapsed
-                          ? labels.expandYear(yearGroup.year)
-                          : labels.collapseYear(yearGroup.year)
+                          ? applyLabel(labels.expandYear, {
+                              year: yearGroup.year,
+                            })
+                          : applyLabel(labels.collapseYear, {
+                              year: yearGroup.year,
+                            })
                       }
                       aria-expanded={!yearCollapsed}
                     >
@@ -202,14 +233,14 @@ export function HistoryLayout({
                                 }
                                 aria-label={
                                   monthCollapsed
-                                    ? labels.expandMonth(
-                                        yearGroup.year,
-                                        monthGroup.month,
-                                      )
-                                    : labels.collapseMonth(
-                                        yearGroup.year,
-                                        monthGroup.month,
-                                      )
+                                    ? applyLabel(labels.expandMonth, {
+                                        year: yearGroup.year,
+                                        month: monthGroup.month + 1,
+                                      })
+                                    : applyLabel(labels.collapseMonth, {
+                                        year: yearGroup.year,
+                                        month: monthGroup.month + 1,
+                                      })
                                 }
                                 aria-expanded={!monthCollapsed}
                               >

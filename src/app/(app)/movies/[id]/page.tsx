@@ -24,26 +24,55 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   const id = Number(params.id);
   if (!Number.isFinite(id)) notFound();
 
-  const t = await getTranslations("common");
-
-  // Local-first read: prefer the cached MediaItem; only hit TMDB on miss.
-  // `detail` (raw TMDB payload) is still fetched below for fields MediaItem
-  // doesn't carry (tagline, runtime, vote_count, release_date). The plan
-  // explicitly leaves that "secondary metadata" call in this PR.
-  const { item: local } = await getOrFetchMediaItem("tmdb", String(id), "movie");
+  // Parallelize independent first-wave work: i18n, local cache, auth.
+  const [t, localResult, session] = await Promise.all([
+    getTranslations("common"),
+    getOrFetchMediaItem("tmdb", String(id), "movie"),
+    auth(),
+  ]);
+  const local = localResult.item;
   if (!local) notFound();
-
-  let detail;
-  try {
-    detail = await tmdb.movieDetail(id);
-  } catch {
-    notFound();
-  }
 
   // Fire-and-forget local image cache for this TMDB item.
   afterCacheTmdbImages(local, "movie");
 
-  const session = await auth();
+  const imdbId = parseImdbId(local.metadata);
+  const userId = session?.user?.id;
+
+  // Second wave: TMDB detail, OMDb, credits, and per-user rows — all independent.
+  const [detail, omdbRatings, credits, userBundle] = await Promise.all([
+    tmdb.movieDetail(id).catch(() => null),
+    imdbId ? getOmdbRatingsByImdbId(imdbId) : Promise.resolve(null),
+    loadMediaItemCredits(local.id),
+    userId
+      ? Promise.all([
+          isInDefaultList({ userId, kind: "movie", mediaItemId: local.id }),
+          prisma.watchHistory.findFirst({
+            where: { userId, mediaItemId: local.id },
+            orderBy: { watchedAt: "desc" },
+          }),
+          prisma.rating.findUnique({
+            where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
+          }),
+          prisma.review.findFirst({
+            where: { userId, mediaItemId: local.id },
+          }),
+          prisma.user.findUnique({
+            where: { id: userId },
+            select: { watchCountry: true },
+          }),
+          prisma.mediaItemNote.findUnique({
+            where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
+          }),
+          prisma.jellyfinConnection.findFirst({
+            where: { userId, enabled: true },
+            select: { serverUrl: true, apiKey: true },
+          }),
+        ])
+      : Promise.resolve(null),
+  ]);
+
+  if (!detail) notFound();
 
   let inWatchlist = false;
   let watched = false;
@@ -53,34 +82,8 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let watchCountry = "US";
   let jellyfinCredentials: { serverUrl: string; apiKey: string } | null = null;
 
-  if (session?.user?.id) {
-    const [inDefault, hist, rate, rev, user, mediaNote, jellyfinConn] = await Promise.all([
-      isInDefaultList({ userId: session.user.id, kind: "movie", mediaItemId: local.id }),
-      prisma.watchHistory.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-        orderBy: { watchedAt: "desc" },
-      }),
-      prisma.rating.findUnique({
-        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
-      }),
-      prisma.review.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-      }),
-      prisma.user.findUnique({
-        where: { id: session.user.id },
-        select: { watchCountry: true },
-      }),
-      prisma.mediaItemNote.findUnique({
-        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
-      }),
-      // WatchProviders: only the FIRST enabled Jellyfin connection wins.
-      // Older self-hosted users sometimes have multiple; we don't try to
-      // merge them — they configure one server per user.
-      prisma.jellyfinConnection.findFirst({
-        where: { userId: session.user.id, enabled: true },
-        select: { serverUrl: true, apiKey: true },
-      }),
-    ]);
+  if (userBundle) {
+    const [inDefault, hist, rate, rev, user, mediaNote, jellyfinConn] = userBundle;
     inWatchlist = inDefault;
     watched = !!hist;
     rating = rate?.score ?? null;
@@ -92,31 +95,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       : null;
   }
 
-  // Image URLs — prefer the local-first resolver (poster+backdrop cached
-  // WebP via /api/image/...) and fall back to the TMDB CDN URL on a fresh
-  // visit before the background downloader has fired.
-  const backdrop = tmdbImage(detail.backdrop_path, "w780");
-  const poster = tmdbImage(detail.poster_path, "w500");
-  const genres = detail.genres?.map((g) => g.name) ?? [];
-  const year = formatYear(detail.release_date);
-
-  // Pull cast & crew from the local Credit cache. If the cache is
-  // empty (first visit, never indexed), kick off a one-shot ingest
-  // from TMDB in the background — render proceeds immediately with
-  // whatever credits are already in the local DB. The user sees an
-  // empty AuthorRow for the first request; the next request (or page
-  // reload) shows the populated row.
-  // IMDb id lives in `MediaItem.metadata` (JSON) — written by the movie
-  // detail cache in src/lib/media.ts (the `imdb_id` from TMDB is stashed
-  // alongside the row). For movies without it (very old releases, anime
-  // re-cached from a different source) we just skip the IMDb + RT pills.
-  const imdbId = parseImdbId(local.metadata);
-  // OMDb fetch is fail-silent — see src/lib/omdb.ts. Returns null on any
-  // error, including "API key not configured". The page renders the pill
-  // row with just TMDB in that case.
-  const omdbRatings = imdbId ? await getOmdbRatingsByImdbId(imdbId) : null;
-
-  const credits = await loadMediaItemCredits(local.id);
   if (credits.length === 0) {
     const ingestPromise = persistMovieCredits(local.id, id).catch(() => {
       /* swallow — best-effort ingest */
@@ -130,6 +108,14 @@ export default async function MovieDetailPage({ params }: { params: { id: string
       void ingestPromise;
     }
   }
+
+  // Image URLs — prefer the local-first resolver (poster+backdrop cached
+  // WebP via /api/image/...) and fall back to the TMDB CDN URL on a fresh
+  // visit before the background downloader has fired.
+  const backdrop = tmdbImage(detail.backdrop_path, "w780");
+  const poster = tmdbImage(detail.poster_path, "w500");
+  const genres = detail.genres?.map((g) => g.name) ?? [];
+  const year = formatYear(detail.release_date);
 
   return (
     <article className="space-y-8">

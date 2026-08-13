@@ -847,6 +847,9 @@ function dedupe(items: ItemBase[], limit: number): ItemBase[] {
  * For each TMDB person match, fetch that person's credits and merge a few
  * representative titles into the matching media-type group, using the
  * person's name as the subtitle so the user can see why a hit surfaced.
+ *
+ * Credits fetches are bounded-parallel (concurrency ~5) so a 3-person
+ * search doesn't serialize three round-trips.
  */
 async function mergeWithTmdbPerson(
   baseItems: ItemBase[],
@@ -855,43 +858,56 @@ async function mergeWithTmdbPerson(
   limit: number
 ): Promise<ItemBase[]> {
   if (!people || people.length === 0) return baseItems;
+  const CONCURRENCY = 5;
   const extras: ItemBase[] = [];
-  for (const p of people) {
-    try {
-      const credits =
-        mediaType === "movie"
-          ? await tmdb.personMovieCredits(p.id)
-          : await tmdb.personTvCredits(p.id);
-      const pool = [...(credits.cast ?? []), ...(credits.crew ?? [])];
-      // Sort by popularity desc, then dedupe by id.
-      const ranked = pool
-        .filter((c) => c && c.id != null)
-        .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
-      const seen = new Set<number>();
-      const picked = [];
-      for (const c of ranked) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        picked.push(c);
-        if (picked.length >= 2) break;
+  let cursor = 0;
+  const runners = Array.from(
+    { length: Math.min(CONCURRENCY, people.length) },
+    async () => {
+      while (true) {
+        const idx = cursor++;
+        if (idx >= people.length) return;
+        const p = people[idx];
+        try {
+          const credits =
+            mediaType === "movie"
+              ? await tmdb.personMovieCredits(p.id)
+              : await tmdb.personTvCredits(p.id);
+          const pool = [...(credits.cast ?? []), ...(credits.crew ?? [])];
+          // Sort by popularity desc, then dedupe by id.
+          const ranked = pool
+            .filter((c) => c && c.id != null)
+            .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+          const seen = new Set<number>();
+          const picked = [];
+          for (const c of ranked) {
+            if (seen.has(c.id)) continue;
+            seen.add(c.id);
+            picked.push(c);
+            if (picked.length >= 2) break;
+          }
+          for (const c of picked) {
+            const title = c.title ?? c.name ?? "Untitled";
+            const year =
+              Number(((c.release_date ?? c.first_air_date ?? "") as string).slice(0, 4)) ||
+              null;
+            extras.push({
+              source: "tmdb" as const,
+              sourceId: String(c.id),
+              title,
+              year,
+              posterPath: tmdbImage(c.poster_path, "w185"),
+              subtitle: p.name,
+              href: mediaType === "movie" ? `/movies/${c.id}` : `/shows/${c.id}`,
+            });
+          }
+        } catch {
+          /* ignore a single person lookup failure */
+        }
       }
-      for (const c of picked) {
-        const title = c.title ?? c.name ?? "Untitled";
-        const year = Number(((c.release_date ?? c.first_air_date ?? "") as string).slice(0, 4)) || null;
-        extras.push({
-          source: "tmdb" as const,
-          sourceId: String(c.id),
-          title,
-          year,
-          posterPath: tmdbImage(c.poster_path, "w185"),
-          subtitle: p.name,
-          href: mediaType === "movie" ? `/movies/${c.id}` : `/shows/${c.id}`,
-        });
-      }
-    } catch {
-      /* ignore a single person lookup failure */
     }
-  }
+  );
+  await Promise.all(runners);
   return dedupe([...baseItems, ...extras], limit);
 }
 

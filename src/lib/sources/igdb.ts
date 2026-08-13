@@ -112,7 +112,7 @@ async function igdbRequest(body: string, retryAuth = true): Promise<IGDBGame[]> 
       Authorization: `Bearer ${token}`,
     },
     body,
-    cache: "no-store",
+    next: { revalidate: 3600 },
   });
   if (response.status === 401 && retryAuth) {
     cachedToken = null;
@@ -155,7 +155,7 @@ async function igdbPeopleRequest(body: string, retryAuth = true): Promise<IGDBPe
       Authorization: `Bearer ${token}`,
     },
     body,
-    cache: "no-store",
+    next: { revalidate: 3600 },
   });
   if (response.status === 401 && retryAuth) {
     cachedToken = null;
@@ -185,7 +185,7 @@ async function igdbPopularityRequest(
       Authorization: `Bearer ${token}`,
     },
     body,
-    cache: "no-store",
+    next: { revalidate: 3600 },
   });
   if (response.status === 401 && retryAuth) {
     cachedToken = null;

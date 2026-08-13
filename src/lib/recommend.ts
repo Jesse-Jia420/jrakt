@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/db";
 import { tmdb, type TmdbMovieDetail } from "@/lib/tmdb";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
@@ -21,7 +22,7 @@ export interface DiscoverItem {
 }
 
 const LOVED_THRESHOLD = 8;
-const SIMILAR_PAGE_BUDGET = 2; // TMDB pages to read per loved movie
+const SIMILAR_PAGE_BUDGET = 1; // TMDB pages to read per loved movie (page 2 was never requested)
 const DETAIL_CONCURRENCY = 10; // bounded parallel fetches for candidate details
 
 interface Candidate {
@@ -94,7 +95,7 @@ export async function getRecommendations(
     where: { userId, score: { gte: LOVED_THRESHOLD } },
     include: { mediaItem: true },
     orderBy: { score: "desc" },
-    take: 25, // cap; we don't need every 10/10 to make a good list
+    take: 12, // cap; we don't need every 10/10 to make a good list
   });
 
   if (lovedRatings.length === 0) return [];
@@ -104,21 +105,31 @@ export async function getRecommendations(
   );
   if (lovedLocal.length === 0) return [];
 
-  // --- 2. Already-watched set (by TMDB id) --------------------------------
+  // --- 2. Already-watched / watchlisted set (by TMDB id) ------------------
+  // Lighter than WatchHistory/ListEntry + include: only need movie tmdbIds.
   const [watchedRows, watchlistRows] = await Promise.all([
-    prisma.watchHistory.findMany({
-      where: { userId },
-      include: { mediaItem: { select: { tmdbId: true, mediaType: true } } },
+    prisma.mediaItem.findMany({
+      where: {
+        mediaType: "movie",
+        watchHistory: { some: { userId } },
+      },
+      select: { tmdbId: true },
     }),
     // v2: watchlist lives in ListEntry under the per-kind default CustomList.
-    prisma.listEntry.findMany({
-      where: { customList: { userId, isDefault: true } },
-      include: { mediaItem: { select: { tmdbId: true, mediaType: true } } },
+    prisma.mediaItem.findMany({
+      where: {
+        mediaType: "movie",
+        listEntries: { some: { customList: { userId, isDefault: true } } },
+      },
+      select: { tmdbId: true },
     }),
   ]);
   const watchedTmdbIds = new Set<number>();
   for (const w of watchedRows) {
-    if (w.mediaItem.mediaType === "movie") watchedTmdbIds.add(w.mediaItem.tmdbId);
+    if (w.tmdbId > 0) watchedTmdbIds.add(w.tmdbId);
+  }
+  for (const w of watchlistRows) {
+    if (w.tmdbId > 0) watchedTmdbIds.add(w.tmdbId);
   }
 
   // Also exclude the loved movies themselves from the candidate pool.
@@ -310,4 +321,19 @@ export async function getRecommendations(
   // Final sort by matchScore desc (stable w.r.t. detail fetch).
   detailed.sort((a, b) => b.matchScore - a.matchScore);
   return detailed;
+}
+
+/**
+ * Cached wrapper around `getRecommendations`. Revalidates hourly; bust via
+ * `revalidateTag(\`recs:${userId}\`)` when ratings/history change.
+ */
+export function getCachedRecommendations(
+  userId: string,
+  limit = 30
+): Promise<DiscoverItem[]> {
+  return unstable_cache(
+    () => getRecommendations(userId, limit),
+    [`recs`, userId, String(limit)],
+    { revalidate: 3600, tags: [`recs:${userId}`] }
+  )();
 }

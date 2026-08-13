@@ -31,6 +31,7 @@ async function gql<T>(query: string, variables: Record<string, unknown> = {}): P
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ query, variables }),
+    next: { revalidate: 3600 },
   });
   if (!res.ok) {
     throw new Error(`AniList ${res.status} ${res.statusText}`);

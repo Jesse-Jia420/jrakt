@@ -9,9 +9,9 @@
  * Designed to fail silently: if `OMDB_API_KEY` is unset, or the network
  * call fails, callers get `null` and the UI simply hides the IMDb pill.
  *
- * Result shape is consumed at the movie detail page; we do not cache
- * OMDb responses in `MediaItem.metadata` — IMDb ratings rarely change
- * but writing back would require migration churn we don't need yet.
+ * Result shape is consumed at the movie detail page. `enrichWithRatings`
+ * also persists IMDb/RT onto `MediaItem.metadata` (7-day TTL) so repeat
+ * enrichments skip the network.
  *
  * Docs: https://www.omdbapi.com/
  */

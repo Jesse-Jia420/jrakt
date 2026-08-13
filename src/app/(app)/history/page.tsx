@@ -230,8 +230,6 @@ export default async function HistoryPage({
       };
     });
 
-  const tType = (key: string) => tc(`kind.${key}`);
-
   // Per-kind delete wiring. The unified feed prefixes every row id with a
   // kind tag ("movie-", "tv-", "anime-", "manga-", "book-", "game-"); we
   // strip that here so each server action receives the raw row id. Each
@@ -252,12 +250,45 @@ export default async function HistoryPage({
 
   const labels: HistoryLabels = {
     sidebarTitle: t("sidebarTitle"),
-    collapseYear: (year) => t("collapseYear", { year }),
-    expandYear: (year) => t("expandYear", { year }),
-    collapseMonth: (year, month) => t("collapseMonth", { year, month }),
-    expandMonth: (year, month) => t("expandMonth", { year, month }),
+    // Pass format patterns (not functions) — client components cannot
+    // receive functions across the RSC boundary (causes a 500).
+    collapseYear: String(t.raw("collapseYear")),
+    expandYear: String(t.raw("expandYear")),
+    collapseMonth: String(t.raw("collapseMonth")),
+    expandMonth: String(t.raw("expandMonth")),
     jumpTo: t("jumpTo"),
   };
+
+  // Pre-resolve kind/type labels as plain string maps (same RSC rule).
+  const KIND_KEYS = [
+    "movie_watched",
+    "tv_episode",
+    "anime_episode",
+    "manga_chapter",
+    "book_progress_reading",
+    "book_progress_finished",
+    "book_progress_dnf",
+    "book_progress_want",
+    "game_progress_want",
+    "game_progress_playing",
+    "game_progress_completed",
+    "game_progress_backlog",
+    "game_progress_dropped",
+    "rating",
+  ] as const;
+  const kindLabels: Record<string, string> = {};
+  for (const k of KIND_KEYS) {
+    try {
+      kindLabels[k] = tFeedKind(k);
+    } catch {
+      kindLabels[k] = k;
+    }
+  }
+  const TYPE_KEYS = ["movie", "tv", "anime", "manga", "book", "game"] as const;
+  const typeLabels: Record<string, string> = {};
+  for (const k of TYPE_KEYS) {
+    typeLabels[k] = tc(`kind.${k}`);
+  }
 
   const emptyText =
     filterType === "all" ? tFeed("empty") : t(`emptyByKind.${filterType}`);
@@ -292,8 +323,8 @@ export default async function HistoryPage({
         labels={labels}
         ratingsByMediaItem={Object.fromEntries(ratingsByMediaItem)}
         actionsByItemId={actionsByItemId}
-        tKind={(k) => tFeedKind(k)}
-        tType={tType}
+        kindLabels={kindLabels}
+        typeLabels={typeLabels}
         emptyText={emptyText}
       />
 

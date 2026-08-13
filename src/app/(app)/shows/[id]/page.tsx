@@ -33,27 +33,69 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   const id = Number(params.id);
   if (!Number.isFinite(id)) notFound();
 
-  const t = await getTranslations("common");
-  const ts = await getTranslations("shows");
-
-  // Local-first read: prefer the cached MediaItem; only hit TMDB on miss.
-  // `detail` (raw TMDB payload) is still fetched below for fields MediaItem
-  // doesn't carry (tagline, runtime, vote_count, season rollups). The plan
-  // explicitly leaves that "secondary metadata" call in this PR.
-  const { item: local } = await getOrFetchMediaItem("tmdb", String(id), "tv");
+  // Parallelize independent first-wave work: i18n, local cache, auth.
+  const [t, ts, localResult, session] = await Promise.all([
+    getTranslations("common"),
+    getTranslations("shows"),
+    getOrFetchMediaItem("tmdb", String(id), "tv"),
+    auth(),
+  ]);
+  const local = localResult.item;
   if (!local) notFound();
-
-  let detail;
-  try {
-    detail = await tmdb.tvDetail(id);
-  } catch {
-    notFound();
-  }
 
   // Fire-and-forget local image cache for this TMDB item.
   afterCacheTmdbImages(local, "tv");
 
-  const session = await auth();
+  const userId = session?.user?.id;
+  let imdbId: string | null = parseImdbIdFromMetadata(local.metadata);
+
+  // Second wave: detail + credits + user rows + (optional) external ids /
+  // OMDb — all independent once we have the local MediaItem.
+  const [detail, credits, userBundle, extIds, omdbEarly] = await Promise.all([
+    tmdb.tvDetail(id).catch(() => null),
+    loadMediaItemCredits(local.id),
+    userId
+      ? Promise.all([
+          isInDefaultList({ userId, kind: "tv", mediaItemId: local.id }),
+          prisma.rating.findUnique({
+            where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
+          }),
+          prisma.review.findFirst({
+            where: { userId, mediaItemId: local.id },
+          }),
+          prisma.episodeProgress.findMany({
+            where: { userId, mediaItemId: local.id },
+            orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
+          }),
+          prisma.user.findUnique({
+            where: { id: userId },
+            select: { watchCountry: true },
+          }),
+          prisma.mediaItemNote.findUnique({
+            where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
+          }),
+          prisma.jellyfinConnection.findFirst({
+            where: { userId, enabled: true },
+            select: { serverUrl: true, apiKey: true },
+          }),
+        ])
+      : Promise.resolve(null),
+    imdbId
+      ? Promise.resolve(null)
+      : tmdb.externalIds("tv", id).catch(() => null),
+    imdbId ? getOmdbRatingsByImdbId(imdbId) : Promise.resolve(null),
+  ]);
+
+  if (!detail) notFound();
+
+  if (!imdbId && extIds) {
+    imdbId =
+      typeof extIds.imdb_id === "string" && extIds.imdb_id.startsWith("tt")
+        ? extIds.imdb_id
+        : null;
+  }
+  const omdbRatings =
+    omdbEarly ?? (imdbId ? await getOmdbRatingsByImdbId(imdbId) : null);
 
   let inWatchlist = false;
   let watched = false;
@@ -65,31 +107,8 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let watchCountry = "US";
   let jellyfinCredentials: { serverUrl: string; apiKey: string } | null = null;
 
-  if (session?.user?.id) {
-    const [inDefault, rate, rev, progress, user, mediaNote, jellyfinConn] = await Promise.all([
-      isInDefaultList({ userId: session.user.id, kind: "tv", mediaItemId: local.id }),
-      prisma.rating.findUnique({
-        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
-      }),
-      prisma.review.findFirst({
-        where: { userId: session.user.id, mediaItemId: local.id },
-      }),
-      prisma.episodeProgress.findMany({
-        where: { userId: session.user.id, mediaItemId: local.id },
-        orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
-      }),
-      prisma.user.findUnique({
-        where: { id: session.user.id },
-        select: { watchCountry: true },
-      }),
-      prisma.mediaItemNote.findUnique({
-        where: { userId_mediaItemId: { userId: session.user.id, mediaItemId: local.id } },
-      }),
-      prisma.jellyfinConnection.findFirst({
-        where: { userId: session.user.id, enabled: true },
-        select: { serverUrl: true, apiKey: true },
-      }),
-    ]);
+  if (userBundle) {
+    const [inDefault, rate, rev, progress, user, mediaNote, jellyfinConn] = userBundle;
     inWatchlist = inDefault;
     watched = progress.length > 0;
     rating = rate?.score ?? null;
@@ -151,22 +170,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   const poster = tmdbImage(detail.poster_path, "w500");
   const genres = detail.genres?.map((g) => g.name) ?? [];
 
-  // IMDb / RT via OMDb when we can resolve an imdb_id.
-  let imdbId: string | null = parseImdbIdFromMetadata(local.metadata);
-  if (!imdbId) {
-    try {
-      const ext = await tmdb.externalIds("tv", id);
-      imdbId = typeof ext?.imdb_id === "string" && ext.imdb_id.startsWith("tt") ? ext.imdb_id : null;
-    } catch {
-      imdbId = null;
-    }
-  }
-  const omdbRatings = imdbId ? await getOmdbRatingsByImdbId(imdbId) : null;
-
-  // Pull cast & crew from local Credit cache; lazily ingest on miss.
-  // We use `waitUntil` (when available) so the ingest survives the
-  // response stream; otherwise it falls back to a fire-and-forget.
-  const credits = await loadMediaItemCredits(local.id);
   if (credits.length === 0) {
     const ingestPromise = persistTvCredits(local.id, id).catch(() => {
       /* swallow — best-effort ingest */

@@ -99,13 +99,18 @@ export function HomeSection({
       </header>
       <div
         className={cn(
-          "grid transition-all duration-200 ease-out",
+          // min-w-0 w-full: the default grid column is max-content, which
+          // lets horizontal poster rows grow to their content width and
+          // kills overflow-x-auto (nothing overflows → can't scroll).
+          "grid min-w-0 w-full transition-all duration-200 ease-out",
           expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-          expanded ? "overflow-visible" : "overflow-hidden"
+          // Only clip when collapsed. When expanded, keep overflow visible
+          // on the Y axis but still constrain width via min-w-0.
+          !expanded && "overflow-hidden"
         )}
         aria-hidden={!expanded}
       >
-        <div className={cn("min-h-0", expanded && "overflow-visible")}>{children}</div>
+        <div className="min-h-0 min-w-0 w-full">{children}</div>
       </div>
     </section>
   );

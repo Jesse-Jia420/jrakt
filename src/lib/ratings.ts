@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/db";
 import { tmdb } from "@/lib/tmdb";
 import { getOmdbRatingsByImdbId, omdbConfigured } from "@/lib/omdb";
 
@@ -20,6 +21,63 @@ export interface RatingEnrichable {
   rottenTomatoes?: string | null;
 }
 
+const OMDB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+type OmdbMetadata = {
+  imdb_id?: string;
+  imdbRating?: string | null;
+  rottenTomatoes?: string | null;
+  omdbCachedAt?: string;
+};
+
+function parseMetadata(raw: string | null | undefined): OmdbMetadata {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as OmdbMetadata) : {};
+  } catch {
+    return {};
+  }
+}
+
+function cachedOmdbFresh(meta: OmdbMetadata): boolean {
+  if (!meta.omdbCachedAt) return false;
+  const at = Date.parse(meta.omdbCachedAt);
+  if (!Number.isFinite(at)) return false;
+  return Date.now() - at < OMDB_CACHE_TTL_MS;
+}
+
+/**
+ * Persist OMDb fields onto MediaItem.metadata (merge). Fail silently —
+ * enrichment must never break the page.
+ */
+async function persistOmdbToMediaItem(
+  mediaItemId: string,
+  existingRaw: string | null | undefined,
+  patch: {
+    imdb_id?: string | null;
+    imdbRating?: string | null;
+    rottenTomatoes?: string | null;
+  }
+): Promise<void> {
+  try {
+    const existing = parseMetadata(existingRaw);
+    const next = {
+      ...existing,
+      ...(patch.imdb_id ? { imdb_id: patch.imdb_id } : {}),
+      imdbRating: patch.imdbRating ?? existing.imdbRating ?? null,
+      rottenTomatoes: patch.rottenTomatoes ?? existing.rottenTomatoes ?? null,
+      omdbCachedAt: new Date().toISOString(),
+    };
+    await prisma.mediaItem.update({
+      where: { id: mediaItemId },
+      data: { metadata: JSON.stringify(next) },
+    });
+  } catch {
+    /* best-effort write-back */
+  }
+}
+
 /**
  * Enrich an arbitrary rating-shaped item with IMDb + Rotten Tomatoes.
  *
@@ -28,6 +86,11 @@ export interface RatingEnrichable {
  *   - the kind isn't movie / TV (anime / book / game have no OMDB)
  *   - the item has no TMDB id
  *   - any of the upstream calls throw (best-effort, never page-breaks)
+ *
+ * Before hitting TMDB/OMDb, we try MediaItem.metadata for a fresh
+ * (`omdbCachedAt` within 7 days) imdbRating/rottenTomatoes pair. On a
+ * successful OMDb fetch we write those fields back (merge) so the next
+ * call is a local hit.
  *
  * The TMDB `external_ids` lookup is cached (7 days) by Next.js fetch, so
  * the per-item cost after the first hit is effectively the OMDb call
@@ -45,17 +108,47 @@ export async function enrichWithRatings<
   if (item.mediaType !== "movie" && item.mediaType !== "tv") return item;
   if (!item.tmdbId || item.tmdbId <= 0) return item;
   try {
+    // --- Local MediaItem.metadata short-circuit (7-day TTL) --------------
+    const local = await prisma.mediaItem.findFirst({
+      where: { tmdbId: item.tmdbId, mediaType: item.mediaType },
+      select: { id: true, metadata: true },
+    });
+    if (local) {
+      const meta = parseMetadata(local.metadata);
+      if (
+        cachedOmdbFresh(meta) &&
+        (meta.imdbRating != null || meta.rottenTomatoes != null)
+      ) {
+        return {
+          ...item,
+          imdbRating: meta.imdbRating ?? item.imdbRating ?? null,
+          rottenTomatoes: meta.rottenTomatoes ?? item.rottenTomatoes ?? null,
+        };
+      }
+    }
+
     const ids = await tmdb.externalIds(item.mediaType, item.tmdbId);
     if (!ids.imdb_id) return item;
     const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
+    const imdbRating = ratings?.imdbRating ?? item.imdbRating ?? null;
+    const rottenTomatoes = ratings?.rottenTomatoes ?? item.rottenTomatoes ?? null;
+
+    if (local && ratings) {
+      void persistOmdbToMediaItem(local.id, local.metadata, {
+        imdb_id: ids.imdb_id,
+        imdbRating,
+        rottenTomatoes,
+      });
+    }
+
     return {
       ...item,
       // Preserve any existing TMDB rating — we only add the OMDB-derived
       // fields. `rating` is left alone so personal-rating rows on the
       // Home Top 100 stay personal (don't accidentally overwrite the
       // user's 0–10 score with TMDB's 0–10 community score).
-      imdbRating: ratings?.imdbRating ?? item.imdbRating ?? null,
-      rottenTomatoes: ratings?.rottenTomatoes ?? item.rottenTomatoes ?? null,
+      imdbRating,
+      rottenTomatoes,
     };
   } catch {
     return item;

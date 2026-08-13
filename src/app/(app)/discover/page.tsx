@@ -4,7 +4,7 @@ import { Sparkles, Star } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { computeStats } from "@/lib/stats";
-import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
+import { getCachedRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { tmdb, type TmdbMovie } from "@/lib/tmdb";
 import * as anilist from "@/lib/sources/anilist";
 import * as igdb from "@/lib/sources/igdb";
@@ -15,7 +15,8 @@ import {
   type TrendingCardData,
   type TrendingMediaKind,
 } from "@/components/discover/trending-card";
-import { getOmdbRatingsByImdbId, omdbConfigured } from "@/lib/omdb";
+import { enrichManyWithRatings } from "@/lib/ratings";
+import { omdbConfigured } from "@/lib/omdb";
 import { Button } from "@/components/ui/button";
 import { tmdbImage, formatYear } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
@@ -73,14 +74,23 @@ export default async function DiscoverPage() {
     safeTrendingAniList("MANGA"),
     safeTrendingBooks(),
     safeTrendingGames(),
-    getRecommendations(userId, 30).catch(() => [] as DiscoverItem[]),
+    getCachedRecommendations(userId, 30).catch(() => [] as DiscoverItem[]),
     prisma.watchHistory.findMany({
       where: { userId },
-      include: { mediaItem: true },
+      select: {
+        watchedAt: true,
+        mediaItem: { select: { tmdbId: true, mediaType: true, title: true, genres: true, year: true, releaseDate: true } },
+      },
+      take: 500,
     }),
     prisma.rating.findMany({
       where: { userId },
-      include: { mediaItem: true },
+      select: {
+        score: true,
+        ratedAt: true,
+        mediaItem: { select: { title: true, genres: true, year: true, mediaType: true } },
+      },
+      take: 500,
     }),
   ]);
 
@@ -127,33 +137,27 @@ export default async function DiscoverPage() {
             !seenInFeed.has(Number(m.id))
         )
         .slice(0, 20);
-      const omdbOn = omdbConfigured();
-      decadeItems = await Promise.all(
-        decadeCandidates.map(async (m) => {
-          const base: TrendingCardData = {
-            kind: "movie",
-            sourceId: String(m.id),
-            title: m.title ?? m.name ?? "Untitled",
-            year: Number((m.release_date ?? m.first_air_date ?? "").slice(0, 4)) || null,
-            rating: m.vote_average ?? null,
-            posterUrl: tmdbImage(m.poster_path, "w342"),
-            href: detailHref("movie", m.id),
-          };
-          if (!omdbOn) return base;
-          try {
-            const ids = await tmdb.externalIds("movie", m.id);
-            if (!ids.imdb_id) return base;
-            const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
-            return {
-              ...base,
-              imdbRating: ratings?.imdbRating ?? null,
-              rottenTomatoes: ratings?.rottenTomatoes ?? null,
-            };
-          } catch {
-            return base;
-          }
-        })
-      );
+      const baseCards: TrendingCardData[] = decadeCandidates.map((m) => ({
+        kind: "movie",
+        sourceId: String(m.id),
+        title: m.title ?? m.name ?? "Untitled",
+        year: Number((m.release_date ?? m.first_air_date ?? "").slice(0, 4)) || null,
+        rating: m.vote_average ?? null,
+        posterUrl: tmdbImage(m.poster_path, "w342"),
+        href: detailHref("movie", m.id),
+        tmdbId: Number(m.id),
+        mediaType: "movie" as const,
+      }));
+      decadeItems = omdbConfigured()
+        ? ((await enrichManyWithRatings(
+            baseCards.map((c) => ({
+              ...c,
+              tmdbId: Number(c.sourceId),
+              mediaType: "movie" as const,
+            })),
+            baseCards.length
+          )) as TrendingCardData[])
+        : baseCards;
       } catch {
         // ignore — section will just show empty hint
       }
@@ -192,32 +196,36 @@ export default async function DiscoverPage() {
         <TrendingRow
           kind="movie"
           title={t("moreForYou")}
-          items={await Promise.all(
-            rest.map(async (i) => {
-              const base: TrendingCardData = {
-                kind: "movie" as TrendingMediaKind,
-                sourceId: String(i.tmdbId),
-                title: i.title,
-                year: Number((i.releaseDate ?? "").slice(0, 4)) || null,
-                rating: i.rating,
-                posterUrl: tmdbImage(i.posterPath, "w342"),
-                href: detailHref("movie", i.tmdbId),
-              };
-              if (!omdbConfigured()) return base;
-              try {
-                const ids = await tmdb.externalIds("movie", i.tmdbId);
-                if (!ids.imdb_id) return base;
-                const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
-                return {
-                  ...base,
-                  imdbRating: ratings?.imdbRating ?? null,
-                  rottenTomatoes: ratings?.rottenTomatoes ?? null,
-                };
-              } catch {
-                return base;
-              }
-            })
-          )}
+          items={
+            omdbConfigured()
+              ? ((await enrichManyWithRatings(
+                  rest.map((i) => ({
+                    kind: "movie" as TrendingMediaKind,
+                    sourceId: String(i.tmdbId),
+                    title: i.title,
+                    year: Number((i.releaseDate ?? "").slice(0, 4)) || null,
+                    rating: i.rating,
+                    posterUrl: tmdbImage(i.posterPath, "w342"),
+                    href: detailHref("movie", i.tmdbId),
+                    tmdbId: i.tmdbId,
+                    mediaType: "movie" as const,
+                    imdbRating: i.imdbRating ?? null,
+                    rottenTomatoes: i.rottenTomatoes ?? null,
+                  })),
+                  rest.length
+                )) as TrendingCardData[])
+              : rest.map((i) => ({
+                  kind: "movie" as TrendingMediaKind,
+                  sourceId: String(i.tmdbId),
+                  title: i.title,
+                  year: Number((i.releaseDate ?? "").slice(0, 4)) || null,
+                  rating: i.rating,
+                  posterUrl: tmdbImage(i.posterPath, "w342"),
+                  href: detailHref("movie", i.tmdbId),
+                  imdbRating: i.imdbRating ?? null,
+                  rottenTomatoes: i.rottenTomatoes ?? null,
+                }))
+          }
         />
       )}
 
@@ -369,35 +377,24 @@ async function safeTrendingTmdb(
       }));
     }
 
-    const enriched = await Promise.all(
-      items.map(async (m) => {
-        const base: TrendingCardData = {
-          kind,
-          sourceId: String(m.id),
-          title: m.title ?? m.name ?? "Untitled",
-          year:
-            Number(
-              ((m.release_date ?? m.first_air_date ?? "") as string).slice(0, 4)
-            ) || null,
-          rating: m.vote_average ?? null,
-          posterUrl: tmdbImage(m.poster_path, "w342"),
-          href: detailHref(kind, m.id),
-        };
-        try {
-          const ids = await tmdb.externalIds(kind, m.id);
-          if (!ids.imdb_id) return base;
-          const ratings = await getOmdbRatingsByImdbId(ids.imdb_id);
-          return {
-            ...base,
-            imdbRating: ratings?.imdbRating ?? null,
-            rottenTomatoes: ratings?.rottenTomatoes ?? null,
-          };
-        } catch {
-          return base;
-        }
-      })
-    );
-    return enriched;
+    const baseCards = items.map((m) => ({
+      kind,
+      sourceId: String(m.id),
+      title: m.title ?? m.name ?? "Untitled",
+      year:
+        Number(
+          ((m.release_date ?? m.first_air_date ?? "") as string).slice(0, 4)
+        ) || null,
+      rating: m.vote_average ?? null,
+      posterUrl: tmdbImage(m.poster_path, "w342"),
+      href: detailHref(kind, m.id),
+      tmdbId: Number(m.id),
+      mediaType: kind as "movie" | "tv",
+    }));
+    return (await enrichManyWithRatings(
+      baseCards,
+      baseCards.length
+    )) as TrendingCardData[];
   } catch {
     return [];
   }

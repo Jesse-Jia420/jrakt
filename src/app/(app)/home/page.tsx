@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
@@ -10,7 +11,7 @@ import {
 import { DirectorCompletionRowView } from "@/components/home/director-completion-row";
 import { HomeSection } from "@/components/home/home-section";
 import { getUnifiedFeed, getUnifiedUpNext, getUnifiedAnticipated } from "@/lib/feed";
-import { getRecommendations, type DiscoverItem } from "@/lib/recommend";
+import { getCachedRecommendations, type DiscoverItem } from "@/lib/recommend";
 import { getDirectorCompletions } from "@/lib/director-completion";
 import { backfillUserMovieCredits } from "@/lib/completion";
 import { computeStats } from "@/lib/stats";
@@ -36,6 +37,144 @@ function parseType(value: string | undefined): TypeTabsActive {
   return (ALLOWED as ReadonlyArray<string>).includes(value)
     ? (value as MediaKind)
     : "all";
+}
+
+function HomeSectionSkeleton({ title }: { title: string }) {
+  return (
+    <HomeSection title={title} href={null}>
+      <div className="flex w-full min-w-0 max-w-full gap-3 overflow-hidden pb-2">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div
+            key={i}
+            className="poster-aspect w-[140px] flex-none animate-pulse rounded-md bg-muted/40 sm:w-[160px] md:w-[180px]"
+          />
+        ))}
+      </div>
+    </HomeSection>
+  );
+}
+
+/** Deferred Recommended row — uses cached recs + OMDb enrich. */
+async function RecommendedSection({
+  userId,
+  active,
+  title,
+  emptyText,
+}: {
+  userId: string;
+  active: TypeTabsActive;
+  title: string;
+  emptyText: string;
+}) {
+  if (active !== "all" && active !== "movie") {
+    return (
+      <HomeSection title={title} href={null}>
+        <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+          {emptyText}
+        </div>
+      </HomeSection>
+    );
+  }
+
+  const recsRaw = await getCachedRecommendations(userId, 30).catch(
+    () => [] as DiscoverItem[]
+  );
+  const recs = await Promise.all(
+    recsRaw.slice(0, 10).map(toPosterCardData)
+  ).then((items) => Promise.all(items.map(enrichWithRatings)));
+
+  return (
+    <HomeSection title={title} href={null}>
+      {recs.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
+          {recs.map((it) => (
+            <div
+              key={`rec-${it.tmdbId}`}
+              className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+            >
+              <PosterCard item={it} />
+            </div>
+          ))}
+        </div>
+      )}
+    </HomeSection>
+  );
+}
+
+/**
+ * Deferred Top 100 preview. Personal scores only on the cover — no OMDb
+ * enrich (that was wasting quota for chips the personal-rating path
+ * doesn't show).
+ */
+async function Top100Section({
+  userId,
+  active,
+  title,
+}: {
+  userId: string;
+  active: TypeTabsActive;
+  title: string;
+}) {
+  const filterType = (kind: MediaKind | string) =>
+    active === "all" ? true : kind === active;
+
+  const topRatingsRaw = await prisma.rating.findMany({
+    where: { userId },
+    orderBy: [{ score: "desc" }, { ratedAt: "desc" }],
+    take: 16,
+    include: {
+      mediaItem: {
+        select: {
+          tmdbId: true,
+          mediaType: true,
+          title: true,
+          posterPath: true,
+          localPosterPath: true,
+          releaseDate: true,
+        },
+      },
+    },
+  });
+
+  const wallItems = topRatingsRaw
+    .filter((r) => {
+      const mt = r.mediaItem.mediaType as MediaKind;
+      return filterType(mt);
+    })
+    .filter((r) => r.mediaItem.tmdbId != null)
+    .map(
+      (r): PosterCardData => ({
+        tmdbId: r.mediaItem.tmdbId!,
+        mediaType: r.mediaItem.mediaType === "tv" ? "tv" : "movie",
+        title: r.mediaItem.title,
+        posterPath: r.mediaItem.posterPath,
+        localPosterPath: r.mediaItem.localPosterPath ?? null,
+        releaseDate: r.mediaItem.releaseDate,
+        rating: r.score,
+        isPersonalRating: true,
+      })
+    );
+
+  if (wallItems.length === 0) return null;
+
+  return (
+    <HomeSection title={title} href="/me/top100">
+      <div className="flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
+        {wallItems.map((it, idx) => (
+          <div
+            key={`wall-${idx}-${it.tmdbId}`}
+            className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
+          >
+            <PosterCard item={it} />
+          </div>
+        ))}
+      </div>
+    </HomeSection>
+  );
 }
 
 export default async function HomePage({
@@ -67,8 +206,9 @@ export default async function HomePage({
     );
   }
 
-  // Pull all three data sources in parallel; cap each. Director completion
+  // Pull fast-path data sources in parallel; cap each. Director completion
   // is gated to "all" / "movie" — nothing to do with anime/manga/etc.
+  // Recommended + Top100 are deferred via Suspense (see below).
   const directorCompletionEnabled = active === "all" || active === "movie";
 
   // PR-C: the director completion section is now pure-SQL over the local
@@ -82,31 +222,13 @@ export default async function HomePage({
     });
   }
 
-  const [upNextRaw, feedRaw, anticipatedRaw, recsRaw, directorRowsRaw, topRatingsRaw, historyForStats, ratingsForStats] = await Promise.all([
+  const [upNextRaw, feedRaw, anticipatedRaw, directorRowsRaw, historyForStats, ratingsForStats] = await Promise.all([
     getUnifiedUpNext(session.user.id, 30),
     getUnifiedFeed(session.user.id, { limit: 30 }),
     getUnifiedAnticipated(session.user.id, 30),
-    getRecommendations(session.user.id, 30).catch(() => [] as DiscoverItem[]),
     directorCompletionEnabled
       ? getDirectorCompletions(session.user.id, 80).catch(() => [])
       : Promise.resolve([]),
-    prisma.rating.findMany({
-      where: { userId: session.user.id },
-      orderBy: [{ score: "desc" }, { ratedAt: "desc" }],
-      take: 16,
-      include: {
-        mediaItem: {
-          select: {
-            tmdbId: true,
-            mediaType: true,
-            title: true,
-            posterPath: true,
-            localPosterPath: true,
-            releaseDate: true,
-          },
-        },
-      },
-    }),
     prisma.watchHistory.findMany({
       where: { userId: session.user.id, status: excludeInProgressStatus() },
       include: {
@@ -154,15 +276,6 @@ export default async function HomePage({
     .filter((it) => filterType(it.mediaType))
     .slice(0, 12);
 
-  // --- Recommended row (DiscoverItem is always movie; we cap to 10) ---
-  // Enrich each card with IMDb + RT when OMDB is configured. Failures
-  // (no imdb_id, OMDB outage) fall back to TMDB-only.
-  const recs = await Promise.all(
-    (active === "all" || active === "movie")
-      ? recsRaw.slice(0, 10).map(toPosterCardData)
-      : []
-  ).then((items) => Promise.all(items.map(enrichWithRatings)));
-
   // Home shows the 5 highest incomplete completion % rows. Fully complete
   // (100%) directors stay on /completion. Fetch a wide pool first so a
   // thin filmography cache's false-100% rows cannot crowd out real
@@ -176,10 +289,16 @@ export default async function HomePage({
     })
     .slice(0, 5);
 
+  const recommendedTitle = t("recommended");
+  const recommendedEmpty = t("emptyRecommended");
+  const top100Title = tTop100("title");
+
   return (
-    <div className="min-w-0 space-y-6 overflow-x-clip">
+    <div className="min-w-0 space-y-6">
       {/* Stick under the h-14 app header. Do not wrap in overflow-x-hidden —
-          that forces overflow-y:auto and offsets sticky top-14 even at rest. */}
+          that forces overflow-y:auto and offsets sticky top-14 even at rest.
+          Also avoid overflow-x-clip here — it can prevent nested
+          overflow-x-auto poster rows from receiving horizontal scroll. */}
       <TypeTabsBar basePath="/home" active={active} />
 
       <HomeSection title={t("continueWatching")} href={null}>
@@ -188,7 +307,7 @@ export default async function HomePage({
             {t("emptyContinue")}
           </div>
         ) : (
-          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
+          <div className="flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
             {upNextItems.map((it) => (
               <div
                 key={`up-${it.entry.mediaItemId}`}
@@ -207,7 +326,7 @@ export default async function HomePage({
             {t("emptyRecent")}
           </div>
         ) : (
-          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
+          <div className="flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
             {feedFiltered.map((f, idx) => (
               <div
                 key={`feed-${idx}-${f.sourceId}`}
@@ -226,7 +345,7 @@ export default async function HomePage({
             {t("emptyAnticipated")}
           </div>
         ) : (
-          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
+          <div className="flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
             {anticipatedItems.map((it) => (
               <div
                 key={`want-${it.mediaItemId}`}
@@ -253,63 +372,22 @@ export default async function HomePage({
         )}
       </HomeSection>
 
-      <HomeSection title={t("recommended")} href={null}>
-        {recs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card/40 p-6 text-center text-sm text-muted-foreground">
-            {t("emptyRecommended")}
-          </div>
-        ) : (
-          <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
-            {recs.map((it) => (
-              <div
-                key={`rec-${it.tmdbId}`}
-                className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
-              >
-                <PosterCard item={it} />
-              </div>
-            ))}
-          </div>
-        )}
-      </HomeSection>
+      <Suspense fallback={<HomeSectionSkeleton title={recommendedTitle} />}>
+        <RecommendedSection
+          userId={session.user.id}
+          active={active}
+          title={recommendedTitle}
+          emptyText={recommendedEmpty}
+        />
+      </Suspense>
 
-      {/* Top 100 preview — top-rated, mirrors /me/top100. The cards here
-          carry `isPersonalRating: true` so the rating chip in the bottom
-          pill row renders as the golden personal-Star badge (rather than
-          a TMDB chip) — see T3. */}
-      {await (async () => {
-        const wallItemsRaw = topRatingsRaw
-          .filter((r) => {
-            const mt = r.mediaItem.mediaType as MediaKind;
-            return filterType(mt);
-          })
-          .filter((r) => r.mediaItem.tmdbId != null)
-          .map((r): PosterCardData => ({
-            tmdbId: r.mediaItem.tmdbId!,
-            mediaType: r.mediaItem.mediaType === "tv" ? "tv" : "movie",
-            title: r.mediaItem.title,
-            posterPath: r.mediaItem.posterPath,
-            localPosterPath: r.mediaItem.localPosterPath ?? null,
-            releaseDate: r.mediaItem.releaseDate,
-            rating: r.score,
-            isPersonalRating: true,
-          }));
-        const wallItems = await Promise.all(wallItemsRaw.map(enrichWithRatings));
-        if (wallItems.length === 0) return null;
-        return (
-          <HomeSection title={tTop100("title")} href="/me/top100">
-            <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-thin">
-              {wallItems.map((it, idx) => (
-                <div
-                  key={`wall-${idx}-${it.tmdbId}`}
-                  className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
-                >
-                  <PosterCard item={it} />
-                </div>
-              ))}
-            </div>
-          </HomeSection>
-        );
-      })()}
+      <Suspense fallback={<HomeSectionSkeleton title={top100Title} />}>
+        <Top100Section
+          userId={session.user.id}
+          active={active}
+          title={top100Title}
+        />
+      </Suspense>
 
       {/* Stats summary — mirrors /stats KPIs */}
       {stats.total > 0 && (
