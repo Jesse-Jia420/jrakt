@@ -101,19 +101,17 @@ export default async function HistoryPage({
     }),
   ]);
 
-  // Game history is "玩过" not "想过" — only show completed games. Adding
-  // a game to your backlog / want list isn't history yet. Other types don't
-  // need this: movies/tv use watchHistory.status (already excluded via
-  // markScrobbleWatched's filtering), books use `finished` semantics in
-  // /history by virtue of how book_progress rows are written, manga uses
-  // chapter reads. Want / reading / dropped books stay out of the
-  // Reading shelf — only `finished` qualifies (matching the in-feed
-  // convention used elsewhere).
-  const feedItems = filterType === "book"
-    ? feedRaw.filter((it) => it.kind !== "book_progress" || it.bookStatus === "finished")
-    : filterType === "game"
-    ? feedRaw.filter((it) => it.kind !== "game_progress" || it.gameStatus === "completed")
-    : feedRaw;
+  // History = finished consumption only.
+  // Books: only `finished` (want / reading / dnf stay on Anticipated / Continue).
+  // Games: only `completed` (want / playing / backlog / dropped do not belong here).
+  // Must apply on the "全部" tab too — previously these filters only ran when
+  // `filterType` was book/game, so Zelda want-to-play and Klara reading leaked
+  // into the default 观看记录 list.
+  const feedItems = feedRaw.filter((it) => {
+    if (it.kind === "book_progress") return it.bookStatus === "finished";
+    if (it.kind === "game_progress") return it.gameStatus === "completed";
+    return true;
+  });
 
   // Look up the per-mediaItem TMDB rating so we can render the TMDB pill
   // inline. Cheap: 1 SELECT keyed on the set of mediaItem ids we already
