@@ -91,6 +91,12 @@ export default async function SettingsPage() {
           label: t("dataLink"),
           body: t("dataLinkBody"),
         },
+        {
+          href: "/settings/connections",
+          icon: Plug,
+          label: tConn("title"),
+          body: tConn("description"),
+        },
       ],
     },
     {
@@ -119,12 +125,6 @@ export default async function SettingsPage() {
           icon: Tv,
           label: t("netflix"),
           body: t("netflixDescription"),
-        },
-        {
-          href: "/settings/connections",
-          icon: Plug,
-          label: tConn("title"),
-          body: tConn("description"),
         },
         {
           href: "/settings/webhooks",
