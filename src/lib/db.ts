@@ -25,8 +25,9 @@ async function enableSqliteWalOnce(): Promise<void> {
   if (global.__prismaWalReady) return;
   global.__prismaWalReady = true;
   try {
-    await prisma.$executeRawUnsafe("PRAGMA journal_mode=WAL;");
-    await prisma.$executeRawUnsafe("PRAGMA busy_timeout=5000;");
+    // journal_mode returns a row — must use queryRaw, not executeRaw.
+    await prisma.$queryRawUnsafe("PRAGMA journal_mode=WAL;");
+    await prisma.$queryRawUnsafe("PRAGMA busy_timeout=5000;");
   } catch {
     /* non-sqlite or locked — ignore */
   }
