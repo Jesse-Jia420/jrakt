@@ -60,6 +60,7 @@ export async function POST(req: Request) {
   const { token } = await issueVerificationToken(lower);
   const sent = await sendVerificationEmail({ to: lower, token });
   if (!sent.ok) {
+    console.error(`[register] email_send_failed for ${lower}: ${sent.reason}`);
     return json({ ok: false, error: "email_send_failed" }, 502);
   }
   return json({

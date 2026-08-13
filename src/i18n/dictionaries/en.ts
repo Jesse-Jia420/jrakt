@@ -185,6 +185,8 @@ const en = {
     tryAgainLater: "Please try again later",
     emailTaken: "That email is already registered — try signing in",
     signupDisabled: "Email signup is currently disabled",
+    emailSendFailed: "Could not send the verification email. Try again later.",
+    invalidInput: "Check that name, email, and password look correct",
     resendVerification: "Resend verification email",
     verificationSent: "Verification email sent",
     checkYourEmail: "We've sent a verification link to {email}. Click it within 24 hours.",
