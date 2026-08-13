@@ -79,8 +79,19 @@ docker compose up -d
 ```
 
 Open `AUTH_URL` (default http://localhost:3000) and create an account at `/sign-in`.
-If host port 3000 is already taken, change the published port in `docker-compose.yml`
-(for example `"3100:3000"`) and set `AUTH_URL` to match.
+
+**Ports.** If host `3000` or `5432` is taken, change the *published* (left) side in
+`docker-compose.yml` — e.g. `"3100:3000"` and `"5433:5432"` — or put those mappings in a
+gitignored `docker-compose.override.yml`. Keep the container ports `3000` / `5432`.
+`AUTH_URL` must equal the origin you type in the browser (including the new host port).
+A public HTTPS `AUTH_URL` while you open `http://localhost:3100` will break Auth.js cookies.
+
+**First boot.** The `app` entrypoint runs `prisma generate` then `db push` before Next.js
+listens. Watch `docker compose logs -f app` until the server is up.
+
+**Email verification.** Without `SMTP_*`, the verification URL is logged by `app`
+(`docker compose logs app | grep verification`). For private smoke tests only you may set
+`ALLOW_UNVERIFIED_SIGNIN=1` in `.env`. Shared / public hosts should configure SMTP.
 
 ### 1.3 Optional worker profiles
 
@@ -163,7 +174,9 @@ Per-user JSON export: Settings → Data → Export.
 | Jellyfin / Netflix settings missing | Set `DEPLOYMENT_TARGET=self-hosted` on **app** (and the worker) |
 | Games search empty | Set `IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET` on **app** |
 | IMDb / RT pills missing | Set `OMDB_API_KEY` on **app** |
-| Port 3000 / 5432 already allocated | Change the published host ports in Compose; keep container ports `3000` / `5432` |
+| Port 3000 / 5432 already allocated | Change published host ports in Compose (or override file); keep container ports `3000` / `5432`; update `AUTH_URL` |
+| `env_file: .env` error / missing file | `cp .env.example .env` — Compose requires the file even if most values are empty |
+| Registered but cannot sign in | Need email verification: check `app` logs for the link, configure SMTP, or (private only) `ALLOW_UNVERIFIED_SIGNIN=1` |
 | `prisma db push` fails on boot | Postgres not healthy yet — check `docker compose ps` / `db` healthcheck |
 | Image build huge / slow | Pass `PLAYWRIGHT_SKIP_BROWSERS=1` if Netflix profile unused |
 | Hub image won’t run on amd64 | Current published tags are **arm64**; build locally with `docker compose build` on amd64 hosts |

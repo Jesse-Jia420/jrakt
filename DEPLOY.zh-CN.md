@@ -78,7 +78,18 @@ docker compose up -d
 ```
 
 打开 `AUTH_URL`（默认 http://localhost:3000），在 `/sign-in` 注册账号。
-若宿主机 3000 已被占用，改 `docker-compose.yml` 的发布端口（例如 `"3100:3000"`），并同步改 `AUTH_URL`。
+
+**端口。** 宿主机 `3000` 或 `5432` 被占用时，改 `docker-compose.yml` 里**发布侧**（左侧），例如
+`"3100:3000"`、`"5433:5432"`；也可用 gitignore 的 `docker-compose.override.yml`。
+容器内端口保持 `3000` / `5432`。`AUTH_URL` 必须等于浏览器实际访问的源（含新端口）。
+若 `AUTH_URL` 是公网 HTTPS，却用 `http://localhost:3100` 打开，Auth.js cookie / 回调会坏。
+
+**首次启动。** `app` 入口会先跑 `prisma generate` 再 `db push`，然后才监听。
+用 `docker compose logs -f app` 等到服务起来再访问。
+
+**邮箱验证。** 未配 `SMTP_*` 时，验证链接会打到 `app` 日志
+（`docker compose logs app | grep verification`）。仅私有冒烟可在 `.env` 设
+`ALLOW_UNVERIFIED_SIGNIN=1`；对外实例请配置 SMTP。
 
 ### 1.3 可选 worker profile
 
@@ -161,7 +172,9 @@ docker compose exec -T db pg_dump -U jrakt jrakt > jrakt-$(date +%F).sql
 | 缺少 Jellyfin / Netflix 设置项 | 在 **app**（以及对应 worker）上设 `DEPLOYMENT_TARGET=self-hosted` |
 | 游戏搜索为空 | 在 **app** 上设 `IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET` |
 | 无 IMDb / RT 评分胶囊 | 在 **app** 上设 `OMDB_API_KEY` |
-| 3000 / 5432 端口被占用 | 改 Compose 宿主机发布端口；容器内仍用 `3000` / `5432` |
+| 3000 / 5432 端口被占用 | 改 Compose 宿主机发布端口（或 override 文件）；容器内仍用 `3000` / `5432`；同步改 `AUTH_URL` |
+| `env_file: .env` 报错 / 找不到文件 | 先 `cp .env.example .env` — Compose 要求该文件存在 |
+| 注册了但登不进去 | 需要邮箱验证：看 `app` 日志里的链接、配 SMTP，或（仅私有）设 `ALLOW_UNVERIFIED_SIGNIN=1` |
 | 启动时 `prisma db push` 失败 | Postgres 尚未健康 — 查 `docker compose ps` / `db` healthcheck |
 | 镜像构建巨大 / 很慢 | 不用 Netflix 时传 `PLAYWRIGHT_SKIP_BROWSERS=1` |
 | Hub 镜像在 amd64 上无法运行 | 当前发布 tag 为 **arm64**；amd64 主机请 `docker compose build` 本地构建 |

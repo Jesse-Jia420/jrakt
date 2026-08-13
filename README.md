@@ -83,9 +83,17 @@ docker compose --profile cron up -d
 # docker compose --profile cron up --build -d
 ```
 
-App listens on **http://localhost:3000** (change the host port in `docker-compose.yml` if 3000 is taken). Create an account on first visit at `/sign-in`.
+App listens on **http://localhost:3000**. Create an account at `/sign-in`.
 
-`DATABASE_URL` in `.env` can stay as the SQLite path for local `npm run dev` — Compose **overrides** it to Postgres inside containers. Do not point `CRON_BASE_URL` at `localhost` when using the cron profile; the default `http://app:3000` is correct inside Compose.
+Practical notes from a real bring-up:
+
+- **`.env` is required** — Compose mounts `env_file: .env`; copy from `.env.example` before `up`.
+- **`DATABASE_URL`** — may stay as the SQLite path for local `npm run dev`; Compose **overrides** it to Postgres inside containers.
+- **Ports** — if host `3000` / `5432` are busy, change the left side in `docker-compose.yml` (e.g. `"3100:3000"`, `"5433:5432"`) or use a local `docker-compose.override.yml`. Keep container ports `3000` / `5432`. Set `AUTH_URL` to the URL you actually open (e.g. `http://localhost:3100`).
+- **First boot** — `app` runs `prisma generate` + `db push` before Next listens; wait until `docker compose logs app` shows the server ready.
+- **Sign-in without SMTP** — verification links are printed in `app` logs. For a private smoke box only, set `ALLOW_UNVERIFIED_SIGNIN=1`. Prefer real `SMTP_*` for anything shared.
+- **Cron** — do not set `CRON_BASE_URL` to a host `localhost` / `127.0.0.1` URL; Compose hardcodes `http://app:3000` for the worker.
+- **Hub arch** — published `1.0` tags are **linux/arm64**; on amd64 run `docker compose build` instead of relying on `pull`.
 
 Useful profiles (see DEPLOY.md):
 

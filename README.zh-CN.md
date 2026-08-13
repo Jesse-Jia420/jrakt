@@ -85,9 +85,17 @@ docker compose --profile cron up -d
 # docker compose --profile cron up --build -d
 ```
 
-应用监听 **http://localhost:3000**（若端口被占用，改 `docker-compose.yml` 的宿主机端口）。首次访问 `/sign-in` 注册账号。
+应用监听 **http://localhost:3000**。首次访问 `/sign-in` 注册账号。
 
-`.env` 里的 `DATABASE_URL` 可以继续留着 SQLite 路径给本地 `npm run dev` 用——Compose **会在容器内覆盖为 Postgres**。启用 cron profile 时，不要把 `CRON_BASE_URL` 指到 `localhost`；Compose 内默认 `http://app:3000` 才是对的。
+实机启动时要注意：
+
+- **必须有 `.env`** — Compose 用了 `env_file: .env`，先从 `.env.example` 复制再 `up`。
+- **`DATABASE_URL`** — 可继续留 SQLite 路径给本地 `npm run dev`；Compose **会在容器内覆盖为 Postgres**。
+- **端口** — 宿主机 `3000` / `5432` 被占用时，改 `docker-compose.yml` 左侧发布端口（例如 `"3100:3000"`、`"5433:5432"`），或用本地 `docker-compose.override.yml`。容器内端口仍是 `3000` / `5432`。`AUTH_URL` 必须改成你浏览器实际打开的地址（例如 `http://localhost:3100`）。
+- **首次启动偏慢** — `app` 会先跑 `prisma generate` + `db push`，等 `docker compose logs app` 里出现服务就绪再访问。
+- **没配 SMTP 时登录** — 验证链接会打到 `app` 日志。仅私有冒烟可设 `ALLOW_UNVERIFIED_SIGNIN=1`；对外实例请配 `SMTP_*`。
+- **Cron** — 不要把 `CRON_BASE_URL` 写成宿主机的 `localhost` / `127.0.0.1`；Compose 里已写死 `http://app:3000`。
+- **镜像架构** — Hub 上的 `1.0` 目前是 **linux/arm64**；amd64 请 `docker compose build`，不要只靠 `pull`。
 
 常用 profile（详见 DEPLOY）：
 
