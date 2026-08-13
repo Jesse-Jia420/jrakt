@@ -151,10 +151,31 @@ export default async function HistoryPage({
     .slice(0, MOVIE_TV_ENRICH_CAP);
   const ratingsByMediaItem = new Map<
     string,
-    { tmdbRating: number | null; imdbRating: string | null; rottenTomatoes: string | null }
+    {
+      tmdbRating: number | null;
+      imdbRating: string | null;
+      rottenTomatoes: string | null;
+      personalScore: number | null;
+    }
   >();
+
+  const personalByMediaItem = new Map<string, number>();
+  if (mediaItemIds.length > 0) {
+    const personalRows = await prisma.rating.findMany({
+      where: {
+        userId: session.user.id,
+        mediaItemId: { in: mediaItemIds },
+      },
+      select: { mediaItemId: true, score: true },
+    });
+    for (const row of personalRows) {
+      if (row.score > 0) personalByMediaItem.set(row.mediaItemId, row.score);
+    }
+  }
+
   for (const item of feedItems) {
     const mi = mediaItemMap.get(item.mediaItemId);
+    const personalScore = personalByMediaItem.get(item.mediaItemId) ?? null;
     if (
       mi != null &&
       (mi.mediaType === "movie" || mi.mediaType === "tv")
@@ -163,6 +184,14 @@ export default async function HistoryPage({
         tmdbRating: mi.rating != null && mi.rating > 0 ? mi.rating : null,
         imdbRating: null,
         rottenTomatoes: null,
+        personalScore,
+      });
+    } else if (personalScore != null) {
+      ratingsByMediaItem.set(item.mediaItemId, {
+        tmdbRating: null,
+        imdbRating: null,
+        rottenTomatoes: null,
+        personalScore,
       });
     }
   }
@@ -188,6 +217,7 @@ export default async function HistoryPage({
         tmdbRating: score,
         imdbRating: prev?.imdbRating ?? null,
         rottenTomatoes: prev?.rottenTomatoes ?? null,
+        personalScore: prev?.personalScore ?? personalByMediaItem.get(mediaItemId) ?? null,
       });
       const mi = mediaItemMap.get(mediaItemId);
       if (mi) mi.rating = score;
@@ -210,14 +240,16 @@ export default async function HistoryPage({
     enriched.forEach((row, i) => {
       const it = recentMovieTv[i];
       const mi = mediaItemMap.get(it.mediaItemId);
+      const prev = ratingsByMediaItem.get(it.mediaItemId);
       const tmdbRating =
         mi?.rating != null && mi.rating > 0
           ? mi.rating
-          : ratingsByMediaItem.get(it.mediaItemId)?.tmdbRating ?? null;
+          : prev?.tmdbRating ?? null;
       ratingsByMediaItem.set(it.mediaItemId, {
         tmdbRating,
         imdbRating: row.imdbRating ?? null,
         rottenTomatoes: row.rottenTomatoes ?? null,
+        personalScore: prev?.personalScore ?? personalByMediaItem.get(it.mediaItemId) ?? null,
       });
     });
   }

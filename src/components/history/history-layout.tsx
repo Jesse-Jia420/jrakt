@@ -20,7 +20,12 @@ export interface HistoryLayoutProps {
   /** Row → ratings map, pre-resolved by the server component. */
   ratingsByMediaItem: Record<
     string,
-    { tmdbRating: number | null; imdbRating: string | null; rottenTomatoes: string | null }
+    {
+      tmdbRating: number | null;
+      imdbRating: string | null;
+      rottenTomatoes: string | null;
+      personalScore?: number | null;
+    }
   >;
   /**
    * Slot for per-row delete actions. We pass the rendered React nodes

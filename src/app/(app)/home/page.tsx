@@ -22,6 +22,7 @@ import { resolveActiveType } from "@/lib/active-type";
 import type { MediaKind } from "@/lib/media";
 import { excludeInProgressStatus } from "@/lib/status";
 import { enrichWithRatings } from "@/lib/ratings";
+import { PosterRatingOverlay } from "@/components/ratings/source-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -267,11 +268,36 @@ export default async function HomePage({
   // FeedItem kinds like `movie_watched`, `tv_episode` etc. We collapse to the mediaType.
   const feedFiltered = feedRaw
     .map((f) => feedItemToMedia(f))
-    .filter((f): f is { mediaType: MediaKind; tmdbId?: number; sourceId: string; title: string; posterPath: string | null } => {
-      if (!f) return false;
-      return filterType(f.mediaType);
-    })
+    .filter(
+      (
+        f
+      ): f is {
+        mediaType: MediaKind;
+        tmdbId?: number;
+        sourceId: string;
+        mediaItemId: string;
+        title: string;
+        posterPath: string | null;
+      } => {
+        if (!f) return false;
+        return filterType(f.mediaType);
+      }
+    )
     .slice(0, 12);
+
+  const recentPersonalScores = new Map<string, number>();
+  if (feedFiltered.length > 0) {
+    const scoreRows = await prisma.rating.findMany({
+      where: {
+        userId: session.user.id,
+        mediaItemId: { in: feedFiltered.map((f) => f.mediaItemId) },
+      },
+      select: { mediaItemId: true, score: true },
+    });
+    for (const row of scoreRows) {
+      if (row.score > 0) recentPersonalScores.set(row.mediaItemId, row.score);
+    }
+  }
 
   // --- Anticipated / want row (watchlist + status=want) ---
   const anticipatedItems = anticipatedRaw
@@ -339,7 +365,7 @@ export default async function HomePage({
                 key={`feed-${idx}-${f.sourceId}`}
                 className="w-[140px] flex-none snap-start sm:w-[160px] md:w-[180px]"
               >
-                {renderFeed(f)}
+                {renderFeed(f, recentPersonalScores.get(f.mediaItemId) ?? null)}
               </div>
             ))}
           </div>
@@ -481,13 +507,17 @@ function renderUpNext(it: {
   );
 }
 
-function renderFeed(f: {
-  mediaType: MediaKind;
-  tmdbId?: number;
-  sourceId: string;
-  title: string;
-  posterPath: string | null;
-}) {
+function renderFeed(
+  f: {
+    mediaType: MediaKind;
+    tmdbId?: number;
+    sourceId: string;
+    mediaItemId: string;
+    title: string;
+    posterPath: string | null;
+  },
+  personalScore: number | null
+) {
   const href = detailHref(f);
   const cover = tmdbImage(f.posterPath, "w342");
   return (
@@ -508,6 +538,9 @@ function renderFeed(f: {
             {f.title}
           </div>
         )}
+        {personalScore != null && personalScore > 0 ? (
+          <PosterRatingOverlay personalScore={personalScore} size="sm" />
+        ) : null}
       </div>
       <div className="mt-2 px-0.5">
         <h3 className="truncate text-sm font-medium" title={f.title}>
@@ -563,16 +596,20 @@ function feedItemToMedia(f: any): {
   mediaType: MediaKind;
   tmdbId?: number;
   sourceId: string;
+  mediaItemId: string;
   title: string;
   posterPath: string | null;
 } | null {
   if (!f) return null;
+  const mediaItemId = String(f.mediaItemId ?? f.id ?? "");
+  if (!mediaItemId) return null;
   const kind = f.kind as string;
   if (kind === "movie_watched") {
     return {
       mediaType: "movie",
       tmdbId: f.tmdbId ?? f.mediaItem?.tmdbId,
       sourceId: f.mediaItemId ?? f.id ?? String(f.tmdbId ?? ""),
+      mediaItemId,
       title: f.title ?? "",
       posterPath: f.posterPath ?? null,
     };
@@ -582,6 +619,7 @@ function feedItemToMedia(f: any): {
       mediaType: "tv",
       tmdbId: f.showTmdbId ?? f.tmdbId ?? f.mediaItem?.tmdbId,
       sourceId: f.mediaItemId ?? f.id ?? String(f.showTmdbId ?? f.tmdbId ?? ""),
+      mediaItemId,
       title: f.title ?? f.showTitle ?? "",
       posterPath: f.posterPath ?? null,
     };
@@ -591,6 +629,7 @@ function feedItemToMedia(f: any): {
       mediaType: "anime",
       tmdbId: undefined,
       sourceId: f.anilistId ?? f.sourceId ?? f.id ?? "",
+      mediaItemId,
       title: f.title ?? "",
       posterPath: f.posterPath ?? null,
     };
@@ -600,6 +639,7 @@ function feedItemToMedia(f: any): {
       mediaType: "manga",
       tmdbId: undefined,
       sourceId: f.anilistId ?? f.sourceId ?? f.id ?? "",
+      mediaItemId,
       title: f.title ?? "",
       posterPath: f.posterPath ?? null,
     };
@@ -623,6 +663,7 @@ function feedItemToMedia(f: any): {
       mediaType: "book",
       tmdbId: undefined,
       sourceId: f.sourceId ?? f.id ?? "",
+      mediaItemId,
       title: f.title ?? "",
       posterPath: f.posterPath ?? null,
     };
@@ -643,6 +684,7 @@ function feedItemToMedia(f: any): {
       mediaType: "game",
       tmdbId: undefined,
       sourceId: f.sourceId ?? f.id ?? "",
+      mediaItemId,
       title: f.title ?? "",
       posterPath: f.posterPath ?? null,
     };

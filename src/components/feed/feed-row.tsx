@@ -15,6 +15,7 @@ import type { FeedItem, MediaKind } from "@/lib/feed";
 import { formatRelativeLocalDay, tmdbImage } from "@/lib/utils";
 import {
   ImdbBadge,
+  PersonalRatingBadge,
   RottenTomatoesBadge,
   TmdbBadge,
 } from "@/components/ratings/source-badge";
@@ -85,14 +86,15 @@ export function FeedRow({
    */
   actions?: React.ReactNode;
   /**
-   * Optional external-rating pills rendered in the info column (not on the
-   * poster). Wired by `/history` for movie/tv rows — same placement as
-   * Anticipated list rows.
+   * Network ratings stay left; personal score (if any) sits on the same
+   * row flush right — matching the Anticipated list's left-side community
+   * chips while surfacing "my score" without crowding the network pills.
    */
   ratings?: {
     tmdbRating?: number | null;
     imdbRating?: string | null;
     rottenTomatoes?: string | null;
+    personalScore?: number | null;
   };
 }) {
   const Icon = TYPE_ICON[item.mediaType];
@@ -100,15 +102,18 @@ export function FeedRow({
     item.mediaType === "movie" || item.mediaType === "tv"
       ? tmdbImage(item.posterPath, "w185")
       : item.posterPath;
-  // Only surface ratings for movie/tv — OMDb has no coverage for anime,
-  // manga, books, or games. Match Anticipated: badges live in the text
-  // column beside the small poster, never overlaid on the cover.
-  const showRatings =
+  const showNetwork =
     !!ratings &&
     (item.mediaType === "movie" || item.mediaType === "tv") &&
     ((ratings.tmdbRating ?? 0) > 0 ||
       (ratings.imdbRating != null && ratings.imdbRating !== "N/A") ||
       (ratings.rottenTomatoes != null && ratings.rottenTomatoes !== "N/A"));
+  const personalScore =
+    ratings?.personalScore != null && ratings.personalScore > 0
+      ? ratings.personalScore
+      : null;
+  const showRatingsRow = showNetwork || personalScore != null;
+
   return (
     <li className="flex items-center gap-4 rounded-lg border border-border bg-card p-3">
       <Link href={detailHref(item)} className="flex min-w-0 flex-1 items-center gap-4">
@@ -133,11 +138,20 @@ export function FeedRow({
           </div>
           <h3 className="truncate font-medium">{item.title}</h3>
           <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
-          {showRatings && ratings ? (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <TmdbBadge score={ratings.tmdbRating} size="sm" />
-              <ImdbBadge value={ratings.imdbRating} size="sm" />
-              <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+          {showRatingsRow ? (
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {showNetwork && ratings ? (
+                  <>
+                    <TmdbBadge score={ratings.tmdbRating} size="sm" />
+                    <ImdbBadge value={ratings.imdbRating} size="sm" />
+                    <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+                  </>
+                ) : null}
+              </div>
+              {personalScore != null ? (
+                <PersonalRatingBadge score={personalScore} size="sm" className="shrink-0" />
+              ) : null}
             </div>
           ) : null}
         </div>
