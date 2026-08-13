@@ -113,9 +113,10 @@ export async function upsertMediaItem(input: {
     releaseDate: input.releaseDate ?? null,
     year: input.year ?? null,
     runtime: input.runtime ?? null,
-    rating: input.rating ?? null,
-    voteCount: input.voteCount ?? null,
-    popularity: input.popularity ?? null,
+    rating: input.rating != null && input.rating > 0 ? input.rating : null,
+    voteCount: input.voteCount != null && input.voteCount > 0 ? input.voteCount : null,
+    popularity:
+      input.popularity != null && input.popularity > 0 ? input.popularity : null,
     genres: input.genres && input.genres.length ? JSON.stringify(input.genres) : null,
     metadata: input.metadata ? JSON.stringify(input.metadata) : null,
     freshnessUntil: computeFreshness(DEFAULT_FRESHNESS_DAYS),
@@ -129,6 +130,21 @@ export async function upsertMediaItem(input: {
   return prisma.mediaItem.upsert({
     where: { source_sourceId: { source: input.source, sourceId: input.sourceId } },
     create: data,
-    update: data,
+    // Filmography / shallow upserts often pass rating: 0 as a placeholder.
+    // Never clobber a real community score (or leave a 0 that later renders
+    // as "0.0" on history/anticipated rows).
+    update: {
+      ...data,
+      rating:
+        input.rating != null && input.rating > 0 ? input.rating : undefined,
+      voteCount:
+        input.voteCount != null && input.voteCount > 0
+          ? input.voteCount
+          : undefined,
+      popularity:
+        input.popularity != null && input.popularity > 0
+          ? input.popularity
+          : undefined,
+    },
   });
 }

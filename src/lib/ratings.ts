@@ -180,3 +180,63 @@ export async function enrichManyWithRatings<
   }
   return enriched;
 }
+
+/**
+ * Fill missing / placeholder (0) MediaItem.rating values from TMDB
+ * vote_average for a small batch of movie/tv rows. Used by history /
+ * anticipated so stale filmography stubs don't render as "0.0".
+ *
+ * Returns a map of mediaItemId → community score. Persists successful
+ * lookups back onto MediaItem.rating (best-effort).
+ */
+export async function backfillTmdbCommunityRatings(
+  items: Array<{
+    mediaItemId: string;
+    tmdbId: number;
+    mediaType: "movie" | "tv";
+    rating: number | null | undefined;
+  }>,
+  limit = 20
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const need = items
+    .filter(
+      (it) =>
+        it.tmdbId > 0 &&
+        (it.mediaType === "movie" || it.mediaType === "tv") &&
+        (it.rating == null || it.rating <= 0)
+    )
+    .slice(0, limit);
+
+  await Promise.all(
+    need.map(async (it) => {
+      try {
+        const detail =
+          it.mediaType === "movie"
+            ? await tmdb.movieDetail(it.tmdbId)
+            : await tmdb.tvDetail(it.tmdbId);
+        const score = detail?.vote_average;
+        if (typeof score !== "number" || !(score > 0)) return;
+        out.set(it.mediaItemId, score);
+        await prisma.mediaItem
+          .update({
+            where: { id: it.mediaItemId },
+            data: {
+              rating: score,
+              voteCount:
+                typeof detail.vote_count === "number" && detail.vote_count > 0
+                  ? detail.vote_count
+                  : undefined,
+            },
+          })
+          .catch(() => {
+            /* best-effort */
+          });
+      } catch {
+        /* ignore per-item failures */
+      }
+    })
+  );
+
+  return out;
+}

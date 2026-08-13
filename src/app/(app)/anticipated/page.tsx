@@ -115,7 +115,11 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
         where: { id: { in: movieTvMediaIds } },
         select: { id: true, rating: true },
       });
-      for (const row of rows) tmdbRatingsByMediaItem.set(row.id, row.rating ?? null);
+      for (const row of rows)
+        tmdbRatingsByMediaItem.set(
+          row.id,
+          row.rating != null && row.rating > 0 ? row.rating : null
+        );
     }
   }
   const ratingsByMediaItem = new Map<

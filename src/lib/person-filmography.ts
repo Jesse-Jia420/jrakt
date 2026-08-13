@@ -110,7 +110,17 @@ async function doFetch(
   // The crew[].job === "Director" filter is what makes this
   // director-scoped — TMDB's /person/{id}/movie_credits returns cast +
   // crew for every movie the person touched.
-  let crewDirecting: { id: number; title?: string; name?: string; release_date?: string; poster_path?: string | null }[] = [];
+  let crewDirecting: {
+    id: number;
+    title?: string;
+    name?: string;
+    release_date?: string;
+    poster_path?: string | null;
+    backdrop_path?: string | null;
+    vote_average?: number;
+    vote_count?: number;
+    popularity?: number;
+  }[] = [];
 
   try {
     const mc = await tmdb.personMovieCredits(tmdbPersonId);
@@ -131,23 +141,33 @@ async function doFetch(
     const movieTmdbId = m.id;
     if (!Number.isInteger(movieTmdbId) || movieTmdbId <= 0) continue;
     try {
-      const releaseDate = ((m as { release_date?: string }).release_date ?? "").slice(0, 10) || null;
-      const year = ((m as { release_date?: string }).release_date ?? "").slice(0, 4)
-        ? Number(((m as { release_date?: string }).release_date ?? "").slice(0, 4))
+      const releaseDate = (m.release_date ?? "").slice(0, 10) || null;
+      const year = (m.release_date ?? "").slice(0, 4)
+        ? Number((m.release_date ?? "").slice(0, 4))
         : null;
+      const voteAverage =
+        typeof m.vote_average === "number" && m.vote_average > 0
+          ? m.vote_average
+          : null;
 
       const cached = await upsertMediaItem({
         source: "tmdb",
         sourceId: String(movieTmdbId),
         mediaType: "movie",
-        title: (m as { title?: string }).title ?? "",
-        posterPath: (m as { poster_path?: string | null }).poster_path ?? null,
-        backdropPath: (m as { backdrop_path?: string | null }).backdrop_path ?? null,
+        title: m.title ?? "",
+        posterPath: m.poster_path ?? null,
+        backdropPath: m.backdrop_path ?? null,
         releaseDate,
         year,
-        rating: 0,
-        voteCount: 0,
-        popularity: 0,
+        rating: voteAverage,
+        voteCount:
+          typeof m.vote_count === "number" && m.vote_count > 0
+            ? m.vote_count
+            : null,
+        popularity:
+          typeof m.popularity === "number" && m.popularity > 0
+            ? m.popularity
+            : null,
       });
 
       // Find this director's local Person row id by (source, sourceId).

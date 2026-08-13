@@ -17,7 +17,7 @@ import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { Button } from "@/components/ui/button";
 import { Trash2 } from "lucide-react";
 import { resolveActiveType } from "@/lib/active-type";
-import { enrichManyWithRatings } from "@/lib/ratings";
+import { enrichManyWithRatings, backfillTmdbCommunityRatings } from "@/lib/ratings";
 import {
   HistoryLayout,
   type HistoryLabels,
@@ -160,12 +160,40 @@ export default async function HistoryPage({
       (mi.mediaType === "movie" || mi.mediaType === "tv")
     ) {
       ratingsByMediaItem.set(item.mediaItemId, {
-        tmdbRating: mi.rating ?? null,
+        tmdbRating: mi.rating != null && mi.rating > 0 ? mi.rating : null,
         imdbRating: null,
         rottenTomatoes: null,
       });
     }
   }
+
+  // Filmography stubs often left rating=0. Refresh community scores from
+  // TMDB for the same recent movie/tv window we already enrich for OMDb.
+  if (recentMovieTv.length > 0) {
+    const backfilled = await backfillTmdbCommunityRatings(
+      recentMovieTv.map((it) => {
+        const mi = mediaItemMap.get(it.mediaItemId)!;
+        return {
+          mediaItemId: it.mediaItemId,
+          tmdbId: mi.tmdbId!,
+          mediaType: mi.mediaType as "movie" | "tv",
+          rating: mi.rating,
+        };
+      }),
+      MOVIE_TV_ENRICH_CAP
+    );
+    for (const [mediaItemId, score] of backfilled) {
+      const prev = ratingsByMediaItem.get(mediaItemId);
+      ratingsByMediaItem.set(mediaItemId, {
+        tmdbRating: score,
+        imdbRating: prev?.imdbRating ?? null,
+        rottenTomatoes: prev?.rottenTomatoes ?? null,
+      });
+      const mi = mediaItemMap.get(mediaItemId);
+      if (mi) mi.rating = score;
+    }
+  }
+
   if (recentMovieTv.length > 0) {
     const enriched = await enrichManyWithRatings(
       recentMovieTv.map((it) => {
@@ -173,7 +201,7 @@ export default async function HistoryPage({
         return {
           tmdbId: mi.tmdbId!,
           mediaType: mi.mediaType as "movie" | "tv",
-          rating: mi.rating ?? null,
+          rating: mi.rating != null && mi.rating > 0 ? mi.rating : null,
           imdbRating: null,
           rottenTomatoes: null,
         };
@@ -181,8 +209,13 @@ export default async function HistoryPage({
     );
     enriched.forEach((row, i) => {
       const it = recentMovieTv[i];
+      const mi = mediaItemMap.get(it.mediaItemId);
+      const tmdbRating =
+        mi?.rating != null && mi.rating > 0
+          ? mi.rating
+          : ratingsByMediaItem.get(it.mediaItemId)?.tmdbRating ?? null;
       ratingsByMediaItem.set(it.mediaItemId, {
-        tmdbRating: mediaItemMap.get(it.mediaItemId)?.rating ?? null,
+        tmdbRating,
         imdbRating: row.imdbRating ?? null,
         rottenTomatoes: row.rottenTomatoes ?? null,
       });

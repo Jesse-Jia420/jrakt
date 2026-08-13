@@ -34,6 +34,14 @@ function formatScore(score: number): string {
   return score.toFixed(1);
 }
 
+/** Community averages of 0 are placeholders / bad cache writes, not real scores. */
+export function normalizeCommunityScore(
+  score: number | null | undefined
+): number | null {
+  if (score == null || !Number.isFinite(score) || score <= 0) return null;
+  return score;
+}
+
 /** Prefer a short RT display on tight poster rows ("69%" → "69"). */
 function formatRtDisplay(raw: string, compact: boolean): string {
   if (!compact) return raw;
@@ -150,8 +158,11 @@ export function TmdbBadge({
   title,
   onPoster = false,
 }: BadgeProps) {
-  const display = value ?? (score != null ? formatScore(score) : null);
+  const normalized = normalizeCommunityScore(score);
+  const display = value ?? (normalized != null ? formatScore(normalized) : null);
   if (display == null) return null;
+  // Guard against callers that pass value="0.0" / "0"
+  if (value != null && Number(value) === 0) return null;
   const s = SIZE_CLASS[size];
   return (
     <Chip
