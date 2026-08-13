@@ -104,7 +104,7 @@ export function SyncTokenStorage({
   const list = tokens ?? [];
 
   return (
-    <div className="mt-6 space-y-4 border-t border-border pt-6">
+    <div className="space-y-4">
       <div className="flex items-center gap-2">
         <KeyRound className="h-4 w-4 text-muted-foreground" />
         <h3 className="font-serif text-xl">{t("title")}</h3>

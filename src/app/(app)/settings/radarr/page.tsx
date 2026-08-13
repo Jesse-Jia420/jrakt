@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 import { RadarrSetup } from "./radarr-setup";
+import { SyncTokenStorage } from "../sync-token-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,10 @@ export default async function RadarrSettingsPage() {
           tokens={tokens}
         />
       )}
+
+      <section className="rounded-lg border border-border bg-card p-5">
+        <SyncTokenStorage knownTokens={tokens} />
+      </section>
 
       <section className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">
         <h2 className="font-serif text-xl text-foreground">{t("howItWorksTitle")}</h2>

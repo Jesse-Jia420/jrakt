@@ -31,6 +31,8 @@ export async function createSyncToken(formData: FormData): Promise<{ raw: string
     },
   });
   revalidatePath("/settings");
+  revalidatePath("/settings/tokens");
+  revalidatePath("/settings/radarr");
   return { raw };
 }
 
@@ -40,6 +42,8 @@ export async function revokeSyncToken(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await prisma.syncToken.deleteMany({ where: { id, userId: session.user.id } });
   revalidatePath("/settings");
+  revalidatePath("/settings/tokens");
+  revalidatePath("/settings/radarr");
 }
 
 export async function updateWatchCountry(formData: FormData): Promise<void> {

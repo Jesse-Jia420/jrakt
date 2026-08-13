@@ -103,7 +103,7 @@ export function WidgetSetup({
         {tokens.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {t("noTokens")}{" "}
-            <Link href="/settings" className="text-primary underline">
+            <Link href="/settings/tokens" className="text-primary underline">
               {tCommon("create")}
             </Link>
             .

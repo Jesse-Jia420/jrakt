@@ -15,7 +15,7 @@ export default async function ApiDocsPage() {
         <p>{t("authBody")}</p>
         <Code lang="bash">{`Authorization: Bearer jkt_<your-token>`}</Code>
         <p>
-          {t("generate")} <a className="text-primary underline" href="/settings">Settings</a>.
+          {t("generate")} <a className="text-primary underline" href="/settings/tokens">Settings → Sync API tokens</a>.
         </p>
       </Section>
 

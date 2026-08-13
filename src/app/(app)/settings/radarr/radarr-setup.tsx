@@ -104,7 +104,7 @@ export function RadarrSetup({
           <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <p className="text-foreground">{t("noTokens")}</p>
             <Link
-              href="/settings"
+              href="/settings/tokens"
               className="mt-1 inline-block text-xs text-primary underline"
             >
               {t("createToken")}
@@ -203,7 +203,7 @@ export function RadarrSetup({
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("bearerHelp")}{" "}
-                <Link href="/settings" className="text-primary underline">
+                <Link href="/settings/tokens" className="text-primary underline">
                   {t("createToken")}
                 </Link>
                 .

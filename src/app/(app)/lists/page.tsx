@@ -110,9 +110,12 @@ export default async function ListsIndexPage({
       });
       allowed = new Set(listIdsWithType.map((r) => r.customListId));
     }
-    const pinMatches = (l: { mediaType: string | null }) =>
-      l.mediaType !== null && l.mediaType === filterType;
-    lists = manualLists.filter((l) => pinMatches(l) || allowed.has(l.id));
+    const pinMatches = (l: { mediaType: string | null; name: string; entries: Array<{ mediaItem: { mediaType: string } }> }) =>
+      inferDefaultListKind(l) === filterType;
+    lists = manualLists.filter(
+      (l) =>
+        (l.mediaType !== null && l.mediaType === filterType) || allowed.has(l.id)
+    );
     filteredDefaults = defaultLists.filter((l) => pinMatches(l) || allowed.has(l.id));
   }
 

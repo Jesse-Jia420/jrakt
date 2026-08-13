@@ -134,7 +134,7 @@ export function CopyRadarrUrlButton({
           {t("copyRadarrUrl")}
         </CopyRadarrUrlButtonChrome>
         <span className="text-xs text-muted-foreground">
-          <Link href="/settings" className="text-primary underline">
+          <Link href="/settings/tokens" className="text-primary underline">
             {tSync("helpStoreForRadarr")}
           </Link>
         </span>
@@ -150,7 +150,7 @@ export function CopyRadarrUrlButton({
         </CopyRadarrUrlButtonChrome>
         <span className="text-xs text-muted-foreground">
           <AlertCircle className="-mt-0.5 mr-1 inline h-3 w-3 align-middle" />
-          <Link href="/settings" className="text-primary underline">
+          <Link href="/settings/radarr" className="text-primary underline">
             {t("copyRadarrUrlMissing")}
           </Link>
         </span>
