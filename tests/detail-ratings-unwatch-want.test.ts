@@ -18,15 +18,15 @@ describe("unwatch restores 想看", () => {
 });
 
 describe("detail rating pills are full-width labeled", () => {
-  it("defaults to non-compact labeled TMDB/IMDb/RT/Douban strip", async () => {
+  it("uses lg branded wordmarks in one row without vote counts", async () => {
     const src = await readFile(
       path.join(process.cwd(), "src/components/media/rating-pills.tsx"),
       "utf8"
     );
-    expect(src).toMatch(/compact = false/);
-    expect(src).toMatch(/SourceLabel>TMDB/);
-    expect(src).toMatch(/SourceLabel>IMDb/);
-    expect(src).toMatch(/SourceLabel>RT/);
-    expect(src).toMatch(/SourceLabel>豆瓣/);
+    expect(src).toMatch(/size=\{badgeSize\}/);
+    expect(src).toMatch(/badgeSize = compact \? "sm" : "lg"/);
+    expect(src).toMatch(/flex-nowrap/);
+    expect(src).not.toMatch(/tmdbVotes\.toLocaleString/);
+    expect(src).not.toMatch(/SourceLabel/);
   });
 });
