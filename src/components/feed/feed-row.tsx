@@ -87,8 +87,7 @@ export function FeedRow({
   actions?: React.ReactNode;
   /**
    * Network ratings stay left; personal score (if any) sits on the same
-   * row flush right — matching the Anticipated list's left-side community
-   * chips while surfacing "my score" without crowding the network pills.
+   * full-width row flush right — right edge aligns with the delete button.
    */
   ratings?: {
     tmdbRating?: number | null;
@@ -115,73 +114,80 @@ export function FeedRow({
   const showRatingsRow = showNetwork || personalScore != null;
 
   return (
-    <li className="flex items-center gap-4 rounded-lg border border-border bg-card p-3">
-      <Link href={detailHref(item)} className="flex min-w-0 flex-1 items-center gap-4">
-        <div className="relative h-20 w-14 flex-none overflow-hidden rounded bg-ink-800">
-          {posterUrl && (
-            <Image
-              src={posterUrl}
-              alt={item.title}
-              fill
-              sizes="56px"
-              className="object-cover"
-              unoptimized={item.source !== "tmdb"}
-            />
+    <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+      <div className="flex items-center gap-4">
+        <Link href={detailHref(item)} className="flex min-w-0 flex-1 items-center gap-4">
+          <div className="relative h-20 w-14 flex-none overflow-hidden rounded bg-ink-800">
+            {posterUrl && (
+              <Image
+                src={posterUrl}
+                alt={item.title}
+                fill
+                sizes="56px"
+                className="object-cover"
+                unoptimized={item.source !== "tmdb"}
+              />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <Icon className="h-3.5 w-3.5 flex-none text-muted-foreground" />
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                {tType(item.mediaType)}
+              </span>
+            </div>
+            <h3 className="truncate font-medium">{item.title}</h3>
+            <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
+          </div>
+        </Link>
+        <div className="flex flex-none flex-col items-end gap-1 text-xs text-muted-foreground">
+          {item.kind === "rating" && (
+            <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">
+              <Star className="h-3 w-3 fill-current" />
+              {item.rating}/10
+            </span>
+          )}
+          <span>
+            {formatRelativeLocalDay(item.at, {
+              locale,
+              dateFnsLocale: DATE_FNS_LOCALES[locale] ?? enUS,
+            })}
+          </span>
+        </div>
+        {actions && <div className="flex-none">{actions}</div>}
+      </div>
+
+      {showRatingsRow ? (
+        <div className="flex w-full min-w-0 flex-nowrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
+            {showNetwork && ratings ? (
+              <>
+                <TmdbBadge score={ratings.tmdbRating} size="sm" />
+                <ImdbBadge value={ratings.imdbRating} size="sm" />
+                <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+              </>
+            ) : null}
+          </div>
+          {personalScore != null ? (
+            <PersonalRatingBadge score={personalScore} size="sm" className="shrink-0" />
+          ) : (
+            <span className="shrink-0" aria-hidden />
           )}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <Icon className="h-3.5 w-3.5 flex-none text-muted-foreground" />
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
-              {tType(item.mediaType)}
-            </span>
-          </div>
-          <h3 className="truncate font-medium">{item.title}</h3>
-          <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
-          {showRatingsRow ? (
-            <div className="mt-1.5 flex items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                {showNetwork && ratings ? (
-                  <>
-                    <TmdbBadge score={ratings.tmdbRating} size="sm" />
-                    <ImdbBadge value={ratings.imdbRating} size="sm" />
-                    <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
-                  </>
-                ) : null}
-              </div>
-              {personalScore != null ? (
-                <PersonalRatingBadge score={personalScore} size="sm" className="shrink-0" />
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </Link>
-      <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground">
-        {item.kind === "rating" && (
-          <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">
-            <Star className="h-3 w-3 fill-current" />
-            {item.rating}/10
-          </span>
-        )}
-        <span>
-          {formatRelativeLocalDay(item.at, {
-            locale,
-            dateFnsLocale: DATE_FNS_LOCALES[locale] ?? enUS,
-          })}
-        </span>
-      </div>
-      {actions && <div className="flex-none">{actions}</div>}
+      ) : null}
     </li>
   );
 }
 
 export function FeedRowSkeleton() {
   return (
-    <li className="flex animate-pulse items-center gap-4 rounded-lg border border-border bg-card/60 p-3">
-      <div className="h-20 w-14 flex-none rounded bg-muted" />
-      <div className="flex-1 space-y-2">
-        <div className="h-3 w-1/4 rounded bg-muted" />
-        <div className="h-4 w-1/2 rounded bg-muted" />
+    <li className="flex animate-pulse flex-col gap-2 rounded-lg border border-border bg-card/60 p-3">
+      <div className="flex items-center gap-4">
+        <div className="h-20 w-14 flex-none rounded bg-muted" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3 w-1/4 rounded bg-muted" />
+          <div className="h-4 w-1/2 rounded bg-muted" />
+        </div>
       </div>
     </li>
   );
