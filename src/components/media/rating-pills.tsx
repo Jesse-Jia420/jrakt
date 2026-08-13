@@ -9,33 +9,33 @@ import {
 
 /**
  * Community rating row for movie / show detail pages.
- *
- * Prefer overlaying these on the poster via `PosterRatingOverlay`; this
- * row remains for places that still want an inline icon strip (and for
- * Douban / RT search fallbacks when there is no score).
+ * Shown under runtime/genres and above watch/want actions.
+ * Douban / Rotten Tomatoes fall back to a searchable link when no score.
  */
 
 export interface RatingPillsProps {
   tmdbRating: number | null;
-  tmdbVotes: number | null;
+  tmdbVotes?: number | null;
   imdbId: string | null;
   imdbRating: string | null;
-  imdbVotes: string | null;
+  imdbVotes?: string | null;
   rottenTomatoes: string | null;
   title: string;
-  /** When true, only render the overlay-friendly chips (no vote counts). */
+  /** When true, omit vote counts for a tighter one-line strip. */
   compact?: boolean;
+  className?: string;
 }
 
 export function RatingPills({
   tmdbRating,
-  tmdbVotes,
+  tmdbVotes = null,
   imdbId,
   imdbRating,
-  imdbVotes,
+  imdbVotes = null,
   rottenTomatoes,
   title,
-  compact = false,
+  compact = true,
+  className,
 }: RatingPillsProps) {
   const rtSearchHref = title
     ? `https://www.rottentomatoes.com/search?search=${encodeURIComponent(title)}`
@@ -44,9 +44,13 @@ export function RatingPills({
     ? `https://movie.douban.com/subject_search?search_text=${encodeURIComponent(title)}&cat=1002`
     : null;
 
+  const hasTmdb = tmdbRating !== null && tmdbRating > 0;
+  const hasImdb = !!imdbRating && imdbRating !== "N/A";
+  const hasRt = !!rottenTomatoes && rottenTomatoes !== "N/A";
+
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      {tmdbRating !== null && tmdbRating > 0 && (
+    <div className={className ?? "mt-4 flex flex-wrap items-center gap-2"}>
+      {hasTmdb ? (
         <span className="inline-flex items-center gap-1.5">
           <TmdbBadge score={tmdbRating} size="md" />
           {!compact && tmdbVotes !== null && tmdbVotes > 0 && (
@@ -55,9 +59,9 @@ export function RatingPills({
             </span>
           )}
         </span>
-      )}
+      ) : null}
 
-      {imdbRating && imdbId ? (
+      {hasImdb && imdbId ? (
         <Link
           href={`https://www.imdb.com/title/${imdbId}/`}
           target="_blank"
@@ -65,15 +69,17 @@ export function RatingPills({
           className="inline-flex items-center gap-1.5"
         >
           <ImdbBadge value={imdbRating} size="md" />
-          {!compact && imdbVotes && (
+          {!compact && imdbVotes ? (
             <span className="text-[10px] text-muted-foreground">({imdbVotes})</span>
-          )}
+          ) : null}
         </Link>
+      ) : hasImdb ? (
+        <ImdbBadge value={imdbRating} size="md" />
       ) : null}
 
-      {rottenTomatoes ? (
+      {hasRt && rtSearchHref ? (
         <Link
-          href={rtSearchHref ?? "#"}
+          href={rtSearchHref}
           target="_blank"
           rel="noopener noreferrer"
           title="Open Rotten Tomatoes search for this title"
@@ -81,6 +87,8 @@ export function RatingPills({
         >
           <RottenTomatoesBadge value={rottenTomatoes} size="md" />
         </Link>
+      ) : hasRt ? (
+        <RottenTomatoesBadge value={rottenTomatoes} size="md" />
       ) : rtSearchHref ? (
         <Link
           href={rtSearchHref}
@@ -92,7 +100,14 @@ export function RatingPills({
         </Link>
       ) : null}
 
-      {doubanHref && <DoubanBadge title={title} href={doubanHref} size="md" />}
+      {doubanHref ? (
+        <DoubanBadge
+          title={title}
+          href={doubanHref}
+          size="md"
+          searchHint
+        />
+      ) : null}
     </div>
   );
 }

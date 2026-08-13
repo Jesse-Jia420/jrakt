@@ -8,7 +8,7 @@ import { MediaActions } from "@/components/media/media-actions";
 import { NoteEditor } from "@/components/media/note-editor";
 import { WatchProviders } from "@/components/media/watch-providers";
 import { AuthorRow } from "@/components/media/author-row";
-import { PosterRatingOverlay } from "@/components/ratings/source-badge";
+import { RatingPills } from "@/components/media/rating-pills";
 import { getOrFetchMediaItem } from "@/lib/cache/media-item-cache";
 import { afterCacheTmdbImages } from "@/lib/cache/after-image-cache";
 import { isInDefaultList } from "@/lib/default-lists";
@@ -189,18 +189,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         <div className="relative grid gap-6 p-4 sm:p-6 md:grid-cols-[200px_1fr] md:gap-8 md:p-10">
           <div className="poster-aspect relative mx-auto w-40 overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/10 poster-shadow sm:mx-0 sm:w-48 md:w-full">
             {poster && <Image src={poster} alt={detail.name ?? ""} fill sizes="(max-width: 768px) 192px, 200px" className="object-cover" />}
-            <PosterRatingOverlay
-              tmdbScore={detail.vote_average ?? null}
-              imdbRating={omdbRatings?.imdbRating ?? null}
-              rottenTomatoes={omdbRatings?.rottenTomatoes ?? null}
-              doubanHref={
-                detail.name
-                  ? `https://movie.douban.com/subject_search?search_text=${encodeURIComponent(detail.name)}&cat=1002`
-                  : null
-              }
-              doubanTitle={detail.name ?? ""}
-              size="md"
-            />
           </div>
           <div className="min-w-0">
             <p className="text-xs uppercase tracking-widest text-muted-foreground">
@@ -226,6 +214,16 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
                 </span>
               )}
             </div>
+
+            <RatingPills
+              tmdbRating={detail.vote_average ?? null}
+              tmdbVotes={detail.vote_count ?? null}
+              imdbId={imdbId}
+              imdbRating={omdbRatings?.imdbRating ?? null}
+              imdbVotes={omdbRatings?.imdbVotes ?? null}
+              rottenTomatoes={omdbRatings?.rottenTomatoes ?? null}
+              title={detail.name ?? detail.original_name ?? ""}
+            />
 
             {session?.user ? (
               <div className="mt-6 space-y-3">

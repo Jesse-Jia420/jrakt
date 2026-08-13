@@ -53,10 +53,53 @@ export async function markWatched(input: {
       userId,
       mediaItemId: media.id,
       watchedAt: input.watchedAt ?? new Date(),
+      status: "completed",
     },
   });
   revalidatePath("/history");
   revalidatePath("/stats");
+  revalidatePath("/anticipated");
+  if (input.mediaType === "movie") revalidatePath(`/movies/${input.tmdbId}`);
+  else revalidatePath(`/shows/${input.tmdbId}`);
+}
+
+/**
+ * Toggle a title back to unwatched. Removes watch history (movies) or
+ * episode progress + show status (TV), and deletes the user's rating for
+ * this title. Reviews / notes are kept.
+ */
+export async function markUnwatched(input: {
+  tmdbId: number;
+  mediaType: "movie" | "tv";
+}) {
+  const userId = await requireUserId();
+  const media = await ensureMedia(input.tmdbId, input.mediaType);
+
+  if (input.mediaType === "movie") {
+    await prisma.watchHistory.deleteMany({
+      where: { userId, mediaItemId: media.id },
+    });
+  } else {
+    await prisma.episodeProgress.deleteMany({
+      where: { userId, mediaItemId: media.id },
+    });
+    await prisma.showStatus.deleteMany({
+      where: { userId, mediaItemId: media.id },
+    });
+    await prisma.watchHistory.deleteMany({
+      where: { userId, mediaItemId: media.id },
+    });
+  }
+
+  await prisma.rating.deleteMany({
+    where: { userId, mediaItemId: media.id },
+  });
+
+  revalidatePath("/history");
+  revalidatePath("/stats");
+  revalidatePath("/anticipated");
+  if (input.mediaType === "movie") revalidatePath(`/movies/${input.tmdbId}`);
+  else revalidatePath(`/shows/${input.tmdbId}`);
 }
 
 export async function rateMedia(input: {
@@ -74,6 +117,8 @@ export async function rateMedia(input: {
   });
   revalidatePath("/history");
   revalidatePath("/stats");
+  if (input.mediaType === "movie") revalidatePath(`/movies/${input.tmdbId}`);
+  else revalidatePath(`/shows/${input.tmdbId}`);
 }
 
 export async function upsertReview(input: {

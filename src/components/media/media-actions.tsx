@@ -10,6 +10,7 @@ import { StarRating } from "@/components/media/star-rating";
 import { WatchedDatePopover, type WatchedChoice } from "@/components/media/watched-date-popover";
 import {
   addMediaToDefaultList,
+  markUnwatched,
   markWatched,
   rateMedia,
   upsertReview,
@@ -55,8 +56,22 @@ export function MediaActions(props: MediaActionsProps) {
   const [isPending, startTransition] = useTransition();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewText, setReviewText] = useState(props.review ?? "");
-
+  const [watched, setWatched] = useState(props.watched);
+  const [rating, setRating] = useState<number | null>(props.rating);
   const [inList, setInList] = useState(props.inWatchlist);
+
+  useEffect(() => {
+    setWatched(props.watched);
+  }, [props.watched]);
+  useEffect(() => {
+    setRating(props.rating);
+  }, [props.rating]);
+  useEffect(() => {
+    setInList(props.inWatchlist);
+  }, [props.inWatchlist]);
+  useEffect(() => {
+    setReviewText(props.review ?? "");
+  }, [props.review]);
 
   function withToast(label: string, fn: () => Promise<void>, after?: () => void) {
     startTransition(async () => {
@@ -77,7 +92,8 @@ export function MediaActions(props: MediaActionsProps) {
   function handleWatchedChoice(choice: WatchedChoice) {
     if (choice.kind === "watching") {
       withToast(tw("markedWatching"), () =>
-        setStatus({ tmdbId: props.tmdbId, mediaType: props.mediaType, status: "watching" })
+        setStatus({ tmdbId: props.tmdbId, mediaType: props.mediaType, status: "watching" }),
+        () => setWatched(true)
       );
       return;
     }
@@ -98,21 +114,46 @@ export function MediaActions(props: MediaActionsProps) {
         tmdbId: props.tmdbId,
         mediaType: props.mediaType,
         watchedAt,
-      })
+      }),
+      () => setWatched(true)
+    );
+  }
+
+  function handleUnwatch() {
+    withToast(tw("markedUnwatched"), () =>
+      markUnwatched({ tmdbId: props.tmdbId, mediaType: props.mediaType }),
+      () => {
+        setWatched(false);
+        setRating(null);
+        setReviewOpen(false);
+      }
     );
   }
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <WatchedDatePopover
-          mediaType={props.mediaType}
-          releaseDate={props.releaseDate}
-          disabled={isPending}
-          triggerLabel={props.watched ? ta("watched") : ta("markWatched")}
-          triggerVariant={props.watched ? "leaf" : "outline"}
-          onConfirm={handleWatchedChoice}
-        />
+        {watched ? (
+          <Button
+            variant="leaf"
+            disabled={isPending}
+            className="w-full active:scale-95"
+            title={tw("unwatchHint")}
+            onClick={handleUnwatch}
+          >
+            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            {ta("watched")}
+          </Button>
+        ) : (
+          <WatchedDatePopover
+            mediaType={props.mediaType}
+            releaseDate={props.releaseDate}
+            disabled={isPending}
+            triggerLabel={ta("markWatched")}
+            triggerVariant="outline"
+            onConfirm={handleWatchedChoice}
+          />
+        )}
 
         <AddToListPopover
           tmdbId={props.tmdbId}
@@ -132,7 +173,7 @@ export function MediaActions(props: MediaActionsProps) {
           onChangeInList={setInList}
         />
 
-        {props.watched && (
+        {watched && (
           <Button
             variant="outline"
             onClick={() => setReviewOpen((v) => !v)}
@@ -144,24 +185,25 @@ export function MediaActions(props: MediaActionsProps) {
         )}
       </div>
 
-      {props.watched && (
+      {watched && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">{tc("rate")}:</span>
           <StarRating
-            value={props.rating}
+            value={rating}
             disabled={isPending}
             onChange={(score) =>
               withToast(tt("rated", { score }), () =>
-                rateMedia({ tmdbId: props.tmdbId, mediaType: props.mediaType, score })
+                rateMedia({ tmdbId: props.tmdbId, mediaType: props.mediaType, score }),
+                () => setRating(score)
               )
             }
           />
-          {props.rating != null && <span className="text-sm text-muted-foreground">{props.rating}/10</span>}
+          {rating != null && <span className="text-sm text-muted-foreground">{rating}/10</span>}
           <span className="w-full text-xs text-muted-foreground">{ta("rate5Hint")}</span>
         </div>
       )}
 
-      {props.watched && reviewOpen && (
+      {watched && reviewOpen && (
         <div className="rounded-lg border border-border bg-card p-4">
           <textarea
             value={reviewText}

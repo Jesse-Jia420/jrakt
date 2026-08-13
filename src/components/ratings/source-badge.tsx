@@ -231,12 +231,15 @@ export function DoubanBadge({
   size = "md",
   className,
   onPoster = false,
+  /** Show a search arrow when there is no live Douban score. */
+  searchHint = false,
 }: {
   title: string;
   href: string;
   size?: BadgeSize;
   className?: string;
   onPoster?: boolean;
+  searchHint?: boolean;
 }) {
   const s = SIZE_CLASS[size];
   return (
@@ -244,7 +247,7 @@ export function DoubanBadge({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title={`Open 豆瓣 search for "${title}"`}
+      title={`在豆瓣搜索「${title}」`}
       className={cn(
         "inline-flex shrink-0 items-center rounded font-medium transition",
         onPoster
@@ -255,6 +258,9 @@ export function DoubanBadge({
       )}
     >
       <DoubanIcon className={cn(s.icon, "flex-none")} />
+      {searchHint ? (
+        <span className={cn("font-mono tabular-nums", s.text)}>→</span>
+      ) : null}
     </a>
   );
 }

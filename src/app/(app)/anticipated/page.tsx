@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { tmdbImage } from "@/lib/utils";
@@ -8,7 +9,7 @@ import {
   type AnticipatedAvailability,
 } from "@/lib/feed-availability";
 import { getTranslations } from "next-intl/server";
-import { TypeTabs } from "@/components/nav/type-tabs";
+import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { resolveActiveType } from "@/lib/active-type";
 import { CalendarClock, Tv, Gamepad2, BookOpen, BookText, Film, Sparkles, Check } from "lucide-react";
 import { enrichManyWithRatings } from "@/lib/ratings";
@@ -18,6 +19,11 @@ import {
   RottenTomatoesBadge,
 } from "@/components/ratings/source-badge";
 import { JellyfinInlineMark } from "@/components/jellyfin/jellyfin-poster-badge";
+import {
+  AnticipatedFilters,
+  type AvailFilter,
+  type ReleaseFilter,
+} from "@/components/anticipated/anticipated-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +37,30 @@ const TYPE_ICONS = {
 } as const;
 
 interface PageProps {
-  searchParams: { type?: string };
+  searchParams: { type?: string; avail?: string; release?: string };
+}
+
+function parseAvail(raw: string | undefined): AvailFilter {
+  if (raw === "jellyfin" || raw === "streaming") return raw;
+  return "all";
+}
+
+function parseRelease(raw: string | undefined): ReleaseFilter {
+  if (raw === "released" || raw === "soon" || raw === "later") return raw;
+  return "all";
+}
+
+function releaseBucket(
+  releaseDate: string | null,
+  now: Date
+): "released" | "soon" | "later" | "none" {
+  if (!releaseDate) return "none";
+  const d = new Date(releaseDate);
+  if (Number.isNaN(d.getTime())) return "none";
+  const t = d.getTime();
+  if (t <= now.getTime()) return "released";
+  if (t - now.getTime() < 90 * 86400e3) return "soon";
+  return "later";
 }
 
 export default async function AnticipatedPage({ searchParams }: PageProps) {
@@ -48,32 +77,34 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
   }
 
   const filterType = resolveActiveType(searchParams.type);
+  const availFilter = parseAvail(searchParams.avail);
+  const releaseFilter = parseRelease(searchParams.release);
 
-  // Fetch the anticipated shelf once (200 rows, ceiling). 30–50 is the
-  // common case; the larger cap avoids round-trips when the user
-  // toggles type tabs.
   const entries = await getUnifiedAnticipated(session.user.id, 200);
 
-  // Filter by type after the fetch. We keep the 200-row cap so we don't
-  // rerun the database query for each type-tab switch.
-  const filtered =
+  let filtered =
     filterType === "all"
       ? entries
       : entries.filter((e) => e.mediaType === filterType);
 
-  // Availability enricher is fail-silent and concurrency-capped. Movies
-  // / TV get TMDB watchProviders + Jellyfin lookup; games / anime /
-  // books / manga skip this (no TMDB id) and just render the release date.
   const availabilityMap = await getAnticipatedAvailability(
     session.user.id,
     filtered
   );
 
-  // Enrich movie/tv rows with TMDB (already in DB) + IMDb + Rotten
-  // Tomatoes pills so users can make a "is this actually any good"
-  // decision before committing a release date to their calendar.
-  // Anticipated lists are bounded (~200) and the OMDB enrichment is
-  // cached, so we go ahead and enrich the whole movie/tv subset.
+  if (availFilter === "jellyfin") {
+    filtered = filtered.filter((e) => availabilityMap.get(e.mediaItemId)?.jellyfin);
+  } else if (availFilter === "streaming") {
+    filtered = filtered.filter((e) => availabilityMap.get(e.mediaItemId)?.streaming);
+  }
+
+  const now = new Date();
+  if (releaseFilter !== "all") {
+    filtered = filtered.filter(
+      (e) => releaseBucket(e.releaseDate, now) === releaseFilter
+    );
+  }
+
   const tmdbRatingsByMediaItem = new Map<string, number | null>();
   {
     const movieTvMediaIds = filtered
@@ -115,107 +146,45 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
     });
   }
 
-  // Group by release status. Past releases used to disappear entirely because
-  // only future dates + missing dates were rendered.
-  const now = new Date();
-  const grouped = {
-    upcomingSoon: filtered.filter((e) => {
-      if (!e.releaseDate) return false;
-      const d = new Date(e.releaseDate);
-      return d.getTime() > now.getTime() && d.getTime() - now.getTime() < 90 * 86400e3;
-    }),
-    upcomingLater: filtered.filter((e) => {
-      if (!e.releaseDate) return false;
-      const d = new Date(e.releaseDate);
-      return d.getTime() > now.getTime() && d.getTime() - now.getTime() >= 90 * 86400e3;
-    }),
-    released: filtered.filter((e) => {
-      if (!e.releaseDate) return false;
-      const d = new Date(e.releaseDate);
-      return !Number.isNaN(d.getTime()) && d.getTime() <= now.getTime();
-    }),
-    releasedNoDate: filtered.filter((e) => !e.releaseDate),
-  };
-
   return (
-    <div className="space-y-12">
-      <header className="space-y-2">
-        <p className="text-xs uppercase tracking-widest text-muted-foreground">
-          {t("tagline")}
-        </p>
+    <div className="min-w-0 space-y-6">
+      <TypeTabsBar basePath="/anticipated" active={filterType} />
+
+      <header>
         <h1 className="font-serif text-4xl">{t("title")}</h1>
-        <p className="max-w-2xl text-muted-foreground">
-          {t("body", { count: filtered.length })}
-        </p>
       </header>
 
-      <div className="min-w-0 py-0">
-        <TypeTabs basePath="/anticipated" active={filterType} />
-      </div>
+      <Suspense fallback={null}>
+        <AnticipatedFilters
+          labels={{
+            availAll: t("filters.availAll"),
+            availJellyfin: t("filters.availJellyfin"),
+            availStreaming: t("filters.availStreaming"),
+            releaseAll: t("filters.releaseAll"),
+            releaseReleased: t("filters.releaseReleased"),
+            releaseSoon: t("filters.releaseSoon"),
+            releaseLater: t("filters.releaseLater"),
+          }}
+        />
+      </Suspense>
 
-      <Group
-        title={t("groups.upcomingSoon")}
-        emptyHint={t("groups.emptyHint")}
-        rows={grouped.upcomingSoon}
-        availability={availabilityMap}
-        ratings={ratingsByMediaItem}
-      />
-      <Group
-        title={t("groups.upcomingLater")}
-        emptyHint={t("groups.emptyHint")}
-        rows={grouped.upcomingLater}
-        availability={availabilityMap}
-        ratings={ratingsByMediaItem}
-      />
-      <Group
-        title={t("groups.released")}
-        emptyHint={t("groups.emptyHint")}
-        rows={grouped.released}
-        availability={availabilityMap}
-        ratings={ratingsByMediaItem}
-      />
-      <Group
-        title={t("groups.releasedNoDate")}
-        emptyHint={t("groups.emptyHint")}
-        rows={grouped.releasedNoDate}
-        availability={availabilityMap}
-        ratings={ratingsByMediaItem}
-      />
+      {filtered.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border bg-card/40 p-8 text-center text-sm text-muted-foreground">
+          {t("groups.emptyHint")}
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {filtered.map((e) => (
+            <Row
+              key={e.mediaItemId}
+              entry={e}
+              availability={availabilityMap.get(e.mediaItemId)}
+              ratings={ratingsByMediaItem.get(e.mediaItemId)}
+            />
+          ))}
+        </ul>
+      )}
     </div>
-  );
-}
-
-function Group({
-  title,
-  emptyHint,
-  rows,
-  availability,
-  ratings,
-}: {
-  title: string;
-  emptyHint: string;
-  rows: AnticipatedEntry[];
-  availability: Map<string, AnticipatedAvailability>;
-  ratings: Map<
-    string,
-    { tmdbRating: number | null; imdbRating: string | null; rottenTomatoes: string | null }
-  >;
-}) {
-  if (rows.length === 0) return null;
-  return (
-    <section className="space-y-3">
-      <h2 className="font-serif text-2xl">{title}</h2>
-      <ul className="space-y-2">
-        {rows.map((e) => (
-          <Row
-            key={e.mediaItemId}
-            entry={e}
-            availability={availability.get(e.mediaItemId)}
-            ratings={ratings.get(e.mediaItemId)}
-          />
-        ))}
-      </ul>
-    </section>
   );
 }
 
