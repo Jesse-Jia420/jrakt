@@ -148,4 +148,4 @@ If you upgraded from the pre-P0-1 build and your `User` row has no `passwordHash
 
 - Vitest covers `src/lib/auth.ts` provider gating and `src/lib/email.ts` token issuance.
 - Playwright covers the full `/sign-up → /check-email → click → /sign-in` loop with a stubbed transport.
-- Manual test plan lives at the bottom of `docs/p0-plan.md`.
+- Locally, with SMTP unset, register via `/sign-up` and open the verification URL from stdout (or `/api/dev/verification-preview?email=...`).

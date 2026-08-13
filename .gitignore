@@ -27,12 +27,15 @@ test-results
 blob-report
 
 # One-shot dev/data-fix scripts that aren't part of the app or any npm script.
-# The committed fix is the one we want; these are throwaway investigation tools.
 .scratch/
 
 # TMDB profile/posters cached to disk during image-cache sweeps. Reproducible
 # on demand from TMDB; no point tracking them in git.
 data/images/
+
+# Local DB snapshots / fixtures — never commit personal watch history dumps.
+data/*.db
+data/*.db-*
 
 # Throwaway snapshots the dev environment creates during investigation /
 # repair scripts. Same rationale as .scratch/.

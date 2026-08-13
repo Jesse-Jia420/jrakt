@@ -1,5 +1,5 @@
 -- v2 Universal Tracker — additive MediaItem refactor + new progress tables
--- See docs/v2-universal-tracker-plan.md (Phase A + B + C).
+-- Universal tracker source-agnostic columns (v2).
 --
 -- This is the *soft* refactor:
 --   • `source` column added (default "tmdb"), backfilled from existing rows.

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * Smoke path from the Phase 4 roadmap:
+ * Tracker smoke path:
  * login → mark episode watched → see in history → open calendar.
  *
  * Requires TMDB_API_KEY (live show/season pages). Skips cleanly when missing.
