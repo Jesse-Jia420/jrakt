@@ -6,13 +6,18 @@ import { cn } from "@/lib/utils";
  *
  * Brand cues (color + glyph) replace TMDB / IMDb / RT text so a single
  * row of chips stays readable when overlaid on a poster cover.
+ *
+ * Poster overlays use an ultra-compact "xs" treatment so three scores
+ * (TMDB + IMDb + RT) fit inside a 140px-wide card without clipping.
  */
 
-type BadgeSize = "sm" | "md";
+type BadgeSize = "xs" | "sm" | "md";
 
-const SIZE_CLASS: Record<BadgeSize, { chip: string; icon: string; text: string }> = {
-  sm: { chip: "gap-0.5 px-1 py-0.5 text-[10px]", icon: "h-3 w-3", text: "text-[10px]" },
-  md: { chip: "gap-1 px-1.5 py-1 text-xs", icon: "h-3.5 w-3.5", text: "text-xs" },
+const SIZE_CLASS: Record<BadgeSize, { chip: string; icon: string; text: string; imdb: string }> = {
+  // Poster overlay — keep three chips under ~120px total.
+  xs: { chip: "gap-0.5 px-0.5 py-px", icon: "h-2.5 w-2.5", text: "text-[9px] leading-none", imdb: "h-2.5 w-2.5" },
+  sm: { chip: "gap-0.5 px-1 py-0.5 text-[10px]", icon: "h-3 w-3", text: "text-[10px]", imdb: "h-3 w-3" },
+  md: { chip: "gap-1 px-1.5 py-1 text-xs", icon: "h-3.5 w-3.5", text: "text-xs", imdb: "h-3.5 w-3.5" },
 };
 
 interface BadgeProps {
@@ -21,12 +26,20 @@ interface BadgeProps {
   size?: BadgeSize;
   className?: string;
   title?: string;
-  /** Darker chip for poster overlays (default true for visual contrast). */
+  /** Darker chip for poster overlays (default false). */
   onPoster?: boolean;
 }
 
 function formatScore(score: number): string {
   return score.toFixed(1);
+}
+
+/** Prefer a short RT display on tight poster rows ("69%" → "69"). */
+function formatRtDisplay(raw: string, compact: boolean): string {
+  if (!compact) return raw;
+  const trimmed = raw.trim();
+  if (/^\d+%$/.test(trimmed)) return trimmed.slice(0, -1);
+  return trimmed;
 }
 
 function Chip({
@@ -46,10 +59,10 @@ function Chip({
     <span
       title={title}
       className={cn(
-        "inline-flex max-w-full items-center rounded-md font-medium backdrop-blur-[2px]",
+        "inline-flex shrink-0 items-center rounded font-medium",
         onPoster
-          ? "bg-black/70 text-white shadow-sm ring-1 ring-white/10"
-          : "ring-1 ring-inset",
+          ? "bg-black/65 text-white shadow-sm ring-1 ring-white/10 backdrop-blur-[1px]"
+          : "ring-1 ring-inset backdrop-blur-[2px]",
         SIZE_CLASS[size].chip,
         className
       )}
@@ -73,21 +86,24 @@ function TmdbIcon({ className }: { className?: string }) {
   );
 }
 
-/** IMDb yellow badge. */
+/**
+ * Compact IMDb mark — yellow square with a bold "i".
+ * The full-word badge is too wide for 140px poster rows.
+ */
 function ImdbIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 16" className={className} aria-hidden>
-      <rect width="32" height="16" rx="2" fill="#f5c518" />
+    <svg viewBox="0 0 16 16" className={className} aria-hidden>
+      <rect width="16" height="16" rx="2" fill="#f5c518" />
       <text
-        x="16"
+        x="8"
         y="12"
         textAnchor="middle"
-        fontSize="9"
+        fontSize="11"
         fontWeight="800"
         fontFamily="Arial Black, Helvetica, sans-serif"
         fill="#000"
       >
-        IMDb
+        i
       </text>
     </svg>
   );
@@ -169,7 +185,7 @@ export function ImdbBadge({
       onPoster={onPoster}
       className={cn(!onPoster && "bg-amber-500/15 ring-amber-500/30 text-amber-800 dark:text-amber-300", className)}
     >
-      <ImdbIcon className={cn(size === "sm" ? "h-3 w-6" : "h-3.5 w-7", "flex-none")} />
+      <ImdbIcon className={cn(s.imdb, "flex-none")} />
       <span className={cn("font-mono tabular-nums", s.text)}>{display}</span>
     </Chip>
   );
@@ -184,18 +200,24 @@ export function RottenTomatoesBadge({
   title,
   onPoster = false,
 }: BadgeProps) {
-  const display = value ?? (score != null ? formatScore(score) : null);
-  if (!display) return null;
+  const raw = value ?? (score != null ? formatScore(score) : null);
+  if (!raw) return null;
+  const display = formatRtDisplay(raw, onPoster || size === "xs");
   const s = SIZE_CLASS[size];
   return (
     <Chip
-      title={title ?? "Rotten Tomatoes"}
+      title={title ?? (raw.includes("%") ? `Rotten Tomatoes ${raw}` : "Rotten Tomatoes")}
       size={size}
       onPoster={onPoster}
       className={cn(!onPoster && "bg-red-500/15 ring-red-500/30 text-red-700 dark:text-red-300", className)}
     >
       <TomatoIcon className={cn(s.icon, "flex-none")} />
-      <span className={cn("font-mono tabular-nums", s.text)}>{display}</span>
+      <span className={cn("font-mono tabular-nums", s.text)}>
+        {display}
+        {(onPoster || size === "xs") && /^\d+$/.test(display) ? (
+          <span className="text-[8px] opacity-80">%</span>
+        ) : null}
+      </span>
     </Chip>
   );
 }
@@ -224,9 +246,9 @@ export function DoubanBadge({
       rel="noopener noreferrer"
       title={`Open 豆瓣 search for "${title}"`}
       className={cn(
-        "inline-flex items-center rounded-md font-medium transition",
+        "inline-flex shrink-0 items-center rounded font-medium transition",
         onPoster
-          ? "bg-black/70 text-white shadow-sm ring-1 ring-white/10 hover:bg-black/80"
+          ? "bg-black/65 text-white shadow-sm ring-1 ring-white/10 hover:bg-black/80"
           : "bg-green-500/15 ring-1 ring-inset ring-green-500/30 text-green-700 hover:bg-green-500/25 dark:text-green-300",
         SIZE_CLASS[size].chip,
         className
@@ -276,7 +298,7 @@ export function PersonalRatingBadge({
 
 /**
  * One-row poster overlay for network / personal ratings.
- * Renders at the bottom of a `relative` poster frame.
+ * Uses xs chips so TMDB + IMDb + RT fit a 140px poster.
  */
 export function PosterRatingOverlay({
   tmdbScore,
@@ -286,7 +308,7 @@ export function PosterRatingOverlay({
   personalTooltip,
   doubanHref,
   doubanTitle,
-  size = "sm",
+  size = "xs",
   className,
 }: {
   tmdbScore?: number | null;
@@ -303,30 +325,36 @@ export function PosterRatingOverlay({
   const showTmdb = !showPersonal && tmdbScore != null && tmdbScore > 0;
   const showImdb = !!imdbRating && imdbRating !== "N/A";
   const showRt = !!rottenTomatoes && rottenTomatoes !== "N/A";
-  const showDouban = !!doubanHref && !!doubanTitle;
+  // On narrow cards, prefer score chips over Douban link when scores exist.
+  const showDouban =
+    !!doubanHref &&
+    !!doubanTitle &&
+    !(showTmdb || showImdb || showRt || showPersonal);
   if (!showPersonal && !showTmdb && !showImdb && !showRt && !showDouban) return null;
+
+  const chipSize: BadgeSize = size === "md" ? "sm" : size === "sm" ? "xs" : size;
 
   return (
     <div
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-black/80 via-black/40 to-transparent px-1.5 pb-1.5 pt-6",
+        "pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-black/85 via-black/45 to-transparent px-1 pb-1 pt-5",
         className
       )}
     >
-      <div className="pointer-events-auto flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
+      <div className="pointer-events-auto flex w-full min-w-0 flex-nowrap items-center justify-start gap-0.5 overflow-visible">
         {showPersonal && (
           <PersonalRatingBadge
             score={personalScore!}
-            size={size}
+            size={chipSize}
             tooltip={personalTooltip}
             onPoster
           />
         )}
-        {showTmdb && <TmdbBadge score={tmdbScore} size={size} onPoster />}
-        {showImdb && <ImdbBadge value={imdbRating} size={size} onPoster />}
-        {showRt && <RottenTomatoesBadge value={rottenTomatoes} size={size} onPoster />}
+        {showTmdb && <TmdbBadge score={tmdbScore} size={chipSize} onPoster />}
+        {showImdb && <ImdbBadge value={imdbRating} size={chipSize} onPoster />}
+        {showRt && <RottenTomatoesBadge value={rottenTomatoes} size={chipSize} onPoster />}
         {showDouban && (
-          <DoubanBadge title={doubanTitle!} href={doubanHref!} size={size} onPoster />
+          <DoubanBadge title={doubanTitle!} href={doubanHref!} size={chipSize} onPoster />
         )}
       </div>
     </div>
