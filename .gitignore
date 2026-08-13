@@ -9,9 +9,13 @@ dist
 .DS_Store
 prisma/dev.db
 prisma/dev.db-journal
+prisma/dev.db-shm
+prisma/dev.db-wal
+prisma/dev.db.bak*
 prisma/ci.db
 prisma/e2e.db
 prisma/e2e.db-journal
+.env.bak*
 .turbo
 coverage
 .vscode
