@@ -109,7 +109,7 @@ export function SignInForm({
     e.preventDefault();
     setFormError(null);
     setLoading(true);
-    let res: { ok?: boolean; error?: string | null } | undefined;
+    let res: { ok?: boolean; error?: string | null; url?: string | null } | undefined;
     try {
       res = await signIn("credentials", {
         email,
@@ -122,7 +122,9 @@ export function SignInForm({
       return;
     }
     setLoading(false);
-    if (res?.ok) {
+    // Auth.js returns HTTP 200 even on CredentialsSignin — `ok` means the
+    // round-trip succeeded, not that the user is authenticated. Require no error.
+    if (res?.ok && !res.error) {
       // Land on Home → All (not /movies or a remembered type tab).
       persistActiveTypeClient("all");
       router.push("/home");
