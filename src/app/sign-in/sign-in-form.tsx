@@ -105,11 +105,36 @@ export function SignInForm({
     toast.push({ title: message, variant: "danger" });
   }
 
+  function messageForAuthError(error: string | null | undefined): string | null {
+    if (!error) return null;
+    switch (error) {
+      case "CredentialsSignin":
+        return null; // resolve via check-email for a more specific reason
+      case "AccessDenied":
+        return t("emailNotVerified");
+      case "Configuration":
+        return t("tryAgainLater");
+      default:
+        return t("tryAgainLater");
+    }
+  }
+
+  // Surface Auth.js redirect errors (?error=CredentialsSignin) if present.
+  useEffect(() => {
+    const err = params.get("error");
+    if (!err) return;
+    const mapped = messageForAuthError(err);
+    if (mapped) showError(mapped);
+    else if (err === "CredentialsSignin") showError(t("invalidCredentials"));
+    router.replace("/sign-in");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
   async function onEmailSignIn(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
     setLoading(true);
-    let res: { ok?: boolean; error?: string | null; url?: string | null } | undefined;
+    let res: { ok?: boolean; error?: string | null; code?: string | null; url?: string | null } | undefined;
     try {
       res = await signIn("credentials", {
         email,
@@ -118,45 +143,49 @@ export function SignInForm({
       });
     } catch {
       setLoading(false);
-      showError(t("signInFailed"));
+      showError(t("tryAgainLater"));
       return;
     }
     setLoading(false);
     // Auth.js returns HTTP 200 even on CredentialsSignin — `ok` means the
     // round-trip succeeded, not that the user is authenticated. Require no error.
     if (res?.ok && !res.error) {
-      // Land on Home → All (not /movies or a remembered type tab).
       persistActiveTypeClient("all");
       router.push("/home");
       router.refresh();
       return;
     }
-    // Re-run preflight to decide which message to show.
-    // Auth.js collapses all credential failures to CredentialsSignin.
+
+    // Prefer a specific reason: missing account / wrong password / unverified.
+    // Auth.js collapses credential failures to CredentialsSignin.
     try {
       const check = await fetch("/api/auth/check-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      const data = (await check.json()) as {
-        exists: boolean;
-        hasPassword: boolean;
-        emailVerified: boolean;
-      };
-      if (!data.exists || !data.hasPassword) {
+      if (check.ok) {
+        const data = (await check.json()) as {
+          exists: boolean;
+          hasPassword: boolean;
+          emailVerified: boolean;
+        };
+        if (!data.exists || !data.hasPassword) {
+          showError(t("invalidCredentials"));
+          return;
+        }
+        if (!data.emailVerified) {
+          showError(t("emailNotVerified"));
+          setNeedsVerification(true);
+          return;
+        }
         showError(t("invalidCredentials"));
         return;
       }
-      if (!data.emailVerified) {
-        showError(t("emailNotVerified"));
-        setNeedsVerification(true);
-        return;
-      }
-      showError(t("invalidCredentials"));
     } catch {
-      showError(t("invalidCredentials"));
+      // fall through
     }
+    showError(messageForAuthError(res?.error) ?? t("invalidCredentials"));
   }
 
   async function onEmailSignUp(e: React.FormEvent) {
@@ -215,7 +244,7 @@ export function SignInForm({
       if (data.previewUrl) qs.set("preview", data.previewUrl);
       router.push(`/check-email?${qs.toString()}`);
     } else {
-      showError(t("signInFailed"));
+      showError(t("tryAgainLater"));
     }
   }
 
@@ -288,12 +317,14 @@ export function SignInForm({
                   />
                 </Field>
                 {formError && (
-                  <p
+                  <div
                     role="alert"
-                    className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+                    aria-live="assertive"
+                    className="rounded-md border border-danger/50 bg-danger/10 px-3 py-2.5 text-sm text-danger"
                   >
-                    {formError}
-                  </p>
+                    <p className="font-medium">{t("signInFailed")}</p>
+                    <p className="mt-0.5 opacity-90">{formError}</p>
+                  </div>
                 )}
                 {needsVerification && (
                   <button
@@ -354,12 +385,14 @@ export function SignInForm({
                   />
                 </Field>
                 {formError && (
-                  <p
+                  <div
                     role="alert"
-                    className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+                    aria-live="assertive"
+                    className="rounded-md border border-danger/50 bg-danger/10 px-3 py-2.5 text-sm text-danger"
                   >
-                    {formError}
-                  </p>
+                    <p className="font-medium">{t("signUpFailed")}</p>
+                    <p className="mt-0.5 opacity-90">{formError}</p>
+                  </div>
                 )}
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? "…" : t("signUp")}
