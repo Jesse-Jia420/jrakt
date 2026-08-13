@@ -13,7 +13,11 @@ import {
 import { enUS, zhCN } from "date-fns/locale";
 import type { FeedItem, MediaKind } from "@/lib/feed";
 import { formatRelativeLocalDay, tmdbImage } from "@/lib/utils";
-import { PosterRatingOverlay } from "@/components/ratings/source-badge";
+import {
+  ImdbBadge,
+  RottenTomatoesBadge,
+  TmdbBadge,
+} from "@/components/ratings/source-badge";
 
 const TYPE_ICON: Record<MediaKind, LucideIcon> = {
   movie: Film,
@@ -81,9 +85,9 @@ export function FeedRow({
    */
   actions?: React.ReactNode;
   /**
-   * Optional external-rating pills rendered before the action column.
-   * Today this is wired up by `/history` for movie/tv rows so the
-   * timeline shows TMDB + IMDb + Rotten Tomatoes alongside each title.
+   * Optional external-rating pills rendered in the info column (not on the
+   * poster). Wired by `/history` for movie/tv rows — same placement as
+   * Anticipated list rows.
    */
   ratings?: {
     tmdbRating?: number | null;
@@ -97,16 +101,17 @@ export function FeedRow({
       ? tmdbImage(item.posterPath, "w185")
       : item.posterPath;
   // Only surface ratings for movie/tv — OMDb has no coverage for anime,
-  // manga, books, or games.
-  const showRatingOverlay =
+  // manga, books, or games. Match Anticipated: badges live in the text
+  // column beside the small poster, never overlaid on the cover.
+  const showRatings =
     !!ratings &&
     (item.mediaType === "movie" || item.mediaType === "tv") &&
-    (ratings.tmdbRating != null ||
+    ((ratings.tmdbRating ?? 0) > 0 ||
       (ratings.imdbRating != null && ratings.imdbRating !== "N/A") ||
       (ratings.rottenTomatoes != null && ratings.rottenTomatoes !== "N/A"));
   return (
     <li className="flex items-center gap-4 rounded-lg border border-border bg-card p-3">
-      <Link href={detailHref(item)} className="flex items-center gap-4 flex-1 min-w-0">
+      <Link href={detailHref(item)} className="flex min-w-0 flex-1 items-center gap-4">
         <div className="relative h-20 w-14 flex-none overflow-hidden rounded bg-ink-800">
           {posterUrl && (
             <Image
@@ -118,16 +123,8 @@ export function FeedRow({
               unoptimized={item.source !== "tmdb"}
             />
           )}
-          {showRatingOverlay && (
-            <PosterRatingOverlay
-              tmdbScore={ratings?.tmdbRating}
-              imdbRating={ratings?.imdbRating}
-              rottenTomatoes={ratings?.rottenTomatoes}
-              className="px-0.5 pb-0.5 pt-4"
-            />
-          )}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <Icon className="h-3.5 w-3.5 flex-none text-muted-foreground" />
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -136,6 +133,13 @@ export function FeedRow({
           </div>
           <h3 className="truncate font-medium">{item.title}</h3>
           <p className="text-xs text-muted-foreground">{describe(item, tKind)}</p>
+          {showRatings && ratings ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <TmdbBadge score={ratings.tmdbRating} size="sm" />
+              <ImdbBadge value={ratings.imdbRating} size="sm" />
+              <RottenTomatoesBadge value={ratings.rottenTomatoes} size="sm" />
+            </div>
+          ) : null}
         </div>
       </Link>
       <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground">
