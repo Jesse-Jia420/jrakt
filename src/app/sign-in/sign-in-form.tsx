@@ -244,7 +244,7 @@ export function SignInForm({
       if (data.previewUrl) qs.set("preview", data.previewUrl);
       router.push(`/check-email?${qs.toString()}`);
     } else {
-      showError(t("signInFailed"));
+      showError(t("tryAgainLater"));
     }
   }
 
