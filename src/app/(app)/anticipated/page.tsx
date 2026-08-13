@@ -113,7 +113,8 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
     });
   }
 
-  // Group by release status: upcoming-this-year, upcoming-future, released.
+  // Group by release status. Past releases used to disappear entirely because
+  // only future dates + missing dates were rendered.
   const now = new Date();
   const grouped = {
     upcomingSoon: filtered.filter((e) => {
@@ -125,6 +126,11 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
       if (!e.releaseDate) return false;
       const d = new Date(e.releaseDate);
       return d.getTime() > now.getTime() && d.getTime() - now.getTime() >= 90 * 86400e3;
+    }),
+    released: filtered.filter((e) => {
+      if (!e.releaseDate) return false;
+      const d = new Date(e.releaseDate);
+      return !Number.isNaN(d.getTime()) && d.getTime() <= now.getTime();
     }),
     releasedNoDate: filtered.filter((e) => !e.releaseDate),
   };
@@ -156,6 +162,13 @@ export default async function AnticipatedPage({ searchParams }: PageProps) {
         title={t("groups.upcomingLater")}
         emptyHint={t("groups.emptyHint")}
         rows={grouped.upcomingLater}
+        availability={availabilityMap}
+        ratings={ratingsByMediaItem}
+      />
+      <Group
+        title={t("groups.released")}
+        emptyHint={t("groups.emptyHint")}
+        rows={grouped.released}
         availability={availabilityMap}
         ratings={ratingsByMediaItem}
       />

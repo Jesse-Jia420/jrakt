@@ -93,9 +93,7 @@ export async function WatchProviders({
   // Bilibili search-by-title is always shown (PRD). The user
   // always gets a fallback trailer source.
   const bilibiliSearch = `https://search.bilibili.com/all?keyword=${encodeURIComponent(`《${title}》预告片`)}`;
-  const jellyfinUrl = jellyfinHit
-    ? `${jellyfinHit.serverUrl.replace(/\/+$/, "")}/web/index.html#!/details?id=${encodeURIComponent(jellyfinHit.id)}`
-    : null;
+  const jellyfinPlayUrl = jellyfinHit?.playUrl ?? null;
 
   return (
     <section className="space-y-5">
@@ -110,11 +108,11 @@ export async function WatchProviders({
         )}
       </div>
 
-      {/* Local — Jellyfin */}
-      {jellyfinUrl && (
+      {/* Local — Jellyfin / Emby deep link (opens item; Play is the primary action there) */}
+      {jellyfinPlayUrl && (
         <Subsection label={t("sectionLocal")}>
           <Link
-            href={jellyfinUrl}
+            href={jellyfinPlayUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"

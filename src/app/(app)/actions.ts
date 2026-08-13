@@ -26,7 +26,9 @@ export async function addMediaToDefaultList(input: { tmdbId: number; mediaType: 
   const media = await ensureMedia(input.tmdbId, input.mediaType);
   await addMediaItemToDefaultList({ userId, kind: input.mediaType, mediaItemId: media.id });
   revalidatePath("/lists");
+  revalidatePath("/anticipated");
   revalidatePath(`/movies/${input.tmdbId}`);
+  if (input.mediaType === "tv") revalidatePath(`/shows/${input.tmdbId}`);
 }
 
 export async function removeMediaFromDefaultList(input: { tmdbId: number; mediaType: "movie" | "tv" }) {
@@ -34,7 +36,9 @@ export async function removeMediaFromDefaultList(input: { tmdbId: number; mediaT
   const media = await ensureMedia(input.tmdbId, input.mediaType);
   await removeMediaItemFromDefaultList({ userId, kind: input.mediaType, mediaItemId: media.id });
   revalidatePath("/lists");
+  revalidatePath("/anticipated");
   revalidatePath(`/movies/${input.tmdbId}`);
+  if (input.mediaType === "tv") revalidatePath(`/shows/${input.tmdbId}`);
 }
 
 export async function markWatched(input: {

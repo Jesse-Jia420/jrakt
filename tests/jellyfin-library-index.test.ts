@@ -3,6 +3,7 @@
  */
 import { describe, it, expect } from "vitest";
 import {
+  buildJellyfinItemDeepLinks,
   itemIdFromWebhookBody,
   itemTypeFromWebhookBody,
   tmdbIdFromWebhookBody,
@@ -44,5 +45,32 @@ describe("itemIdFromWebhookBody / itemTypeFromWebhookBody", () => {
     expect(
       itemTypeFromWebhookBody({ Item: { Id: "nested-id", Type: "Series" } })
     ).toBe("Series");
+  });
+});
+
+describe("buildJellyfinItemDeepLinks", () => {
+  it("builds Jellyfin details deep link with serverId", () => {
+    const urls = buildJellyfinItemDeepLinks({
+      serverUrl: "https://jf.example/",
+      itemId: "abc",
+      serverId: "srv1",
+      productName: "Jellyfin Server",
+    });
+    expect(urls.playUrl).toBe(
+      "https://jf.example/web/index.html#!/details?id=abc&serverId=srv1"
+    );
+    expect(urls.detailsUrl).toBe(urls.playUrl);
+  });
+
+  it("uses Emby item route when ProductName mentions Emby", () => {
+    const urls = buildJellyfinItemDeepLinks({
+      serverUrl: "https://emby.example",
+      itemId: "xyz",
+      serverId: "srv2",
+      productName: "Emby Server",
+    });
+    expect(urls.playUrl).toContain("#!/item?");
+    expect(urls.playUrl).toContain("id=xyz");
+    expect(urls.playUrl).toContain("serverId=srv2");
   });
 });

@@ -114,6 +114,7 @@ export interface JellyfinSystemInfo {
   ServerName?: string;
   Version?: string;
   Id?: string;
+  ProductName?: string;
   OperatingSystem?: string;
   HasPendingRestart?: boolean;
   HasUpdateAvailable?: boolean;

@@ -214,6 +214,7 @@ export async function addMediaToList(input: {
 
     revalidatePath(`/lists/${list.id}`);
     revalidatePath(`/lists/${list.id}/edit`);
+    if (list.isDefault) revalidatePath("/anticipated");
     return { added: true };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -274,6 +275,7 @@ export async function removeMediaFromList(input: {
     await prisma.listEntry.deleteMany({ where: { customListId: list.id, mediaItemId: media.id } });
     revalidatePath(`/lists/${list.id}`);
     revalidatePath(`/lists/${list.id}/edit`);
+    if (list.isDefault) revalidatePath("/anticipated");
     return { removed: true };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 import {
   findJellyfinItemByTmdb,
   getItemById,
+  getSystemInfo,
   jellyfinTypeToMediaType,
   listLibraryItemsWithTmdb,
   tmdbIdFromItem,
@@ -295,7 +296,21 @@ export async function resolveJellyfinWatchTarget(
   kind: LibraryKind
 ): Promise<{
   configured: boolean;
-  hit: { id: string; name: string; serverUrl: string } | null;
+  hit: {
+    id: string;
+    name: string;
+    serverUrl: string;
+    serverId: string | null;
+    productName: string | null;
+    /** Opens the item in the Jellyfin/Emby web UI (play is one click away). */
+    detailsUrl: string;
+    /**
+     * Best-effort "start playback" deep link. Jellyfin web has no stable
+     * autoplay route; we point at the item page with serverId so the Play
+     * button is immediately available. Emby uses the item route.
+     */
+    playUrl: string;
+  } | null;
 }> {
   if (!tmdbId || tmdbId <= 0) {
     return { configured: false, hit: null };
@@ -308,29 +323,60 @@ export async function resolveJellyfinWatchTarget(
   });
   if (conns.length === 0) return { configured: false, hit: null };
 
+  async function enrich(
+    serverUrl: string,
+    apiKey: string,
+    item: { id: string; name: string }
+  ) {
+    let serverId: string | null = null;
+    let productName: string | null = null;
+    try {
+      const info = await getSystemInfo(serverUrl, apiKey);
+      serverId = info.Id ?? null;
+      productName = info.ProductName ?? null;
+    } catch {
+      /* fail-soft — deep link still works without serverId on single-server */
+    }
+    const urls = buildJellyfinItemDeepLinks({
+      serverUrl,
+      itemId: item.id,
+      serverId,
+      productName,
+    });
+    return {
+      id: item.id,
+      name: item.name,
+      serverUrl,
+      serverId,
+      productName,
+      detailsUrl: urls.detailsUrl,
+      playUrl: urls.playUrl,
+    };
+  }
+
   const indexed = await prisma.jellyfinLibraryItem.findFirst({
     where: { userId, tmdbId, kind },
     select: {
       jellyfinItemId: true,
       title: true,
-      connection: { select: { id: true, serverUrl: true, enabled: true } },
+      connection: {
+        select: { id: true, serverUrl: true, apiKey: true, enabled: true },
+      },
     },
   });
   if (indexed?.connection?.enabled && indexed.jellyfinItemId) {
     return {
       configured: true,
-      hit: {
+      hit: await enrich(indexed.connection.serverUrl, indexed.connection.apiKey, {
         id: indexed.jellyfinItemId,
         name: indexed.title ?? "",
-        serverUrl: indexed.connection.serverUrl,
-      },
+      }),
     };
   }
 
   for (const c of conns) {
     const live = await findJellyfinItemByTmdb(c.serverUrl, c.apiKey, tmdbId, kind);
     if (!live) continue;
-    // Best-effort: keep the index warm for next time.
     await upsertLibraryItem({
       userId,
       connectionId: c.id,
@@ -343,9 +389,35 @@ export async function resolveJellyfinWatchTarget(
     });
     return {
       configured: true,
-      hit: { id: live.id, name: live.name, serverUrl: c.serverUrl },
+      hit: await enrich(c.serverUrl, c.apiKey, live),
     };
   }
 
   return { configured: true, hit: null };
+}
+
+/**
+ * Build Jellyfin / Emby web deep links for an item.
+ *
+ * True one-click autoplay is not supported by Jellyfin web; the closest
+ * stable entry is the item details page (Play is the primary action there).
+ * Emby uses `#!/item`, Jellyfin uses `#!/details`.
+ */
+export function buildJellyfinItemDeepLinks(opts: {
+  serverUrl: string;
+  itemId: string;
+  serverId?: string | null;
+  productName?: string | null;
+}): { detailsUrl: string; playUrl: string } {
+  const base = opts.serverUrl.replace(/\/+$/, "");
+  const params = new URLSearchParams({ id: opts.itemId });
+  if (opts.serverId) params.set("serverId", opts.serverId);
+  const qs = params.toString();
+  const isEmby = /emby/i.test(opts.productName ?? "");
+  const detailsHash = isEmby ? `!/item?${qs}` : `!/details?${qs}`;
+  const detailsUrl = `${base}/web/index.html#${detailsHash}`;
+  // Same destination: web clients do not expose a reliable autoplay hash.
+  // Keeping playUrl distinct lets the UI label it "播放" while details stays available.
+  const playUrl = detailsUrl;
+  return { detailsUrl, playUrl };
 }
