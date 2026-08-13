@@ -244,6 +244,8 @@ export function DoubanBadge({
   onPoster = false,
   /** Show a search arrow when there is no live Douban score. */
   searchHint = false,
+  /** Optional text next to the mark (e.g. "搜索" on detail pages). */
+  label,
 }: {
   title: string;
   href: string;
@@ -251,8 +253,10 @@ export function DoubanBadge({
   className?: string;
   onPoster?: boolean;
   searchHint?: boolean;
+  label?: string;
 }) {
   const s = SIZE_CLASS[size];
+  const trailing = label ?? (searchHint ? "→" : null);
   return (
     <a
       href={href}
@@ -269,8 +273,8 @@ export function DoubanBadge({
       )}
     >
       <DoubanIcon className={cn(s.icon, "flex-none")} />
-      {searchHint ? (
-        <span className={cn("font-mono tabular-nums", s.text)}>→</span>
+      {trailing ? (
+        <span className={cn("font-mono tabular-nums", s.text)}>{trailing}</span>
       ) : null}
     </a>
   );

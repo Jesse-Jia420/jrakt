@@ -56,17 +56,25 @@ export async function markWatched(input: {
       status: "completed",
     },
   });
+  // Finished titles leave 想看 / the default list.
+  await removeMediaItemFromDefaultList({
+    userId,
+    kind: input.mediaType,
+    mediaItemId: media.id,
+  });
   revalidatePath("/history");
   revalidatePath("/stats");
   revalidatePath("/anticipated");
+  revalidatePath("/lists");
   if (input.mediaType === "movie") revalidatePath(`/movies/${input.tmdbId}`);
   else revalidatePath(`/shows/${input.tmdbId}`);
 }
 
 /**
  * Toggle a title back to unwatched. Removes watch history (movies) or
- * episode progress + show status (TV), and deletes the user's rating for
- * this title. Reviews / notes are kept.
+ * episode progress + show status (TV), deletes the user's rating, and
+ * restores the title to 想看 (default list) — watching → watched →
+ * unwatched should land back on the Anticipated shelf.
  */
 export async function markUnwatched(input: {
   tmdbId: number;
@@ -95,9 +103,16 @@ export async function markUnwatched(input: {
     where: { userId, mediaItemId: media.id },
   });
 
+  await addMediaItemToDefaultList({
+    userId,
+    kind: input.mediaType,
+    mediaItemId: media.id,
+  });
+
   revalidatePath("/history");
   revalidatePath("/stats");
   revalidatePath("/anticipated");
+  revalidatePath("/lists");
   if (input.mediaType === "movie") revalidatePath(`/movies/${input.tmdbId}`);
   else revalidatePath(`/shows/${input.tmdbId}`);
 }

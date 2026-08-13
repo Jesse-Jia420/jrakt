@@ -115,7 +115,10 @@ export function MediaActions(props: MediaActionsProps) {
         mediaType: props.mediaType,
         watchedAt,
       }),
-      () => setWatched(true)
+      () => {
+        setWatched(true);
+        setInList(false);
+      }
     );
   }
 
@@ -126,6 +129,8 @@ export function MediaActions(props: MediaActionsProps) {
         setWatched(false);
         setRating(null);
         setReviewOpen(false);
+        // Unwatch restores 想看 membership.
+        setInList(true);
       }
     );
   }

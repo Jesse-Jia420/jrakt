@@ -6,6 +6,7 @@ import {
   RottenTomatoesBadge,
   TmdbBadge,
 } from "@/components/ratings/source-badge";
+import { cn } from "@/lib/utils";
 
 /**
  * Community rating row for movie / show detail pages.
@@ -21,9 +22,20 @@ export interface RatingPillsProps {
   imdbVotes?: string | null;
   rottenTomatoes: string | null;
   title: string;
-  /** When true, omit vote counts for a tighter one-line strip. */
+  /**
+   * Detail pages use the full labeled strip (TMDB / IMDb / RT / 豆瓣).
+   * Compact keeps icon+score only for tighter layouts.
+   */
   compact?: boolean;
   className?: string;
+}
+
+function SourceLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+      {children}
+    </span>
+  );
 }
 
 export function RatingPills({
@@ -34,7 +46,7 @@ export function RatingPills({
   imdbVotes = null,
   rottenTomatoes,
   title,
-  compact = true,
+  compact = false,
   className,
 }: RatingPillsProps) {
   const rtSearchHref = title
@@ -47,34 +59,47 @@ export function RatingPills({
   const hasTmdb = tmdbRating !== null && tmdbRating > 0;
   const hasImdb = !!imdbRating && imdbRating !== "N/A";
   const hasRt = !!rottenTomatoes && rottenTomatoes !== "N/A";
+  const badgeSize = compact ? "sm" : "md";
 
   return (
-    <div className={className ?? "mt-4 flex flex-wrap items-center gap-2"}>
+    <div
+      className={cn(
+        className ?? "mt-4 flex flex-wrap items-center gap-x-3 gap-y-2",
+        !compact && "sm:gap-x-4"
+      )}
+    >
       {hasTmdb ? (
         <span className="inline-flex items-center gap-1.5">
-          <TmdbBadge score={tmdbRating} size="md" />
-          {!compact && tmdbVotes !== null && tmdbVotes > 0 && (
-            <span className="text-[10px] text-muted-foreground">
+          {!compact ? <SourceLabel>TMDB</SourceLabel> : null}
+          <TmdbBadge score={tmdbRating} size={badgeSize} />
+          {!compact && tmdbVotes !== null && tmdbVotes > 0 ? (
+            <span className="text-[11px] text-muted-foreground">
               ({tmdbVotes.toLocaleString()})
             </span>
-          )}
+          ) : null}
         </span>
       ) : null}
 
-      {hasImdb && imdbId ? (
-        <Link
-          href={`https://www.imdb.com/title/${imdbId}/`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5"
-        >
-          <ImdbBadge value={imdbRating} size="md" />
-          {!compact && imdbVotes ? (
-            <span className="text-[10px] text-muted-foreground">({imdbVotes})</span>
-          ) : null}
-        </Link>
-      ) : hasImdb ? (
-        <ImdbBadge value={imdbRating} size="md" />
+      {hasImdb ? (
+        imdbId ? (
+          <Link
+            href={`https://www.imdb.com/title/${imdbId}/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5"
+          >
+            {!compact ? <SourceLabel>IMDb</SourceLabel> : null}
+            <ImdbBadge value={imdbRating} size={badgeSize} />
+            {!compact && imdbVotes ? (
+              <span className="text-[11px] text-muted-foreground">({imdbVotes})</span>
+            ) : null}
+          </Link>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            {!compact ? <SourceLabel>IMDb</SourceLabel> : null}
+            <ImdbBadge value={imdbRating} size={badgeSize} />
+          </span>
+        )
       ) : null}
 
       {hasRt && rtSearchHref ? (
@@ -85,10 +110,14 @@ export function RatingPills({
           title="Open Rotten Tomatoes search for this title"
           className="inline-flex items-center gap-1.5"
         >
-          <RottenTomatoesBadge value={rottenTomatoes} size="md" />
+          {!compact ? <SourceLabel>RT</SourceLabel> : null}
+          <RottenTomatoesBadge value={rottenTomatoes} size={badgeSize} />
         </Link>
       ) : hasRt ? (
-        <RottenTomatoesBadge value={rottenTomatoes} size="md" />
+        <span className="inline-flex items-center gap-1.5">
+          {!compact ? <SourceLabel>RT</SourceLabel> : null}
+          <RottenTomatoesBadge value={rottenTomatoes} size={badgeSize} />
+        </span>
       ) : rtSearchHref ? (
         <Link
           href={rtSearchHref}
@@ -96,17 +125,26 @@ export function RatingPills({
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5"
         >
-          <RottenTomatoesBadge value="→" size="md" title="Search on Rotten Tomatoes" />
+          {!compact ? <SourceLabel>RT</SourceLabel> : null}
+          <RottenTomatoesBadge
+            value="搜索"
+            size={badgeSize}
+            title="Search on Rotten Tomatoes"
+          />
         </Link>
       ) : null}
 
       {doubanHref ? (
-        <DoubanBadge
-          title={title}
-          href={doubanHref}
-          size="md"
-          searchHint
-        />
+        <span className="inline-flex items-center gap-1.5">
+          {!compact ? <SourceLabel>豆瓣</SourceLabel> : null}
+          <DoubanBadge
+            title={title}
+            href={doubanHref}
+            size={badgeSize}
+            searchHint
+            label={compact ? undefined : "搜索"}
+          />
+        </span>
       ) : null}
     </div>
   );
