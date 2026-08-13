@@ -10,8 +10,17 @@ export default async function CheckEmailPage() {
       <div className="w-full max-w-md rounded-lg border border-border bg-card p-8 text-center">
         <Mail className="mx-auto h-10 w-10 text-primary" />
         <h1 className="mt-4 font-serif text-2xl">{t("verifyEmailTitle")}</h1>
-        <Suspense fallback={<p className="mt-3 text-sm text-muted-foreground">{t("checkYourEmail")}</p>}>
-          <CheckEmailClient tCheck={t("checkYourEmail")} tFailed={t("verifyEmailFailed")} />
+        <Suspense
+          fallback={
+            <p className="mt-3 text-sm text-muted-foreground">
+              {t("checkYourEmail", { email: "…" })}
+            </p>
+          }
+        >
+          <CheckEmailClient
+            tCheck={t("checkYourEmail", { email: "{email}" })}
+            tFailed={t("verifyEmailFailed")}
+          />
         </Suspense>
         <p className="mt-6 text-xs text-muted-foreground">
           <a className="underline" href="/sign-in">
