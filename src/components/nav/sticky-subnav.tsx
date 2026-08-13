@@ -15,7 +15,13 @@ export function StickySubnavHost() {
 
 /**
  * Portal children into `#app-sticky-subnav`. Until the host exists
- * (SSR / first client paint), render in-flow so the bar still shows.
+ * (SSR / first client paint), skip painting the bar in-flow — a duplicate
+ * under the header would flash. One frame without tabs is fine.
+ *
+ * Always leave a zero-height in-flow sentinel so parent `space-y-*` still
+ * applies between the sticky type tabs and the first page section (Home
+ * 「继续」, Library, Lists, etc.). Without it the portal removes the bar
+ * from flow and content sits flush under the sticky chrome.
  */
 export function StickySubnavPortal({ children }: { children: React.ReactNode }) {
   const [host, setHost] = React.useState<HTMLElement | null>(null);
@@ -24,8 +30,10 @@ export function StickySubnavPortal({ children }: { children: React.ReactNode }) 
     setHost(document.getElementById("app-sticky-subnav"));
   }, []);
 
-  // Don't paint an in-flow copy — that would flash a duplicate bar under
-  // the header before the portal mounts. One frame without tabs is fine.
-  if (!host) return null;
-  return createPortal(children, host);
+  return (
+    <>
+      {host ? createPortal(children, host) : null}
+      <div aria-hidden className="pointer-events-none h-0 w-full" />
+    </>
+  );
 }
