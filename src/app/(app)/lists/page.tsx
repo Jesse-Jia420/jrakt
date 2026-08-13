@@ -8,6 +8,10 @@ import { Button } from "@/components/ui/button";
 import { DYNAMIC_LIST_LIMIT, evaluateDynamicList, parseQuery } from "@/lib/dynamic-lists";
 import { TypeTabsBar } from "@/components/nav/type-tabs";
 import { resolveActiveType } from "@/lib/active-type";
+import {
+  inferDefaultListKind,
+  mediaKindRank,
+} from "@/lib/default-lists";
 import type { MediaKind } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
@@ -112,14 +116,32 @@ export default async function ListsIndexPage({
     filteredDefaults = defaultLists.filter((l) => pinMatches(l) || allowed.has(l.id));
   }
 
-  // Match TypeTabs left→right: movie, tv, anime, manga, book, game.
-  const kindRank = (mediaType: string | null) => {
-    const i = mediaType ? ALLOWED.indexOf(mediaType as MediaKind) : -1;
-    return i === -1 ? ALLOWED.length : i;
-  };
-  filteredDefaults = [...filteredDefaults].sort(
-    (a, b) => kindRank(a.mediaType) - kindRank(b.mediaType)
-  );
+  // Legacy default lists often have mediaType=null; infer from canonical
+  // name / entries so order matches TypeTabs (movie→…→game).
+  filteredDefaults = [...filteredDefaults].sort((a, b) => {
+    const rankA = mediaKindRank(inferDefaultListKind(a));
+    const rankB = mediaKindRank(inferDefaultListKind(b));
+    if (rankA !== rankB) return rankA - rankB;
+    return a.createdAt.getTime() - b.createdAt.getTime();
+  });
+
+  // Heal pinned mediaType when missing so filters/sort stay cheap later.
+  const heal = filteredDefaults
+    .map((l) => {
+      if (l.mediaType) return null;
+      const kind = inferDefaultListKind(l);
+      return kind ? { id: l.id, kind } : null;
+    })
+    .filter((x): x is { id: string; kind: MediaKind } => !!x);
+  if (heal.length > 0) {
+    void Promise.all(
+      heal.map(({ id, kind }) =>
+        prisma.customList.update({ where: { id }, data: { mediaType: kind } })
+      )
+    ).catch(() => {
+      /* non-fatal */
+    });
+  }
 
   const dynamicPreviews = await Promise.all(
     dynamicLists.map(async (dl) => {

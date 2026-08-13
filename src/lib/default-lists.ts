@@ -10,8 +10,66 @@ const DEFAULT_LIST_NAMES: Record<MediaKind, string> = {
   game: "Games: Default list",
 };
 
+const DEFAULT_LIST_NAME_TO_KIND: Record<string, MediaKind> = (
+  Object.entries(DEFAULT_LIST_NAMES) as Array<[MediaKind, string]>
+).reduce(
+  (acc, [kind, name]) => {
+    acc[name] = kind;
+    return acc;
+  },
+  {} as Record<string, MediaKind>
+);
+
+/** TypeTabs / default-list display order. */
+export const MEDIA_KIND_ORDER: ReadonlyArray<MediaKind> = [
+  "movie",
+  "tv",
+  "anime",
+  "manga",
+  "book",
+  "game",
+];
+
 export function defaultListName(kind: MediaKind): string {
   return DEFAULT_LIST_NAMES[kind];
+}
+
+/**
+ * Resolve which media kind a default list belongs to.
+ * Prefer pinned `mediaType`, then the canonical system name, then entry types.
+ */
+export function inferDefaultListKind(list: {
+  mediaType?: string | null;
+  name: string;
+  entries?: Array<{ mediaItem?: { mediaType?: string | null } | null }>;
+}): MediaKind | null {
+  if (list.mediaType && list.mediaType in DEFAULT_LIST_NAMES) {
+    return list.mediaType as MediaKind;
+  }
+  const byName = DEFAULT_LIST_NAME_TO_KIND[list.name];
+  if (byName) return byName;
+  const counts = new Map<string, number>();
+  for (const e of list.entries ?? []) {
+    const t = e.mediaItem?.mediaType;
+    if (!t) continue;
+    counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  let bestN = 0;
+  for (const [t, n] of counts) {
+    if (n > bestN) {
+      best = t;
+      bestN = n;
+    }
+  }
+  if (best && best in DEFAULT_LIST_NAMES) return best as MediaKind;
+  return null;
+}
+
+export function mediaKindRank(kind: MediaKind | null | undefined): number {
+  if (!kind) return MEDIA_KIND_ORDER.length;
+  const i = MEDIA_KIND_ORDER.indexOf(kind);
+  return i === -1 ? MEDIA_KIND_ORDER.length : i;
 }
 
 export async function findDefaultList(userId: string, kind: MediaKind) {
@@ -20,6 +78,7 @@ export async function findDefaultList(userId: string, kind: MediaKind) {
       userId,
       isDefault: true,
       OR: [
+        { mediaType: kind },
         { entries: { some: { mediaItem: { mediaType: kind } } } },
         { name: defaultListName(kind) },
       ],
@@ -30,13 +89,21 @@ export async function findDefaultList(userId: string, kind: MediaKind) {
 
 export async function ensureDefaultList(userId: string, kind: MediaKind) {
   const existing = await findDefaultList(userId, kind);
-  if (existing) return existing;
+  if (existing) {
+    if (existing.mediaType !== kind) {
+      return prisma.customList.update({
+        where: { id: existing.id },
+        data: { mediaType: kind, isDefault: true },
+      });
+    }
+    return existing;
+  }
 
   const name = defaultListName(kind);
   return prisma.customList.upsert({
     where: { userId_name: { userId, name } },
-    create: { userId, name, isPublic: false, isDefault: true },
-    update: { isDefault: true },
+    create: { userId, name, isPublic: false, isDefault: true, mediaType: kind },
+    update: { isDefault: true, mediaType: kind },
   });
 }
 
