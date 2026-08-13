@@ -18,15 +18,14 @@ describe("unwatch restores 想看", () => {
 });
 
 describe("detail rating pills are full-width labeled", () => {
-  it("uses lg branded wordmarks in one row without vote counts", async () => {
+  it("uses equal-width adaptive chips that stay within the page", async () => {
     const src = await readFile(
       path.join(process.cwd(), "src/components/media/rating-pills.tsx"),
       "utf8"
     );
-    expect(src).toMatch(/size=\{badgeSize\}/);
-    expect(src).toMatch(/badgeSize = compact \? "sm" : "lg"/);
-    expect(src).toMatch(/flex-nowrap/);
+    expect(src).toMatch(/flex-1 basis-0/);
+    expect(src).toMatch(/max-w-full/);
+    expect(src).toMatch(/UNIFORM/);
     expect(src).not.toMatch(/tmdbVotes\.toLocaleString/);
-    expect(src).not.toMatch(/SourceLabel/);
   });
 });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import {
   DoubanBadge,
   ImdbBadge,
@@ -10,8 +11,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * Community rating row for movie / show detail pages.
- * One row of larger brand wordmarks (TMDB / IMDb / RT / 豆瓣) + scores.
- * No vote counts. Douban / RT fall back to searchable links when missing.
+ * Equal-sized brand chips in one responsive row — never wider than the
+ * page. No vote counts. Douban / RT fall back to searchable links when missing.
  */
 
 export interface RatingPillsProps {
@@ -26,6 +27,10 @@ export interface RatingPillsProps {
   compact?: boolean;
   className?: string;
 }
+
+/** Shared shell so every source chip is the same height/width share. */
+const UNIFORM =
+  "w-full min-w-0 max-w-full shrink justify-center overflow-hidden";
 
 export function RatingPills({
   tmdbRating,
@@ -48,63 +53,103 @@ export function RatingPills({
   const hasRt = !!rottenTomatoes && rottenTomatoes !== "N/A";
   const badgeSize = compact ? "sm" : "lg";
 
-  const imdbBadge = <ImdbBadge value={imdbRating} size={badgeSize} />;
-  const rtBadge = hasRt ? (
-    <RottenTomatoesBadge value={rottenTomatoes} size={badgeSize} />
-  ) : rtSearchHref ? (
-    <RottenTomatoesBadge
-      value="搜索"
-      size={badgeSize}
-      title="Search on Rotten Tomatoes"
-    />
-  ) : null;
+  const slots: Array<{ key: string; node: ReactNode }> = [];
 
-  return (
-    <div
-      className={cn(
-        className ?? "mt-4 flex flex-nowrap items-center gap-2 overflow-x-auto",
-        !compact && "gap-2.5 sm:gap-3"
-      )}
-    >
-      {hasTmdb ? <TmdbBadge score={tmdbRating} size={badgeSize} /> : null}
+  if (hasTmdb) {
+    slots.push({
+      key: "tmdb",
+      node: <TmdbBadge score={tmdbRating} size={badgeSize} className={UNIFORM} />,
+    });
+  }
 
-      {hasImdb ? (
-        imdbId ? (
-          <Link
-            href={`https://www.imdb.com/title/${imdbId}/`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex shrink-0"
-          >
-            {imdbBadge}
-          </Link>
-        ) : (
-          imdbBadge
-        )
-      ) : null}
+  if (hasImdb) {
+    const badge = (
+      <ImdbBadge value={imdbRating} size={badgeSize} className={UNIFORM} />
+    );
+    slots.push({
+      key: "imdb",
+      node: imdbId ? (
+        <Link
+          href={`https://www.imdb.com/title/${imdbId}/`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block min-w-0 w-full"
+        >
+          {badge}
+        </Link>
+      ) : (
+        badge
+      ),
+    });
+  }
 
-      {rtBadge && rtSearchHref ? (
+  if (hasRt || rtSearchHref) {
+    const badge = hasRt ? (
+      <RottenTomatoesBadge value={rottenTomatoes} size={badgeSize} className={UNIFORM} />
+    ) : (
+      <RottenTomatoesBadge
+        value="搜索"
+        size={badgeSize}
+        title="Search on Rotten Tomatoes"
+        className={UNIFORM}
+      />
+    );
+    slots.push({
+      key: "rt",
+      node: rtSearchHref ? (
         <Link
           href={rtSearchHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex shrink-0"
+          className="block min-w-0 w-full"
           title="Open Rotten Tomatoes search for this title"
         >
-          {rtBadge}
+          {badge}
         </Link>
       ) : (
-        rtBadge
-      )}
+        badge
+      ),
+    });
+  }
 
-      {doubanHref ? (
+  if (doubanHref) {
+    slots.push({
+      key: "douban",
+      node: (
         <DoubanBadge
           title={title}
           href={doubanHref}
           size={badgeSize}
           searchHint
+          className={UNIFORM}
         />
-      ) : null}
+      ),
+    });
+  }
+
+  if (slots.length === 0) return null;
+
+  if (compact) {
+    return (
+      <div className={cn(className ?? "mt-4 flex flex-wrap items-center gap-1.5")}>
+        {slots.map((s) => (
+          <span key={s.key}>{s.node}</span>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        className ?? "mt-4 flex w-full max-w-full min-w-0 gap-1.5 sm:gap-2",
+      )}
+    >
+      {slots.map((s) => (
+        <div key={s.key} className="min-w-0 flex-1 basis-0">
+          {s.node}
+        </div>
+      ))}
     </div>
   );
 }

@@ -34,10 +34,10 @@ const SIZE_CLASS: Record<
     mark: "h-3.5",
   },
   lg: {
-    chip: "gap-1.5 px-2.5 py-1.5",
-    icon: "h-5 w-5",
-    text: "text-sm font-semibold tabular-nums",
-    mark: "h-5",
+    chip: "h-9 gap-1 px-1.5 sm:gap-1.5 sm:px-2.5",
+    icon: "h-4 w-4 sm:h-5 sm:w-5",
+    text: "text-[11px] font-semibold tabular-nums sm:text-sm",
+    mark: "h-4 max-w-[3.5rem] sm:h-5 sm:max-w-[4.25rem]",
   },
 };
 
@@ -92,7 +92,10 @@ function Chip({
     <span
       title={title}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-md font-medium",
+        "inline-flex items-center rounded-md font-medium",
+        // Default: don't shrink in tight list rows. Detail uniform chips
+        // pass `w-full min-w-0` to override and share space evenly.
+        "shrink-0",
         onPoster
           ? "bg-black/65 text-white shadow-sm ring-1 ring-white/10 backdrop-blur-[1px]"
           : "ring-1 ring-inset backdrop-blur-[2px]",
@@ -412,7 +415,7 @@ export function DoubanBadge({
       rel="noopener noreferrer"
       title={`在豆瓣搜索「${title}」`}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-md font-medium transition",
+        "inline-flex items-center rounded-md font-medium transition shrink-0",
         onPoster
           ? "bg-black/65 text-white shadow-sm ring-1 ring-white/10 hover:bg-black/80"
           : "bg-green-500/15 ring-1 ring-inset ring-green-500/30 text-green-800 hover:bg-green-500/25 dark:text-green-200",
