@@ -46,6 +46,9 @@ export function SignInForm({
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
+  // Inline banner — toast alone used to be a silent no-op when Toaster
+  // didn't wrap the page tree.
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Detect "unverified" via preflight so we can show the resend button.
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -97,14 +100,27 @@ export function SignInForm({
   const anyOauth = providers.github || providers.google || providers.oidc;
   const defaultTab = anyOauth ? tab : "email";
 
+  function showError(message: string) {
+    setFormError(message);
+    toast.push({ title: message, variant: "danger" });
+  }
+
   async function onEmailSignIn(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
     setLoading(true);
-    const res = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
+    let res: { ok?: boolean; error?: string | null } | undefined;
+    try {
+      res = await signIn("credentials", {
+        email,
+        password,
+        redirect: false,
+      });
+    } catch {
+      setLoading(false);
+      showError(t("signInFailed"));
+      return;
+    }
     setLoading(false);
     if (res?.ok) {
       // Land on Home → All (not /movies or a remembered type tab).
@@ -114,6 +130,7 @@ export function SignInForm({
       return;
     }
     // Re-run preflight to decide which message to show.
+    // Auth.js collapses all credential failures to CredentialsSignin.
     try {
       const check = await fetch("/api/auth/check-email", {
         method: "POST",
@@ -126,28 +143,29 @@ export function SignInForm({
         emailVerified: boolean;
       };
       if (!data.exists || !data.hasPassword) {
-        toast.push({ title: t("invalidCredentials"), variant: "danger" });
+        showError(t("invalidCredentials"));
         return;
       }
       if (!data.emailVerified) {
-        toast.push({ title: t("emailNotVerified"), variant: "danger" });
+        showError(t("emailNotVerified"));
         setNeedsVerification(true);
         return;
       }
-      toast.push({ title: t("invalidCredentials"), variant: "danger" });
+      showError(t("invalidCredentials"));
     } catch {
-      toast.push({ title: t("invalidCredentials"), variant: "danger" });
+      showError(t("invalidCredentials"));
     }
   }
 
   async function onEmailSignUp(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
     if (password !== confirmPassword) {
-      toast.push({ title: t("passwordMismatch"), variant: "danger" });
+      showError(t("passwordMismatch"));
       return;
     }
     if (password.length < 8) {
-      toast.push({ title: t("passwordTooShort"), variant: "danger" });
+      showError(t("passwordTooShort"));
       return;
     }
     setLoading(true);
@@ -164,14 +182,14 @@ export function SignInForm({
     setLoading(false);
     if (!data.ok) {
       if (data.error === "email_taken") {
-        toast.push({ title: t("invalidCredentials"), variant: "danger" });
+        showError(t("emailTaken"));
         return;
       }
       if (data.error === "signup_disabled") {
-        toast.push({ title: t("signIn"), variant: "danger" });
+        showError(t("signupDisabled"));
         return;
       }
-      toast.push({ title: t("emailNotVerified"), variant: "danger" });
+      showError(t("signUpFailed"));
       return;
     }
     const qs = new URLSearchParams({ email });
@@ -182,6 +200,7 @@ export function SignInForm({
   async function onResend() {
     if (!email) return;
     setResendLoading(true);
+    setFormError(null);
     const res = await fetch("/api/auth/resend-verification", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -194,7 +213,7 @@ export function SignInForm({
       if (data.previewUrl) qs.set("preview", data.previewUrl);
       router.push(`/check-email?${qs.toString()}`);
     } else {
-      toast.push({ title: t("invalidCredentials"), variant: "danger" });
+      showError(t("signInFailed"));
     }
   }
 
@@ -266,6 +285,14 @@ export function SignInForm({
                     minLength={1}
                   />
                 </Field>
+                {formError && (
+                  <p
+                    role="alert"
+                    className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+                  >
+                    {formError}
+                  </p>
+                )}
                 {needsVerification && (
                   <button
                     type="button"
@@ -324,6 +351,14 @@ export function SignInForm({
                     minLength={8}
                   />
                 </Field>
+                {formError && (
+                  <p
+                    role="alert"
+                    className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+                  >
+                    {formError}
+                  </p>
+                )}
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? "…" : t("signUp")}
                 </Button>
