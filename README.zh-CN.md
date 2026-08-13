@@ -64,27 +64,37 @@ npm run dev
 
 生产路径是 **Compose = Postgres + 应用（+ 可选 worker）**。完整步骤见 **[DEPLOY.zh-CN.md](./DEPLOY.zh-CN.md)**（英文：[DEPLOY.md](./DEPLOY.md)）。
 
+预构建镜像（linux/arm64）：[`jessejiaclick1001/jrakt:1.0`](https://hub.docker.com/r/jessejiaclick1001/jrakt)。Compose 默认使用该 tag，也支持从源码 `--build`。
+
 ```bash
 cp .env.example .env
 # 至少设置：
 #   AUTH_SECRET=$(openssl rand -base64 32)
-#   AUTH_URL=https://jrakt.example.com   # 或 http://localhost:3000
+#   AUTH_URL=http://localhost:3000          # 必须与浏览器访问的地址一致
+#   AUTH_TRUST_HOST=true                    # Docker / 反代场景建议开启
 #   TMDB_API_KEY=...
-#   CRON_SECRET=$(openssl rand -base64 32)   # 启用 cron profile 时必填
-#   DEPLOYMENT_TARGET=self-hosted            # 启用 Jellyfin / Netflix 界面与 worker
+#   CRON_SECRET=$(openssl rand -base64 32)  # 启用 cron profile 时必填
+#   DEPLOYMENT_TARGET=self-hosted           # 启用 Jellyfin / Netflix 界面与 worker
+# 可选：OMDB_API_KEY、IGDB_CLIENT_ID / IGDB_CLIENT_SECRET
 
-# 核心栈 + 夜间 cron（完成度 / 播出缓存 / 提醒）
-docker compose --profile cron up --build -d
+# 拉取预构建镜像（或去掉 --pull，改用 --build 本地构建）
+docker compose --profile cron pull
+docker compose --profile cron up -d
+
+# 从源码构建：
+# docker compose --profile cron up --build -d
 ```
 
-应用监听 **http://localhost:3000**（按需用反向代理映射/发布）。
+应用监听 **http://localhost:3000**（若端口被占用，改 `docker-compose.yml` 的宿主机端口）。首次访问 `/sign-in` 注册账号。
+
+`.env` 里的 `DATABASE_URL` 可以继续留着 SQLite 路径给本地 `npm run dev` 用——Compose **会在容器内覆盖为 Postgres**。启用 cron profile 时，不要把 `CRON_BASE_URL` 指到 `localhost`；Compose 内默认 `http://app:3000` 才是对的。
 
 常用 profile（详见 DEPLOY）：
 
 | Profile | Worker | 用途 |
 | --- | --- | --- |
 | `cron` | `worker/cron-runner.ts` | 夜间完成度、日历与 IMDb metadata 回填任务 |
-| `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | 轮询 Jellyfin 会话 / 继续观看 |
+| `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | 轮询 Jellyfin 会话 / 继续观看（需在 设置 → Jellyfin 添加服务器） |
 | `netflix` | `worker/netflix-sync.ts` | 无头浏览器导入 Netflix 历史 |
 | `periodic-sync` | `worker/periodic-sync.ts` | Simkl / MAL 定期重导 |
 

@@ -42,15 +42,20 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/package-lock.json ./package-lock.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Workers (`cron` / `jellyfin-sync` / …) import from `src/` via relative and
+# `@/` paths — standalone tracing alone does not include enough of the tree.
+COPY --from=builder --chown=nextjs:nodejs /app/src ./src
 COPY --from=builder /app/worker ./worker
 COPY docker/entrypoint.sh /entrypoint.sh
 # Image ships for Postgres; local sqlite schema is rewritten once at build.
 RUN sed -i 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma \
   && chmod +x /entrypoint.sh \
   && chown -R nextjs:nodejs /app/prisma \
-  && chown -R nextjs:nodejs /app/worker
+  && chown -R nextjs:nodejs /app/worker \
+  && chown -R nextjs:nodejs /app/src
 
 # Download Playwright's chromium browser once at build time. Skippable via
 # build arg `PLAYWRIGHT_SKIP_BROWSERS=1` if you're not using the netflix-sync

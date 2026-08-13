@@ -27,12 +27,13 @@ The Docker image always runs against **PostgreSQL**. The entrypoint rewrites the
 cp .env.example .env
 ```
 
-Edit `.env` (Compose reads these via `${VAR}` interpolation):
+Edit `.env` (Compose reads these via `${VAR}` interpolation and `env_file:`):
 
 ```bash
 # Required
-AUTH_SECRET=$(openssl rand -base64 32)   # paste the output; never ship the compose default
-AUTH_URL=https://jrakt.example.com       # or http://localhost:3000 for a LAN smoke test
+AUTH_SECRET=$(openssl rand -base64 32)   # paste the output; never ship the Compose default
+AUTH_URL=http://localhost:3000           # must match the URL you open (use https://… behind TLS)
+AUTH_TRUST_HOST=true                     # recommended under Docker / reverse proxies
 TMDB_API_KEY=your_tmdb_v3_key
 
 # Strongly recommended with --profile cron
@@ -42,17 +43,30 @@ CRON_SECRET=$(openssl rand -base64 32)
 DEPLOYMENT_TARGET=self-hosted
 
 # Optional
+OMDB_API_KEY=                  # IMDb / Rotten Tomatoes pills
 IGDB_CLIENT_ID=
 IGDB_CLIENT_SECRET=
 SENTRY_DSN=
 ```
 
-`DATABASE_URL` for the containers is set inside `docker-compose.yml`  
-(`postgresql://jrakt:jrakt@db:5432/jrakt`). Change the Postgres password there before exposing the DB port publicly.
+`DATABASE_URL` for the containers is set inside `docker-compose.yml`
+(`postgresql://jrakt:jrakt@db:5432/jrakt`) and **overrides** any SQLite
+path left in `.env` for local development. Change the Postgres password in
+Compose before exposing the DB port publicly.
+
+Prebuilt image: `jessejiaclick1001/jrakt:1.0` (currently **linux/arm64**).
+Compose references that tag; `docker compose build` still works from source.
 
 ### 1.2 Bring the stack up
 
 **Recommended v1.0 baseline** (web + Postgres + nightly cron):
+
+```bash
+docker compose --profile cron pull
+docker compose --profile cron up -d
+```
+
+Build from source instead of pulling:
 
 ```bash
 docker compose --profile cron up --build -d
@@ -61,17 +75,19 @@ docker compose --profile cron up --build -d
 Core only (no workers):
 
 ```bash
-docker compose up --build -d
+docker compose up -d
 ```
 
-Open `AUTH_URL` (default http://localhost:3000). Create an account on first visit.
+Open `AUTH_URL` (default http://localhost:3000) and create an account at `/sign-in`.
+If host port 3000 is already taken, change the published port in `docker-compose.yml`
+(for example `"3100:3000"`) and set `AUTH_URL` to match.
 
 ### 1.3 Optional worker profiles
 
 | Profile | Command shape | Needs | Docs |
 | --- | --- | --- | --- |
-| `cron` | `worker/cron-runner.ts` | `CRON_SECRET` (same on `app` + `cron`), `CRON_BASE_URL` defaults to `http://app:3000` | hits `/api/cron/completion`, `refresh-airing`, `calendar-reminders`, `backfill-imdb` |
-| `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`, Jellyfin connection in Settings | [docs/jellyfin-sync.md](./docs/jellyfin-sync.md) |
+| `cron` | `worker/cron-runner.ts` | `CRON_SECRET` (same on `app` + `cron`), `CRON_BASE_URL` defaults to `http://app:3000` (do **not** use `localhost` inside Compose) | hits `/api/cron/completion`, `refresh-airing`, `calendar-reminders`, `backfill-imdb` |
+| `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`, then **Settings → Jellyfin** to add a connection (env URL/API key alone is not enough) | [docs/jellyfin-sync.md](./docs/jellyfin-sync.md) |
 | `netflix` | `worker/netflix-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`, Playwright chromium in image | [docs/netflix-sync.md](./docs/netflix-sync.md) |
 | `periodic-sync` | `worker/periodic-sync.ts` | provider tokens / client ids | [docs/periodic-sync.md](./docs/periodic-sync.md) |
 
@@ -139,18 +155,24 @@ Per-user JSON export: Settings → Data → Export.
 | Symptom | Likely cause |
 | --- | --- |
 | App loops / Auth errors | `AUTH_SECRET` still the Compose default, or `AUTH_URL` ≠ browser origin |
+| Sign-in redirect / CSRF behind proxy | Set `AUTH_TRUST_HOST=true` and make `AUTH_URL` the public HTTPS origin |
 | Cron returns 401 / 503 | `CRON_SECRET` empty or mismatched between `app` and `cron` |
-| Cron cannot reach app | Inside Compose use `CRON_BASE_URL=http://app:3000` (default) |
+| Cron cannot reach app | Inside Compose use `CRON_BASE_URL=http://app:3000` (default). Host `.env` values like `http://127.0.0.1:3100` break the worker |
+| Worker container keeps starting Next.js | Image entrypoint must forward CMD — rebuild/pull ≥ `1.0` image that includes the fixed `docker/entrypoint.sh` |
+| Jellyfin worker idle (“no enabled connections”) | Add the server under **Settings → Jellyfin** after enabling `DEPLOYMENT_TARGET=self-hosted` |
 | Jellyfin / Netflix settings missing | Set `DEPLOYMENT_TARGET=self-hosted` on **app** (and the worker) |
 | Games search empty | Set `IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET` on **app** |
+| IMDb / RT pills missing | Set `OMDB_API_KEY` on **app** |
+| Port 3000 / 5432 already allocated | Change the published host ports in Compose; keep container ports `3000` / `5432` |
 | `prisma db push` fails on boot | Postgres not healthy yet — check `docker compose ps` / `db` healthcheck |
 | Image build huge / slow | Pass `PLAYWRIGHT_SKIP_BROWSERS=1` if Netflix profile unused |
+| Hub image won’t run on amd64 | Current published tags are **arm64**; build locally with `docker compose build` on amd64 hosts |
 
-How the container starts (`docker/entrypoint.sh`):
+How the **app** container starts (`docker/entrypoint.sh`):
 
 1. `npx prisma generate`
-2. `npx prisma db push --skip-generate` (schema → Postgres)
-3. `node server.js` (Next standalone)
+2. If a command was passed (workers) → `exec` that command
+3. Else `npx prisma db push --skip-generate` then `node server.js` (Next standalone)
 
 ---
 

@@ -8,6 +8,7 @@ services:
       POSTGRES_DB: jrakt
     volumes:
       - jrakt_pg:/var/lib/postgresql/data
+    # Bound for local admin / pg_dump. Remove this mapping on a public host.
     ports:
       - "5432:5432"
     healthcheck:
@@ -17,6 +18,7 @@ services:
       retries: 10
 
   app:
+    image: jessejiaclick1001/jrakt:1.0
     build: .
     restart: unless-stopped
     depends_on:
@@ -24,11 +26,18 @@ services:
         condition: service_healthy
     ports:
       - "3000:3000"
+    env_file:
+      - .env
     environment:
+      # Always use Compose Postgres — do not inherit a host SQLite DATABASE_URL.
       DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
       AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-true}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
       CRON_SECRET: ${CRON_SECRET:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-${SENTRY_DSN:-}}
@@ -37,9 +46,13 @@ services:
   # Self-hosted-only: polls Jellyfin sessions / Continue Watching.
   # Opt-in via `docker compose --profile jellyfin up -d`
   # (alias: --profile jellyfin-sync). See docs/jellyfin-sync.md.
+  # Connections are configured in Settings → Jellyfin (not via env alone).
   jellyfin-sync:
+    image: jessejiaclick1001/jrakt:1.0
     build: .
     command: ["npx", "tsx", "worker/jellyfin-sync.ts"]
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
       TMDB_API_KEY: ${TMDB_API_KEY:-}
@@ -56,8 +69,11 @@ services:
   # Opt-in via `docker compose --profile netflix up -d`. Requires Playwright
   # browsers; see docs/netflix-sync.md for setup.
   netflix-sync:
+    image: jessejiaclick1001/jrakt:1.0
     build: .
     command: ["npx", "tsx", "worker/netflix-sync.ts"]
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
       TMDB_API_KEY: ${TMDB_API_KEY:-}
@@ -75,8 +91,11 @@ services:
   # docs/periodic-sync.md. Usage:
   #   docker compose --profile periodic-sync up -d
   periodic-sync:
+    image: jessejiaclick1001/jrakt:1.0
     build: .
     command: ["npx", "tsx", "worker/periodic-sync.ts"]
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
       TMDB_API_KEY: ${TMDB_API_KEY:-}
@@ -90,17 +109,21 @@ services:
     profiles: ["periodic-sync"]
 
   # Opt-in: nightly scheduled jobs (completion backfill, airing cache,
-  # calendar reminders). The worker POSTs to the matching /api/cron/* routes
+  # calendar reminders, imdb metadata). The worker POSTs to /api/cron/*
   # on the `app` service with the CRON_SECRET bearer. Usage:
   #   docker compose --profile cron up -d
   cron:
+    image: jessejiaclick1001/jrakt:1.0
     build: .
     command: ["npx", "tsx", "worker/cron-runner.ts"]
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://jrakt:jrakt@db:5432/jrakt?schema=public
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
       CRON_SECRET: ${CRON_SECRET:-}
+      # Inside the Compose network — do NOT point this at localhost / host ports.
       CRON_BASE_URL: ${CRON_BASE_URL:-http://app:3000}
       CRON_INTERVAL_MS: ${CRON_INTERVAL_MS:-86400000}
     depends_on:

@@ -62,27 +62,37 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Production path is **Compose = Postgres + app (+ optional workers)**. Full walkthrough: **[DEPLOY.md](./DEPLOY.md)** ([中文](./DEPLOY.zh-CN.md)).
 
+Prebuilt image (linux/arm64): [`jessejiaclick1001/jrakt:1.0`](https://hub.docker.com/r/jessejiaclick1001/jrakt). Compose uses that tag by default and still supports `docker compose build` from source.
+
 ```bash
 cp .env.example .env
 # Set at least:
 #   AUTH_SECRET=$(openssl rand -base64 32)
-#   AUTH_URL=https://jrakt.example.com   # or http://localhost:3000
+#   AUTH_URL=http://localhost:3000          # must match the URL you open in the browser
+#   AUTH_TRUST_HOST=true                    # recommended behind Docker / reverse proxy
 #   TMDB_API_KEY=...
-#   CRON_SECRET=$(openssl rand -base64 32)   # required if you enable the cron profile
-#   DEPLOYMENT_TARGET=self-hosted            # enables Jellyfin / Netflix UI + workers
+#   CRON_SECRET=$(openssl rand -base64 32)  # required if you enable the cron profile
+#   DEPLOYMENT_TARGET=self-hosted           # enables Jellyfin / Netflix UI + workers
+# Optional: OMDB_API_KEY, IGDB_CLIENT_ID / IGDB_CLIENT_SECRET
 
-# Core stack + nightly cron (completion / airing / reminders)
-docker compose --profile cron up --build -d
+# Pull prebuilt image (or omit --pull to build locally with --build)
+docker compose --profile cron pull
+docker compose --profile cron up -d
+
+# From source instead:
+# docker compose --profile cron up --build -d
 ```
 
-App listens on **http://localhost:3000** (map/publish as needed behind a reverse proxy).
+App listens on **http://localhost:3000** (change the host port in `docker-compose.yml` if 3000 is taken). Create an account on first visit at `/sign-in`.
+
+`DATABASE_URL` in `.env` can stay as the SQLite path for local `npm run dev` — Compose **overrides** it to Postgres inside containers. Do not point `CRON_BASE_URL` at `localhost` when using the cron profile; the default `http://app:3000` is correct inside Compose.
 
 Useful profiles (see DEPLOY.md):
 
 | Profile | Worker | Purpose |
 | --- | --- | --- |
 | `cron` | `worker/cron-runner.ts` | Nightly completion + calendar + imdb-metadata jobs |
-| `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | Poll Jellyfin sessions / resume |
+| `jellyfin` (alias `jellyfin-sync`) | `worker/jellyfin-sync.ts` | Poll Jellyfin sessions / resume (add the server in Settings → Jellyfin) |
 | `netflix` | `worker/netflix-sync.ts` | Headless Netflix history import |
 | `periodic-sync` | `worker/periodic-sync.ts` | Simkl / MAL re-import |
 

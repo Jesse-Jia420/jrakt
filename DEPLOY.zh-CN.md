@@ -27,12 +27,13 @@ Docker 镜像始终连 **PostgreSQL**。入口脚本会改写 Prisma provider，
 cp .env.example .env
 ```
 
-编辑 `.env`（Compose 通过 `${VAR}` 注入）：
+编辑 `.env`（Compose 通过 `${VAR}` 与 `env_file:` 注入）：
 
 ```bash
 # 必填
 AUTH_SECRET=$(openssl rand -base64 32)   # 粘贴输出；切勿使用 compose 默认值上线
-AUTH_URL=https://jrakt.example.com       # 局域网冒烟可用 http://localhost:3000
+AUTH_URL=http://localhost:3000           # 必须与浏览器访问地址一致（HTTPS 反代则用 https://…）
+AUTH_TRUST_HOST=true                     # Docker / 反代场景建议开启
 TMDB_API_KEY=your_tmdb_v3_key
 
 # 使用 --profile cron 时强烈建议设置
@@ -42,17 +43,29 @@ CRON_SECRET=$(openssl rand -base64 32)
 DEPLOYMENT_TARGET=self-hosted
 
 # 可选
+OMDB_API_KEY=                  # IMDb / 烂番茄评分胶囊
 IGDB_CLIENT_ID=
 IGDB_CLIENT_SECRET=
 SENTRY_DSN=
 ```
 
-容器内的 `DATABASE_URL` 写在 `docker-compose.yml` 里  
-（`postgresql://jrakt:jrakt@db:5432/jrakt`）。若对外暴露数据库端口，请先改 Postgres 密码。
+容器内的 `DATABASE_URL` 写在 `docker-compose.yml` 里
+（`postgresql://jrakt:jrakt@db:5432/jrakt`），会**覆盖** `.env` 里留给本地开发的 SQLite 路径。
+若对外暴露数据库端口，请先改 Postgres 密码。
+
+预构建镜像：`jessejiaclick1001/jrakt:1.0`（当前为 **linux/arm64**）。
+Compose 默认引用该 tag；也可用 `docker compose build` 从源码构建。
 
 ### 1.2 启动栈
 
 **v1.0 推荐基线**（web + Postgres + 夜间 cron）：
+
+```bash
+docker compose --profile cron pull
+docker compose --profile cron up -d
+```
+
+从源码构建：
 
 ```bash
 docker compose --profile cron up --build -d
@@ -61,17 +74,18 @@ docker compose --profile cron up --build -d
 仅核心（无 worker）：
 
 ```bash
-docker compose up --build -d
+docker compose up -d
 ```
 
-打开 `AUTH_URL`（默认 http://localhost:3000）。首次访问时创建账户。
+打开 `AUTH_URL`（默认 http://localhost:3000），在 `/sign-in` 注册账号。
+若宿主机 3000 已被占用，改 `docker-compose.yml` 的发布端口（例如 `"3100:3000"`），并同步改 `AUTH_URL`。
 
 ### 1.3 可选 worker profile
 
 | Profile | 命令形态 | 需要 | 文档 |
 | --- | --- | --- | --- |
-| `cron` | `worker/cron-runner.ts` | `CRON_SECRET`（`app` 与 `cron` 一致），`CRON_BASE_URL` 默认为 `http://app:3000` | 调用 `/api/cron/completion`、`refresh-airing`、`calendar-reminders`、`backfill-imdb` |
-| `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`，在设置里配置 Jellyfin | [docs/jellyfin-sync.md](./docs/jellyfin-sync.md) |
+| `cron` | `worker/cron-runner.ts` | `CRON_SECRET`（`app` 与 `cron` 一致），`CRON_BASE_URL` 默认为 `http://app:3000`（Compose 内**不要**用 `localhost`） | 调用 `/api/cron/completion`、`refresh-airing`、`calendar-reminders`、`backfill-imdb` |
+| `jellyfin`（别名 `jellyfin-sync`） | `worker/jellyfin-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`，再在 **设置 → Jellyfin** 添加连接（仅写环境变量不够） | [docs/jellyfin-sync.md](./docs/jellyfin-sync.md) |
 | `netflix` | `worker/netflix-sync.ts` | `DEPLOYMENT_TARGET=self-hosted`，镜像含 Playwright Chromium | [docs/netflix-sync.md](./docs/netflix-sync.md) |
 | `periodic-sync` | `worker/periodic-sync.ts` | 各平台 token / client id | [docs/periodic-sync.md](./docs/periodic-sync.md) |
 
@@ -139,18 +153,24 @@ docker compose exec -T db pg_dump -U jrakt jrakt > jrakt-$(date +%F).sql
 | 现象 | 可能原因 |
 | --- | --- |
 | 应用循环 / Auth 报错 | `AUTH_SECRET` 仍是 Compose 默认值，或 `AUTH_URL` ≠ 浏览器访问源 |
+| 反代下登录跳转 / CSRF | 设 `AUTH_TRUST_HOST=true`，且 `AUTH_URL` 为公网 HTTPS 源 |
 | Cron 返回 401 / 503 | `CRON_SECRET` 为空，或 `app` 与 `cron` 不一致 |
-| Cron 连不上 app | Compose 内用 `CRON_BASE_URL=http://app:3000`（默认） |
+| Cron 连不上 app | Compose 内用 `CRON_BASE_URL=http://app:3000`（默认）。`.env` 里写成 `http://127.0.0.1:3100` 会坏 |
+| Worker 容器一直在启 Next | 入口脚本必须转发 CMD — 请拉取/重建包含修复后 `docker/entrypoint.sh` 的镜像 |
+| Jellyfin worker 空转（no enabled connections） | 开启 `DEPLOYMENT_TARGET=self-hosted` 后，到 **设置 → Jellyfin** 添加服务器 |
 | 缺少 Jellyfin / Netflix 设置项 | 在 **app**（以及对应 worker）上设 `DEPLOYMENT_TARGET=self-hosted` |
 | 游戏搜索为空 | 在 **app** 上设 `IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET` |
+| 无 IMDb / RT 评分胶囊 | 在 **app** 上设 `OMDB_API_KEY` |
+| 3000 / 5432 端口被占用 | 改 Compose 宿主机发布端口；容器内仍用 `3000` / `5432` |
 | 启动时 `prisma db push` 失败 | Postgres 尚未健康 — 查 `docker compose ps` / `db` healthcheck |
 | 镜像构建巨大 / 很慢 | 不用 Netflix 时传 `PLAYWRIGHT_SKIP_BROWSERS=1` |
+| Hub 镜像在 amd64 上无法运行 | 当前发布 tag 为 **arm64**；amd64 主机请 `docker compose build` 本地构建 |
 
-容器启动流程（`docker/entrypoint.sh`）：
+**app** 容器启动流程（`docker/entrypoint.sh`）：
 
 1. `npx prisma generate`
-2. `npx prisma db push --skip-generate`（schema → Postgres）
-3. `node server.js`（Next standalone）
+2. 若传入了命令（worker）→ `exec` 该命令
+3. 否则 `npx prisma db push --skip-generate`，再 `node server.js`（Next standalone）
 
 ---
 
