@@ -200,32 +200,45 @@ export function SignInForm({
       return;
     }
     setLoading(true);
-    const res = await fetch("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, email, password }),
-    });
-    const data = (await res.json()) as {
-      ok: boolean;
-      error?: string;
-      previewUrl?: string;
-    };
-    setLoading(false);
-    if (!data.ok) {
-      if (data.error === "email_taken") {
-        showError(t("emailTaken"));
+    try {
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        previewUrl?: string;
+      } | null;
+      if (!data?.ok) {
+        if (data?.error === "email_taken") {
+          showError(t("emailTaken"));
+          return;
+        }
+        if (data?.error === "signup_disabled") {
+          showError(t("signupDisabled"));
+          return;
+        }
+        if (data?.error === "email_send_failed") {
+          showError(t("emailSendFailed"));
+          return;
+        }
+        if (data?.error === "invalid_input") {
+          showError(t("invalidInput"));
+          return;
+        }
+        showError(t("tryAgainLater"));
         return;
       }
-      if (data.error === "signup_disabled") {
-        showError(t("signupDisabled"));
-        return;
-      }
-      showError(t("signUpFailed"));
-      return;
+      const qs = new URLSearchParams({ email });
+      if (data.previewUrl) qs.set("preview", data.previewUrl);
+      router.push(`/check-email?${qs.toString()}`);
+    } catch {
+      showError(t("tryAgainLater"));
+    } finally {
+      setLoading(false);
     }
-    const qs = new URLSearchParams({ email });
-    if (data.previewUrl) qs.set("preview", data.previewUrl);
-    router.push(`/check-email?${qs.toString()}`);
   }
 
   async function onResend() {

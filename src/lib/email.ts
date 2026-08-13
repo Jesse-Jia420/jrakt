@@ -27,9 +27,13 @@ function getTransport(): Transporter | null {
   const secure = useSsl || (!useStartTls && port === 465);
 
   // Accept either SMTP_USER/SMTP_PASS (classic) or SMTP_USERNAME/SMTP_PASSWORD
-  // (matches the Aliyun DirectMail .env convention).
-  const user = process.env.SMTP_USER ?? process.env.SMTP_USERNAME;
-  const pass = process.env.SMTP_PASS ?? process.env.SMTP_PASSWORD;
+  // (matches the Aliyun DirectMail .env convention). Treat empty strings as
+  // unset — Compose often injects SMTP_USER="" which must not block the
+  // USERNAME/PASSWORD fallback (`??` does not fall through on "").
+  const user =
+    (process.env.SMTP_USER || process.env.SMTP_USERNAME || "").trim() || undefined;
+  const pass =
+    (process.env.SMTP_PASS || process.env.SMTP_PASSWORD || "").trim() || undefined;
 
   cachedTransport = nodemailer.createTransport({
     host,
@@ -37,6 +41,9 @@ function getTransport(): Transporter | null {
     secure,
     requireTLS: useStartTls || undefined,
     auth: user && pass ? { user, pass } : undefined,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 20_000,
   });
   return cachedTransport;
 }
@@ -115,7 +122,9 @@ export async function sendVerificationEmail(opts: {
     });
     return { ok: true };
   } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    const reason = e instanceof Error ? e.message : String(e);
+    console.error(`[email] sendVerificationEmail failed for ${opts.to}: ${reason}`);
+    return { ok: false, reason };
   }
 }
 

@@ -185,6 +185,8 @@ const zh = {
     tryAgainLater: "请稍后重试",
     emailTaken: "该邮箱已注册，请直接登录",
     signupDisabled: "当前已关闭邮箱注册",
+    emailSendFailed: "验证邮件发送失败，请稍后重试或联系管理员",
+    invalidInput: "请检查姓名、邮箱和密码是否填写正确",
     resendVerification: "重新发送验证邮件",
     verificationSent: "验证邮件已发送",
     checkYourEmail: "验证链接已发送至 {email}，请在 24 小时内点击完成验证。",

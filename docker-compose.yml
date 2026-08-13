@@ -46,8 +46,8 @@ services:
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
+      # Prefer USERNAME/PASSWORD from .env. Do not inject empty SMTP_USER/PASS —
+      # empty strings break nodemailer auth fallback in src/lib/email.ts.
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USE_SSL: ${SMTP_USE_SSL:-}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-}
