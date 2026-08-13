@@ -4,13 +4,13 @@ import { Play, Tv } from "lucide-react";
 import { tmdb, type TmdbWatchProvider, type TmdbVideo } from "@/lib/tmdb";
 import { tmdbImage } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
-import { findJellyfinItemByTmdb } from "@/lib/jellyfin/client";
+import { resolveJellyfinWatchTarget } from "@/lib/jellyfin/library-index";
 
 /**
  * Unified "Where to watch" block for movie / TV detail pages.
  *
  * Combines three sources into one section:
- *   1. Local          — Jellyfin in-library hit (one big "▶" button).
+ *   1. Local          — Jellyfin/Emby in-library hit (index first, live fallback).
  *   2. Streaming      — TMDB /watch/providers per country (Netflix,
  *                       Disney+, Prime, etc.), bucketed into
  *                       stream / rent / buy.
@@ -29,24 +29,25 @@ export async function WatchProviders({
   mediaType,
   country,
   title,
-  jellyfin,
+  userId,
 }: {
   tmdbId: number;
   mediaType: "movie" | "tv";
   country: string;
   title: string;
-  jellyfin: { serverUrl: string; apiKey: string } | null;
+  /** When set, resolve local library presence via index + live fallback. */
+  userId?: string | null;
 }) {
   const t = await getTranslations("watchNow");
 
   // Three concurrent fetches. Each is fail-silent — losing one
   // shouldn't disable the other two.
-  const [providersResult, videosResult, jellyfinHitResult] = await Promise.allSettled([
+  const [providersResult, videosResult, jellyfinResult] = await Promise.allSettled([
     tmdb.watchProviders(mediaType, tmdbId),
     tmdb.videos(mediaType, tmdbId),
-    jellyfin
-      ? findJellyfinItemByTmdb(jellyfin.serverUrl, jellyfin.apiKey, tmdbId, mediaType)
-      : Promise.resolve(null),
+    userId
+      ? resolveJellyfinWatchTarget(userId, tmdbId, mediaType)
+      : Promise.resolve({ configured: false, hit: null }),
   ]);
 
   const providers =
@@ -55,8 +56,11 @@ export async function WatchProviders({
     videosResult.status === "fulfilled"
       ? videosResult.value?.results ?? []
       : [];
-  const jellyfinHit =
-    jellyfinHitResult.status === "fulfilled" ? jellyfinHitResult.value : null;
+  const jellyfin =
+    jellyfinResult.status === "fulfilled"
+      ? jellyfinResult.value
+      : { configured: false, hit: null };
+  const jellyfinHit = jellyfin.hit;
 
   const trailer = pickTrailer(videos);
   const region = providers?.results?.[country] ?? providers?.results?.["US"] ?? null;
@@ -71,7 +75,7 @@ export async function WatchProviders({
       (region.rent?.length ?? 0) +
       (region.buy?.length ?? 0)) > 0;
   const hasTrailer = !!trailer;
-  const hasAnyData = hasJellyfin || hasStreaming || hasTrailer;
+  const hasAnyData = hasJellyfin || hasStreaming || hasTrailer || jellyfin.configured;
 
   if (!hasAnyData) {
     // Mirror the legacy WatchProviders "unavailable" path so the
@@ -89,10 +93,9 @@ export async function WatchProviders({
   // Bilibili search-by-title is always shown (PRD). The user
   // always gets a fallback trailer source.
   const bilibiliSearch = `https://search.bilibili.com/all?keyword=${encodeURIComponent(`《${title}》预告片`)}`;
-  const jellyfinUrl =
-    jellyfinHit && jellyfin
-      ? `${jellyfin.serverUrl.replace(/\/+$/, "")}/web/index.html#!/details?id=${encodeURIComponent(jellyfinHit.id)}`
-      : null;
+  const jellyfinUrl = jellyfinHit
+    ? `${jellyfinHit.serverUrl.replace(/\/+$/, "")}/web/index.html#!/details?id=${encodeURIComponent(jellyfinHit.id)}`
+    : null;
 
   return (
     <section className="space-y-5">
@@ -121,7 +124,7 @@ export async function WatchProviders({
           </Link>
         </Subsection>
       )}
-      {!hasJellyfin && jellyfin && (
+      {!hasJellyfin && jellyfin.configured && (
         <Subsection label={t("sectionLocal")}>
           <p className="text-xs text-muted-foreground">{t("noLocal")}</p>
         </Subsection>

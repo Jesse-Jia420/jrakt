@@ -74,10 +74,6 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
           prisma.mediaItemNote.findUnique({
             where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
           }),
-          prisma.jellyfinConnection.findFirst({
-            where: { userId, enabled: true },
-            select: { serverUrl: true, apiKey: true },
-          }),
         ])
       : Promise.resolve(null),
     imdbId
@@ -105,19 +101,15 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
   let seasons: SeasonRow[] = [];
   let upNext: { seasonNumber: number; episodeNumber: number } | null = null;
   let watchCountry = "US";
-  let jellyfinCredentials: { serverUrl: string; apiKey: string } | null = null;
 
   if (userBundle) {
-    const [inDefault, rate, rev, progress, user, mediaNote, jellyfinConn] = userBundle;
+    const [inDefault, rate, rev, progress, user, mediaNote] = userBundle;
     inWatchlist = inDefault;
     watched = progress.length > 0;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
-    jellyfinCredentials = jellyfinConn
-      ? { serverUrl: jellyfinConn.serverUrl, apiKey: jellyfinConn.apiKey }
-      : null;
 
     // Build per-season rollups from TMDB season metadata + local progress.
     const tmdbSeasons = (detail as unknown as { seasons?: { id: number; season_number: number; name: string; episode_count: number }[] }).seasons ?? [];
@@ -282,7 +274,7 @@ export default async function ShowDetailPage({ params }: { params: { id: string 
         mediaType="tv"
         country={watchCountry}
         title={detail.name ?? detail.original_name ?? ""}
-        jellyfin={jellyfinCredentials}
+        userId={userId}
       />
 
       {session?.user?.id && (

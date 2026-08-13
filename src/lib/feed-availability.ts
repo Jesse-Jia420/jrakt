@@ -125,15 +125,18 @@ export async function getAnticipatedAvailability(
   async function lookupJellyfin(tmdbId: number, kind: "movie" | "tv") {
     if (!jellyfinConn) return false;
     if (jellyfinIndexed.has(`${kind}:${tmdbId}`)) return true;
-    // Index miss: live lookup so badges still work before the first sync /
-    // ItemAdded webhook has populated the table.
-    const hit = await findJellyfinItemByTmdb(
-      jellyfinConn.serverUrl,
-      jellyfinConn.apiKey,
-      tmdbId,
-      kind
-    );
-    return !!hit;
+    // Index miss: try every enabled connection. Emby's AnyProviderIdEquals
+    // is unreliable, so this is best-effort only.
+    const conns = await prisma.jellyfinConnection.findMany({
+      where: { userId, enabled: true },
+      select: { serverUrl: true, apiKey: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    for (const c of conns) {
+      const hit = await findJellyfinItemByTmdb(c.serverUrl, c.apiKey, tmdbId, kind);
+      if (hit) return true;
+    }
+    return false;
   }
 
   const workers: Promise<void>[] = [];

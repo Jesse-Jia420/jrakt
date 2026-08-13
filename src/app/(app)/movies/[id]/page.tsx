@@ -64,10 +64,6 @@ export default async function MovieDetailPage({ params }: { params: { id: string
           prisma.mediaItemNote.findUnique({
             where: { userId_mediaItemId: { userId, mediaItemId: local.id } },
           }),
-          prisma.jellyfinConnection.findFirst({
-            where: { userId, enabled: true },
-            select: { serverUrl: true, apiKey: true },
-          }),
         ])
       : Promise.resolve(null),
   ]);
@@ -80,19 +76,15 @@ export default async function MovieDetailPage({ params }: { params: { id: string
   let review: string | null = null;
   let note: string | null = null;
   let watchCountry = "US";
-  let jellyfinCredentials: { serverUrl: string; apiKey: string } | null = null;
 
   if (userBundle) {
-    const [inDefault, hist, rate, rev, user, mediaNote, jellyfinConn] = userBundle;
+    const [inDefault, hist, rate, rev, user, mediaNote] = userBundle;
     inWatchlist = inDefault;
     watched = !!hist;
     rating = rate?.score ?? null;
     review = rev?.body ?? null;
     note = mediaNote?.body ?? null;
     watchCountry = user?.watchCountry || "US";
-    jellyfinCredentials = jellyfinConn
-      ? { serverUrl: jellyfinConn.serverUrl, apiKey: jellyfinConn.apiKey }
-      : null;
   }
 
   if (credits.length === 0) {
@@ -226,7 +218,7 @@ export default async function MovieDetailPage({ params }: { params: { id: string
         mediaType="movie"
         country={watchCountry}
         title={detail.title ?? detail.original_title ?? ""}
-        jellyfin={jellyfinCredentials}
+        userId={userId}
       />
 
       {session?.user?.id && (

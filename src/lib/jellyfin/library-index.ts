@@ -10,6 +10,7 @@
 
 import { prisma } from "@/lib/db";
 import {
+  findJellyfinItemByTmdb,
   getItemById,
   jellyfinTypeToMediaType,
   listLibraryItemsWithTmdb,
@@ -280,4 +281,71 @@ export async function resolveJellyfinConnectionForWebhook(opts: {
     if (match) return match;
   }
   return conns[0] ?? null;
+}
+
+/**
+ * Resolve a deep-linkable Jellyfin/Emby library hit for a TMDB movie/show.
+ * Prefers the local `JellyfinLibraryItem` index (reliable on Emby, where
+ * `AnyProviderIdEquals` is noisy). Falls back to a live API search across
+ * every enabled connection.
+ */
+export async function resolveJellyfinWatchTarget(
+  userId: string,
+  tmdbId: number,
+  kind: LibraryKind
+): Promise<{
+  configured: boolean;
+  hit: { id: string; name: string; serverUrl: string } | null;
+}> {
+  if (!tmdbId || tmdbId <= 0) {
+    return { configured: false, hit: null };
+  }
+
+  const conns = await prisma.jellyfinConnection.findMany({
+    where: { userId, enabled: true },
+    select: { id: true, serverUrl: true, apiKey: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  if (conns.length === 0) return { configured: false, hit: null };
+
+  const indexed = await prisma.jellyfinLibraryItem.findFirst({
+    where: { userId, tmdbId, kind },
+    select: {
+      jellyfinItemId: true,
+      title: true,
+      connection: { select: { id: true, serverUrl: true, enabled: true } },
+    },
+  });
+  if (indexed?.connection?.enabled && indexed.jellyfinItemId) {
+    return {
+      configured: true,
+      hit: {
+        id: indexed.jellyfinItemId,
+        name: indexed.title ?? "",
+        serverUrl: indexed.connection.serverUrl,
+      },
+    };
+  }
+
+  for (const c of conns) {
+    const live = await findJellyfinItemByTmdb(c.serverUrl, c.apiKey, tmdbId, kind);
+    if (!live) continue;
+    // Best-effort: keep the index warm for next time.
+    await upsertLibraryItem({
+      userId,
+      connectionId: c.id,
+      jellyfinItemId: live.id,
+      tmdbId,
+      kind,
+      title: live.name,
+    }).catch(() => {
+      /* ignore */
+    });
+    return {
+      configured: true,
+      hit: { id: live.id, name: live.name, serverUrl: c.serverUrl },
+    };
+  }
+
+  return { configured: true, hit: null };
 }
